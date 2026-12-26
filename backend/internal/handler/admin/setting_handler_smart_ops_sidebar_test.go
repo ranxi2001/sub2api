@@ -11,6 +11,35 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+func TestSidebarVisibilitySettings(t *testing.T) {
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{})
+	update := func(body map[string]any, want string) {
+		t.Helper()
+		rec := doUpdateSettings(t, h, body, nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.JSONEq(t, want, gjson.Get(rec.Body.String(), "data.sidebar_hidden_menu_items").Raw)
+	}
+	update(map[string]any{"site_name": "demo"}, "[]")
+	require.NotContains(t, repo.values, service.SettingKeySidebarHiddenMenuItems)
+
+	want := `["/connect","/admin/ip-audit"]`
+	update(map[string]any{"sidebar_hidden_menu_items": []string{
+		"/connect", "/admin/ip-audit", "/connect", "/keys", "/admin/settings", "/custom/unknown",
+	}}, want)
+	update(map[string]any{"site_name": "changed"}, want)
+	require.JSONEq(t, want, repo.values[service.SettingKeySidebarHiddenMenuItems])
+	injected, err := h.settingService.GetPublicSettingsForInjection(t.Context())
+	require.NoError(t, err)
+	payload, ok := injected.(*service.PublicSettingsInjectionPayload)
+	require.True(t, ok)
+	require.Equal(t, []string{"/connect"}, payload.SidebarHiddenMenuItems)
+
+	update(map[string]any{"sidebar_hidden_menu_items": []string{}}, "[]")
+	public, err := h.settingService.GetPublicSettings(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []string{}, public.SidebarHiddenMenuItems)
+}
+
 func TestSmartOpsSidebarSettingsRoundTripAndOmission(t *testing.T) {
 	h, repo := newStepUpSwitchTestHandler(t, map[string]string{})
 	get := func() string {

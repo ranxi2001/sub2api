@@ -25,12 +25,18 @@ export default {
         },
 
         smartOpsSidebar: {
-          title: 'Smart operations sidebar',
-          description: 'Choose which smart operations entries appear in the sidebar. Saving applies to all administrators. Hiding a menu does not stop background jobs, change feature settings, or block direct page access.',
+          title: 'Sidebar management',
+          description: 'Saving applies site-wide. Hiding a page also removes it from feature search. Access permissions and background jobs stay unchanged.',
+          user: 'User menu',
+          admin: 'Admin menu',
+          linked: 'Managed by feature settings',
+          linkedHint: 'These entries follow their feature switches. Open settings to review or change the configuration.',
+          configure: 'Open settings',
+          off: 'Not enabled',
           showAll: 'Show all',
           hideAll: 'Hide all',
           count: '{visible} / {total} entries selected',
-          hint: 'Hide all applies to the entries listed here. Existing feature requirements, such as request capture being enabled, still apply.'
+          hint: 'Bulk changes apply only to Smart Operations. Entries such as request capture still require the feature to be enabled.'
         },
         excelBpsImages: {
           mode: 'Image transport',
@@ -928,6 +934,7 @@ export default {
         url: 'Page URL',
         urlPlaceholder: 'https://example.com/page',
         hideOpenButton: 'Hide the “Open in new tab” button',
+        hideInSidebar: 'Hide in the sidebar and feature search',
         iconSvg: 'SVG Icon',
         iconSvgPlaceholder: '<svg>...</svg>',
         iconPreview: 'Icon Preview',

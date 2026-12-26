@@ -23,6 +23,8 @@ type userGroupRateRepoStubForGroupRate struct {
 	syncedGroupID int64
 	syncedEntries []GroupRateMultiplierInput
 	syncGroupErr  error
+	syncedUserID  int64
+	syncedRates   map[int64]*float64
 
 	rpmSyncedGroupID int64
 	rpmSyncedEntries []GroupRPMOverrideInput
@@ -48,8 +50,10 @@ func (s *userGroupRateRepoStubForGroupRate) GetByGroupID(_ context.Context, grou
 	return s.getByGroupIDData[groupID], nil
 }
 
-func (s *userGroupRateRepoStubForGroupRate) SyncUserGroupRates(_ context.Context, _ int64, _ map[int64]*float64) error {
-	panic("unexpected SyncUserGroupRates call")
+func (s *userGroupRateRepoStubForGroupRate) SyncUserGroupRates(_ context.Context, userID int64, rates map[int64]*float64) error {
+	s.syncedUserID = userID
+	s.syncedRates = rates
+	return nil
 }
 
 func (s *userGroupRateRepoStubForGroupRate) SyncGroupRateMultipliers(_ context.Context, groupID int64, entries []GroupRateMultiplierInput) error {
@@ -177,7 +181,51 @@ func TestAdminService_ClearGroupRateMultipliers(t *testing.T) {
 	})
 }
 
+func TestAdminService_UpdateUserGroupRates(t *testing.T) {
+	t.Run("preserves zero when granting another group", func(t *testing.T) {
+		user := &User{ID: 42, AllowedGroups: []int64{7}, GroupRates: map[int64]float64{7: 0}}
+		users := &rpmUserRepoStub{userRepoStub: &userRepoStub{user: user}}
+		rates := &userGroupRateRepoStubForGroupRate{}
+		svc := &adminServiceImpl{userRepo: users, userGroupRateRepo: rates}
+		groups := []int64{7, 8}
+		_, err := svc.UpdateUser(context.Background(), 42, &UpdateUserInput{
+			AllowedGroups: &groups,
+			GroupRates:    map[int64]*float64{7: ptrFloat(0), 8: nil},
+		})
+		require.NoError(t, err)
+		require.True(t, users.lastFields.AllowedGroups)
+		require.Equal(t, groups, users.lastUpdated.AllowedGroups)
+		require.Equal(t, int64(42), rates.syncedUserID)
+		require.Equal(t, map[int64]*float64{7: ptrFloat(0), 8: nil}, rates.syncedRates)
+	})
+
+	t.Run("rejects negative override before saving", func(t *testing.T) {
+		svc := &adminServiceImpl{}
+		_, err := svc.UpdateUser(context.Background(), 42, &UpdateUserInput{GroupRates: map[int64]*float64{7: ptrFloat(-1)}})
+		require.ErrorContains(t, err, "group_id=7")
+		require.Equal(t, http.StatusBadRequest, infraerrors.Code(err))
+	})
+}
+
+func TestAdminService_RejectsZeroGroupDefault(t *testing.T) {
+	repo := &groupRepoStubForAdmin{getByID: &Group{ID: 7, RateMultiplier: 1}}
+	svc := &adminServiceImpl{groupRepo: repo}
+	_, err := svc.CreateGroup(context.Background(), &CreateGroupInput{RateMultiplier: 0})
+	require.ErrorContains(t, err, "rate_multiplier must be > 0")
+	_, err = svc.UpdateGroup(context.Background(), 7, &UpdateGroupInput{RateMultiplier: ptrFloat(0)})
+	require.ErrorContains(t, err, "rate_multiplier must be > 0")
+}
+
 func TestAdminService_BatchSetGroupRateMultipliers(t *testing.T) {
+	t.Run("rejects negative override before syncing", func(t *testing.T) {
+		repo := &userGroupRateRepoStubForGroupRate{}
+		svc := &adminServiceImpl{userGroupRateRepo: repo}
+		err := svc.BatchSetGroupRateMultipliers(context.Background(), 10, []GroupRateMultiplierInput{{UserID: 2, RateMultiplier: -1}})
+		require.ErrorContains(t, err, "user_id=2")
+		require.Equal(t, http.StatusBadRequest, infraerrors.Code(err))
+		require.Zero(t, repo.syncedGroupID)
+	})
+
 	t.Run("syncs entries to repo", func(t *testing.T) {
 		repo := &userGroupRateRepoStubForGroupRate{}
 		svc := &adminServiceImpl{userGroupRateRepo: repo}
@@ -185,6 +233,7 @@ func TestAdminService_BatchSetGroupRateMultipliers(t *testing.T) {
 		entries := []GroupRateMultiplierInput{
 			{UserID: 1, RateMultiplier: 1.5},
 			{UserID: 2, RateMultiplier: 0.8},
+			{UserID: 3, RateMultiplier: 0},
 		}
 		err := svc.BatchSetGroupRateMultipliers(context.Background(), 10, entries)
 		require.NoError(t, err)

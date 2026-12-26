@@ -25,12 +25,18 @@ export default {
         },
 
         smartOpsSidebar: {
-          title: '智能运维侧边栏',
-          description: '选择侧边栏中展示的智能运维入口。保存后对所有管理员生效；仅隐藏菜单，不会停止后台任务、修改功能配置或禁止直接访问页面。',
+          title: '侧边栏管理',
+          description: '保存后对全站生效。隐藏入口会同时移除功能搜索中的页面，不会修改访问权限或停止后台任务。',
+          user: '用户端',
+          admin: '管理端',
+          linked: '由功能设置控制',
+          linkedHint: '这些入口跟随各自的功能开关。点击「前往设置」可查看或修改详细配置。',
+          configure: '前往设置',
+          off: '未启用',
           showAll: '全部显示',
           hideAll: '全部隐藏',
           count: '已选择 {visible} / {total} 个入口',
-          hint: '全部隐藏会隐藏上述入口。请求采集等入口仍受原有功能启用条件控制。'
+          hint: '批量操作只影响智能运维菜单。请求采集等入口仍需先启用对应功能。'
         },
         excelBpsImages: {
           mode: '图片传输方式',
@@ -923,6 +929,7 @@ export default {
         url: '页面 URL',
         urlPlaceholder: 'https://example.com/page',
         hideOpenButton: '隐藏“新窗口打开”按钮',
+        hideInSidebar: '隐藏侧边栏和功能搜索中的入口',
         iconSvg: 'SVG 图标',
         iconSvgPlaceholder: '<svg>...</svg>',
         iconPreview: '图标预览',

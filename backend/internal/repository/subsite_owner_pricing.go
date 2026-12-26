@@ -4,37 +4,96 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/lib/pq"
+	"github.com/shopspring/decimal"
 )
 
 var _ service.SubsiteOwnerPricingStore = (*subsiteRepository)(nil)
+var _ service.SubsiteOwnerPriceResolver = (*subsiteRepository)(nil)
 
-func (repo *subsiteRepository) ResolveOwnerPrices(ctx context.Context, siteID int64, ids []int64) (map[int64]service.SubsiteOwnerPrice, error) {
-	site, err := repo.Get(ctx, siteID)
+// ResolveOwnerPrices prices every requested group for the subsite owner's
+// catalog view, mirroring the customer-side ResolveSubsiteRates semantics:
+// the floor honors the owner's personal group rate, and the configured sell
+// price comes from the stored sell multiplier, else floor x (1 + markup)
+// with the per-group markup override winning over the site markup rate.
+// Every requested group that still exists gets an entry: the service layer
+// treats a missing entry as ErrServiceUnavailable.
+func (repo *subsiteRepository) ResolveOwnerPrices(ctx context.Context, siteID int64, groupIDs []int64) (map[int64]service.SubsiteOwnerPrice, error) {
+	prices := make(map[int64]service.SubsiteOwnerPrice, len(groupIDs))
+	if len(groupIDs) == 0 {
+		return prices, nil
+	}
+	var ownerID int64
+	var siteMarkup float64
+	err := repo.db.QueryRowContext(ctx, `SELECT owner_user_id, markup_rate FROM subsites WHERE id=$1`, siteID).Scan(&ownerID, &siteMarkup)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, service.ErrSubsiteForbidden
+	}
 	if err != nil {
 		return nil, err
 	}
-	offers, err := repo.Groups(ctx, siteID)
+	rows, err := repo.db.QueryContext(ctx, `SELECT g.id, g.rate_multiplier, g.subsite_min_rate_multiplier, sg.markup_override, COALESCE(sg.sell_multiplier, 0)
+		FROM groups g
+		LEFT JOIN subsite_groups sg ON sg.subsite_id = $1 AND sg.group_id = g.id
+		WHERE g.id = ANY($2) AND g.deleted_at IS NULL
+		ORDER BY g.id`, siteID, pq.Array(groupIDs))
 	if err != nil {
 		return nil, err
 	}
-	prices := make(map[int64]service.SubsiteOwnerPrice, len(ids))
-	for _, offer := range offers {
-		floor, sale, applied, err := service.ResolveSubsiteRates(ctx, site, offer, 0, nil)
+	defer func() { _ = rows.Close() }()
+	type ownerGroupRow struct {
+		id             int64
+		rate           float64
+		minRate        sql.NullFloat64
+		markupOverride sql.NullFloat64
+		sellMultiplier float64
+	}
+	var found []ownerGroupRow
+	for rows.Next() {
+		var row ownerGroupRow
+		if err := rows.Scan(&row.id, &row.rate, &row.minRate, &row.markupOverride, &row.sellMultiplier); err != nil {
+			return nil, err
+		}
+		found = append(found, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, row := range found {
+		var minRate *float64
+		if row.minRate.Valid {
+			minRate = &row.minRate.Float64
+		}
+		personal, err := repo.GetUserGroupRate(ctx, siteID, ownerID, row.id)
 		if err != nil {
 			return nil, err
 		}
-		if !applied {
-			continue
+		floor := service.ComputeSubsiteFloorRateWithOwnerDiscount(row.rate, minRate, personal)
+		baseFloor := service.ComputeSubsiteFloorRate(row.rate, minRate)
+		configured := floor
+		source := "floor"
+		switch {
+		case row.sellMultiplier > 0:
+			configured, source = row.sellMultiplier, "sell_multiplier"
+		case row.markupOverride.Valid:
+			source = "override"
+			if markup := row.markupOverride.Float64; markup > 0 && !math.IsInf(markup, 0) {
+				configured = decimal.NewFromFloat(floor).Mul(decimal.NewFromFloat(markup).Add(decimal.NewFromInt(1))).InexactFloat64()
+			}
+		case siteMarkup > 0 && !math.IsInf(siteMarkup, 0):
+			source = "global"
+			configured = decimal.NewFromFloat(floor).Mul(decimal.NewFromFloat(siteMarkup).Add(decimal.NewFromInt(1))).InexactFloat64()
+		case personal != nil && *personal > 0 && *personal < baseFloor:
+			source = "user"
 		}
-		source := "markup_rate"
-		if offer.SellMultiplier > 0 {
-			source = "sell_multiplier"
-		} else if offer.MarkupOverride != nil {
-			source = "markup_override"
+		prices[row.id] = service.SubsiteOwnerPrice{
+			Floor:                   floor,
+			EffectiveSellMultiplier: service.ComputeSubsiteEffectiveRate(floor, configured, 0),
+			Source:                  source,
 		}
-		prices[offer.GroupID] = service.SubsiteOwnerPrice{Floor: floor, EffectiveSellMultiplier: sale, Source: source}
 	}
 	return prices, nil
 }
