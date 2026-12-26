@@ -76,6 +76,18 @@ func newGroupRepositoryWithSQL(client *dbent.Client, sqlq sqlExecutor) *groupRep
 	return &groupRepository{client: client, sql: sqlq}
 }
 
+func (r *groupRepository) syncSubsiteGroupAuthorization(ctx context.Context, groupID int64, isExclusive bool) {
+	query := `INSERT INTO subsite_groups (subsite_id, group_id, enabled)
+		SELECT s.id, $1, TRUE FROM subsites s WHERE s.status <> 'closed'
+		ON CONFLICT (subsite_id, group_id) DO NOTHING`
+	if isExclusive {
+		query = `DELETE FROM subsite_groups WHERE group_id=$1`
+	}
+	if _, err := r.sql.ExecContext(ctx, query, groupID); err != nil {
+		logger.LegacyPrintf("repository.group", "sync subsite authorization failed: group=%d exclusive=%t err=%v", groupID, isExclusive, err)
+	}
+}
+
 func (r *groupRepository) Create(ctx context.Context, groupIn *service.Group) error {
 	if err := createGroupRecord(ctx, clientFromContext(ctx, r.client), groupIn); err != nil {
 		return err
@@ -83,6 +95,7 @@ func (r *groupRepository) Create(ctx context.Context, groupIn *service.Group) er
 	if err := enqueueSchedulerOutbox(ctx, txAwareSQLExecutor(ctx, r.sql, r.client), service.SchedulerOutboxEventGroupChanged, nil, &groupIn.ID, nil); err != nil {
 		logger.LegacyPrintf("repository.group", "[SchedulerOutbox] enqueue group create failed: group=%d err=%v", groupIn.ID, err)
 	}
+	r.syncSubsiteGroupAuthorization(ctx, groupIn.ID, groupIn.IsExclusive)
 	return nil
 }
 
@@ -264,6 +277,7 @@ func (r *groupRepository) CreateFromSource(ctx context.Context, groupIn *service
 			return err
 		}
 	}
+	r.syncSubsiteGroupAuthorization(ctx, groupIn.ID, groupIn.IsExclusive)
 	return nil
 }
 
@@ -524,11 +538,13 @@ func (r *groupRepository) Update(ctx context.Context, groupIn *service.Group) er
 		if err := enqueueSchedulerOutbox(ctx, client, service.SchedulerOutboxEventGroupChanged, nil, &groupIn.ID, nil); err != nil {
 			return err
 		}
-		return gatewayTx.Commit()
-	}
-	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventGroupChanged, nil, &groupIn.ID, nil); err != nil {
+		if err := gatewayTx.Commit(); err != nil {
+			return err
+		}
+	} else if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventGroupChanged, nil, &groupIn.ID, nil); err != nil {
 		logger.LegacyPrintf("repository.group", "[SchedulerOutbox] enqueue group update failed: group=%d err=%v", groupIn.ID, err)
 	}
+	r.syncSubsiteGroupAuthorization(ctx, groupIn.ID, groupIn.IsExclusive)
 	return nil
 }
 
