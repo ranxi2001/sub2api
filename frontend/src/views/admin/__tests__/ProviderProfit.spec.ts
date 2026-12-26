@@ -60,7 +60,7 @@ it.each(['en', 'zh'])('prices a linked channel from channel-operations spent tod
   const w = open(lang); await flushPromises()
   const row = w.get('[data-testid="profit-drilldown"] tbody tr'), summary = w.get('[data-testid="profit-summary"]')
   for (const section of [row, summary]) {
-    expect(field(section, 'upstream_cost')).toBe('60.000000'); expect(field(section, 'gross_profit')).toBe('40.000000'); expect(field(section, 'gross_margin')).toBe('40.00%')
+    expect(field(section, 'upstream_cost')).toBe('60.00'); expect(field(section, 'gross_profit')).toBe('40.00'); expect(field(section, 'gross_margin')).toBe('40.00%')
     expect(section.get('[data-testid="cost-source"]').text()).toContain(labels.walletToday)
     expect(section.text()).not.toMatch(/尚未匹配账单|账单已匹配|No bills matched|Bills matched/)
   }
@@ -108,7 +108,7 @@ it('labels an unbound URL and an explicit channel without a supplier as estimate
     for (const label of [zhProfit.estimated_cost, zhProfit.estimated_profit, zhProfit.margin]) expect(row.text()).toContain(label)
     expect(field(row, 'gross_margin')).toBe('75.00%'); expect(row.get('[data-testid="cost-source"]').text()).toContain('1/1'); expect(row.find('[data-testid="sync-bill"]').exists()).toBe(false)
   }
-  const summary = w.get('[data-testid="profit-summary"]'); expect(field(summary, 'upstream_cost')).toBe('62.000000'); expect(summary.text()).toContain(zhProfit.walletToday); expect(summary.text()).toContain('倍率估算 2/2 笔'); w.unmount()
+  const summary = w.get('[data-testid="profit-summary"]'); expect(field(summary, 'upstream_cost')).toBe('62.00'); expect(summary.text()).toContain(zhProfit.walletToday); expect(summary.text()).toContain('倍率估算 2/2 笔'); w.unmount()
 })
 
 it('labels even unpriceable unbound rows as estimated, without fabricating amounts', async () => {
@@ -129,7 +129,7 @@ it('keeps a billed zero and zero gross profit distinct from undefined margin at 
     return data
   }
   const w = open(); await flushPromises(); const row = w.get('[data-testid="profit-drilldown"] tbody tr')
-  expect(field(row, 'upstream_cost')).toBe('0.000000'); expect(field(row, 'gross_profit')).toBe('0.000000'); expect(field(row, 'gross_margin')).toBe(enProfit.unknown); w.unmount()
+  expect(field(row, 'upstream_cost')).toBe('0.00'); expect(field(row, 'gross_profit')).toBe('0.00'); expect(field(row, 'gross_margin')).toBe(enProfit.unknown); w.unmount()
 })
 
 it('reloads the selected window without offering per-request bill sync', async () => {
@@ -160,7 +160,7 @@ it('shows a matching window snapshot, including yesterday, and the last successf
   const w = open('zh'); await flushPromises()
   const row = w.get('[data-testid="profit-drilldown"] tbody tr')
   expect(row.get('[data-testid="cost-source"]').text()).toContain(zhProfit.walletWindow)
-  expect(field(row, 'upstream_cost')).toBe('12.000000')
+  expect(field(row, 'upstream_cost')).toBe('12.00')
   expect(w.get('[data-testid="wallet-synced"]').text()).toContain('上游消费最近成功读取')
   expect(w.find('[data-testid="sync-bill"]').exists()).toBe(false)
   w.unmount()
