@@ -373,7 +373,7 @@ func (r *subsiteRepository) AuthorizeGroups(ctx context.Context, id int64, all b
 func authorizeSubsiteGroups(ctx context.Context, exec sqlExecutor, id int64, groupIDs []int64) (int64, error) {
 	query := `INSERT INTO subsite_groups (subsite_id, group_id, enabled)
 		SELECT s.id, g.id, TRUE FROM subsites s CROSS JOIN groups g
-		WHERE s.id = $1 AND s.status <> 'closed' AND g.deleted_at IS NULL AND NOT g.is_exclusive`
+		WHERE s.id = $1 AND s.status <> 'closed' AND g.deleted_at IS NULL AND g.is_exclusive IS NOT TRUE`
 	args := []any{id}
 	if len(groupIDs) > 0 {
 		params := make([]string, len(groupIDs))
@@ -402,7 +402,7 @@ func (r *subsiteRepository) SetGroup(ctx context.Context, id, user int64, admin 
 	}
 	res, err := r.db.ExecContext(ctx, `UPDATE subsite_groups sg SET enabled=$4,display_name=$5,sell_multiplier=$6,markup_override=$7,updated_at=now()
  FROM subsites s,groups g WHERE s.id=sg.subsite_id AND s.id=$1 AND s.owner_user_id=$2 AND sg.group_id=$3 AND s.status='active'
- AND g.id=sg.group_id AND g.deleted_at IS NULL AND NOT g.is_exclusive AND $6>=sg.purchase_multiplier`, id, user, g.GroupID, g.Enabled, g.DisplayName, g.SellMultiplier, g.MarkupOverride)
+ AND g.id=sg.group_id AND g.deleted_at IS NULL AND g.is_exclusive IS NOT TRUE AND $6>=sg.purchase_multiplier`, id, user, g.GroupID, g.Enabled, g.DisplayName, g.SellMultiplier, g.MarkupOverride)
 	return subsiteAffected(res, err)
 }
 
