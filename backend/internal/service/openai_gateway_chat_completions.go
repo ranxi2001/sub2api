@@ -867,7 +867,7 @@ func (s *OpenAIGatewayService) handleChatBufferedStreamingResponse(
 
 	finalResponse, usage, acc, priorModels, terminalEventType, terminalRawPayload, err := s.readOpenAICompatBufferedTerminal(resp, c, account, "openai chat_completions buffered", requestID)
 	if err != nil {
-		return nil, s.newOpenAICompatBufferedReadFailoverError(c, account, resp, requestID, err)
+		return nil, s.newOpenAICompatBufferedReadFailoverError(c, account, resp, requestID, err, upstreamModel)
 	}
 
 	if finalResponse == nil {
@@ -1009,6 +1009,7 @@ func (s *OpenAIGatewayService) newOpenAICompatBufferedReadFailoverError(
 	resp *http.Response,
 	requestID string,
 	err error,
+	upstreamModel string,
 ) error {
 	var readErr *openAICompatBufferedReadError
 	if !errors.As(err, &readErr) || readErr == nil {
@@ -1028,7 +1029,7 @@ func (s *OpenAIGatewayService) newOpenAICompatBufferedReadFailoverError(
 	if resp != nil {
 		responseHeaders = resp.Header
 	}
-	return s.newOpenAIStreamReadFailoverError(c, account, responseHeaders, requestID, readErr.cause)
+	return s.newOpenAIStreamReadFailoverError(c, account, responseHeaders, requestID, readErr.cause, upstreamModel)
 }
 
 // newOpenAIStreamReadFailoverError converts a pre-output upstream read failure
@@ -1039,6 +1040,7 @@ func (s *OpenAIGatewayService) newOpenAIStreamReadFailoverError(
 	responseHeaders http.Header,
 	requestID string,
 	cause error,
+	upstreamModel string,
 ) *UpstreamFailoverError {
 	code, message := classifyOpenAIUpstreamStreamReadError(cause)
 	payload, _ := json.Marshal(gin.H{
@@ -1048,7 +1050,7 @@ func (s *OpenAIGatewayService) newOpenAIStreamReadFailoverError(
 			"message": message,
 		},
 	})
-	failoverErr := s.newOpenAIStreamFailoverError(c, account, false, requestID, payload, message, responseHeaders)
+	failoverErr := s.newOpenAIStreamFailoverErrorWithModel(c, account, false, requestID, payload, message, upstreamModel, responseHeaders)
 	// 保留稳定错误码，确保重试耗尽后客户端和错误透传规则仍能识别传输故障。
 	failoverErr.ResponseBody = payload
 	failoverErr.StreamReadErrorCode = code
@@ -1473,7 +1475,7 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 			// to another account. Unlike native /v1/responses, a connection reset
 			// gets no same-account replay first.
 			if !openAIStreamClientOutputStarted(c, clientOutputStarted) {
-				return nil, s.newOpenAIStreamReadFailoverError(c, account, resp.Header, requestID, err)
+				return nil, s.newOpenAIStreamReadFailoverError(c, account, resp.Header, requestID, err, upstreamModel)
 			}
 			s.recordOpenAIStreamReadErrorAfterOutput(c, account, false, requestID, err)
 		}
