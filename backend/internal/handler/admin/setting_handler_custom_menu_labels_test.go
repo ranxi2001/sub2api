@@ -46,7 +46,7 @@ func TestCustomMenuLocalizedLabelsRoundTripThroughSettingsAPI(t *testing.T) {
 	h, repo := newStepUpSwitchTestHandler(t, map[string]string{})
 
 	items := []map[string]any{
-		{"id": "help", "label_zh": "帮助中心", "label_en": "Help center", "url": "https://example.com/help", "visibility": "user"},
+		{"id": "help", "label_zh": "帮助中心", "label_en": "Help center", "url": "https://example.com/help", "visibility": "user", "hide_in_sidebar": true},
 		{"id": "legacy", "label": "Legacy page", "url": "https://example.com/legacy", "visibility": "user"},
 	}
 	update := doUpdateSettings(t, h, map[string]any{"custom_menu_items": items}, nil)
@@ -75,6 +75,8 @@ func TestCustomMenuLocalizedLabelsRoundTripThroughSettingsAPI(t *testing.T) {
 	require.Equal(t, "帮助中心", response.Data.CustomMenuItems[0]["label_zh"])
 	require.Equal(t, "Help center", response.Data.CustomMenuItems[0]["label_en"])
 	require.Equal(t, "帮助中心", response.Data.CustomMenuItems[0]["label"])
+	require.Equal(t, true, response.Data.CustomMenuItems[0]["hide_in_sidebar"])
+	require.NotContains(t, response.Data.CustomMenuItems[1], "hide_in_sidebar")
 	require.Equal(t, "Legacy page", response.Data.CustomMenuItems[1]["label"])
 }
 

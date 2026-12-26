@@ -324,9 +324,10 @@ interface NavItem {
 function applyFeatureFlags(items: NavItem[]): NavItem[] {
   const out: NavItem[] = []
   for (const item of items) {
-    if (item.featureFlag && item.featureFlag() === false) continue
+    if (hiddenSidebarPaths.value.has(item.path) || item.featureFlag?.() === false) continue
     if (item.children) {
-      out.push({ ...item, children: applyFeatureFlags(item.children) })
+      const children = applyFeatureFlags(item.children)
+      if (children.length || !item.expandOnly) out.push({ ...item, children })
     } else {
       out.push(item)
     }
@@ -342,6 +343,10 @@ const appStore = useAppStore()
 const authStore = useAuthStore()
 const onboardingStore = useOnboardingStore()
 const adminSettingsStore = useAdminSettingsStore()
+const hiddenSidebarPaths = computed(() => new Set([
+  ...(appStore.cachedPublicSettings?.sidebar_hidden_menu_items ?? []),
+  ...(authStore.isAdmin ? adminSettingsStore.sidebarHiddenMenuItems ?? [] : []),
+]))
 const { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
 
 const sidebarCollapsed = computed(() => appStore.sidebarCollapsed)
@@ -1016,13 +1021,13 @@ const personalNavItems = computed((): NavItem[] => finalizeNav(buildSelfNavItems
 const customMenuItemsForUser = computed(() => {
   const items = appStore.cachedPublicSettings?.custom_menu_items ?? []
   return items
-    .filter((item) => item.visibility === 'user')
+    .filter((item) => item.visibility === 'user' && !item.hide_in_sidebar)
     .sort((a, b) => a.sort_order - b.sort_order)
 })
 
 const customMenuItemsForAdmin = computed(() => {
   return adminSettingsStore.customMenuItems
-    .filter((item) => item.visibility === 'admin')
+    .filter((item) => item.visibility === 'admin' && !item.hide_in_sidebar)
     .sort((a, b) => a.sort_order - b.sort_order)
 })
 
@@ -1141,7 +1146,7 @@ const adminNavItems = computed((): NavItem[] => {
         iconSvg: cm.icon_svg,
       })
     }
-    return filtered
+    return filtered.filter(item => !hiddenSidebarPaths.value.has(item.path))
   }
 
   visible.push({ path: '/admin/settings', label: t('nav.settings'), icon: CogIcon })

@@ -35,7 +35,7 @@ async function selectUser() {
 }
 
 describe('GroupRateMultipliersModal new override validation', () => {
-  it.each(['', '0', '-1'])('does not add invalid rate %j', async (value) => {
+  it.each(['', '-1'])('does not add invalid rate %j', async (value) => {
     const wrapper = await selectUser()
     const input = wrapper.get('input[placeholder="1.0"]')
     await input.setValue('100')

@@ -1579,6 +1579,11 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	// connection reset that happened before any byte reached the client. The
 	// retry stays on the same account and is invisible to failover accounting.
 	connectionResetRetryUsed := false
+	effortAttempt, preparedBody := s.prepareEffortFallback(ctx, account, body)
+	if !bytes.Equal(body, preparedBody) {
+		body = preparedBody
+		requestView, reqBody = newOpenAIRequestView(body), nil
+	}
 	rejectedFieldRetryState := openAIResponsesRejectedFieldRetryStateForRequest(c, body)
 	// HTTP 400 and pre-output SSE rejection share one same-account retry.
 	recoverInvalidEncryptedContentHTTP := func(resp *http.Response, rejection []byte) (bool, error) {
@@ -1785,6 +1790,12 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				return s.handleErrorResponse(ctx, resp, c, account, body, resolveOpenAIErrorSchedulingModel(billingModel, upstreamModel))
 			}
 			if errorBodyComplete {
+				if retryBody := effortAttempt.retry(ctx, c, body, resp.StatusCode, respBody); retryBody != nil {
+					body = retryBody
+					requestView, reqBody = newOpenAIRequestView(body), nil
+					rejectedFieldRetryState.remember(body)
+					continue
+				}
 				if failure := s.observeMediaRejection(ctx, c, account, body, resp.StatusCode, resp.Header, respBody, true); failure != nil {
 					return nil, failure
 				}

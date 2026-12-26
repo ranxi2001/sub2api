@@ -241,6 +241,7 @@ func (s *SettingService) getBasePublicSettings(ctx context.Context) (*PublicSett
 		SettingKeyChannelMonitorShowQuota,
 		SettingKeyChannelMonitorHideUserRanking,
 		SettingKeyAvailableChannelsEnabled,
+		SettingKeySidebarHiddenMenuItems,
 		SettingKeyPelicanShowcaseEnabled,
 		SettingKeySubscriptionEnabled,
 		SettingKeyAPIKeyMultiGroupEnabled,
@@ -394,6 +395,7 @@ func (s *SettingService) getBasePublicSettings(ctx context.Context) (*PublicSett
 		ChannelMonitorHideUserRanking:        isTrueSettingValue(settings[SettingKeyChannelMonitorHideUserRanking]),
 
 		AvailableChannelsEnabled: settings[SettingKeyAvailableChannelsEnabled] == "true",
+		SidebarHiddenMenuItems:   parseSidebarHiddenMenuItems(settings[SettingKeySidebarHiddenMenuItems], true),
 		PelicanShowcaseEnabled:   settings[SettingKeyPelicanShowcaseEnabled] == "true",
 
 		SubscriptionEnabled:      !isFalseSettingValue(settings[SettingKeySubscriptionEnabled]),
@@ -786,6 +788,9 @@ type PublicSettingsInjectionPayload struct {
 	UsageShowCacheRate                    bool `json:"usage_show_cache_rate"`
 	UsageShowCacheRateToUsers             bool `json:"usage_show_cache_rate_to_users"`
 	UsageShowUpstreamResponseModelToUsers bool `json:"usage_show_upstream_response_model_to_users"`
+
+	SidebarHiddenMenuItems []string `json:"sidebar_hidden_menu_items"`
+
 	// Presentation only. ModelPlazaEnabled and ModelPlazaRequireAuth still gate access.
 	ModelPlazaMode string `json:"model_plaza_mode"`
 	// Site theme: allowlisted names only; the frontend maps them to built-in palettes.
@@ -879,6 +884,7 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		ChannelMonitorShowQuota:               settings.ChannelMonitorShowQuota,
 		ChannelMonitorHideUserRanking:         settings.ChannelMonitorHideUserRanking,
 		AvailableChannelsEnabled:              settings.AvailableChannelsEnabled,
+		SidebarHiddenMenuItems:                settings.SidebarHiddenMenuItems,
 		PelicanShowcaseEnabled:                settings.PelicanShowcaseEnabled,
 		SubscriptionEnabled:                   settings.SubscriptionEnabled,
 		APIKeyMultiGroupEnabled:               settings.APIKeyMultiGroupEnabled,
