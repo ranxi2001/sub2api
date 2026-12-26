@@ -24,7 +24,8 @@ describe('locale scope loading', () => {
     for (const path of ['/connect', '/billing', '/model-plaza', '/payment/result', '/usage']) {
       expect(resolveRouteLocaleScopes(path, false, false)).toEqual(['core', 'console'])
     }
-    expect(resolveRouteLocaleScopes('/dashboard', true, true)).toEqual(['core', 'console', 'admin'])
+    expect(resolveRouteLocaleScopes('/dashboard', true, true)).toEqual(['core', 'console', 'admin', 'supplier'])
+    expect(resolveRouteLocaleScopes('/register', false, false)).toEqual(['core', 'supplier'])
   })
 
   it('preserves every catalogue leaf and all existing public/shared translations in both languages', () => {

@@ -1,3 +1,9 @@
+export const PAOFU_OPS_MENU_ITEMS = [
+  { path: '/admin/suppliers', label: 'supplierPortal.adminTitle' },
+  { path: '/admin/supplier-board', label: 'supplierPortal.board' },
+  { path: '/admin/supplier-settings', label: 'supplierPortal.settings' },
+] as const
+
 export const USER_SIDEBAR_ITEMS = [
   { path: '/connect', label: 'nav.customerConnect' },
   { path: '/video-tasks', label: 'videoTasks.title' },

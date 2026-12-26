@@ -5,6 +5,7 @@
  */
 export const NEW_FEATURE_NOTICES = {
   supplierPortal: 'supplier-portal-20261225',
+  paofuOps: 'paofu-ops-v1',
   settingsFieldSearch: 'settings-field-search-v1',
   wanfubaoPayment: 'wanfubao-payment-v1',
   rechargeFeeWaiver: 'recharge-fee-waiver-v1',

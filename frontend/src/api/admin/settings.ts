@@ -885,6 +885,7 @@ export interface SystemSettings {
   usage_show_upstream_response_model_to_users: boolean;
   sidebar_hidden_menu_items?: string[];
   smart_ops_hidden_menu_items: string[];
+  paofu_ops_enabled?: boolean;
   request_capture_enabled: boolean;
   request_capture_quota_mib: number;
   request_capture_retention_days: number;
@@ -1274,6 +1275,7 @@ export interface UpdateSettingsRequest {
   usage_show_upstream_response_model_to_users?: boolean;
   sidebar_hidden_menu_items?: string[];
   smart_ops_hidden_menu_items?: string[];
+  paofu_ops_enabled?: boolean;
   request_capture_enabled?: boolean;
   request_capture_quota_mib?: number;
   request_capture_retention_days?: number;

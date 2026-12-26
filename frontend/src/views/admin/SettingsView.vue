@@ -7823,6 +7823,13 @@
           v-model:hidden="form.sidebar_hidden_menu_items"
           :settings="form"
         />
+        <div class="card flex items-center justify-between gap-4 px-6 py-4">
+          <div class="flex items-center gap-2">
+            <label for="paofu-ops-enabled" class="font-semibold">{{ t('supplierPortal.ops') }}</label>
+            <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.paofuOps" :user-id="authStore.user?.id" />
+          </div>
+          <Toggle id="paofu-ops-enabled" v-model="form.paofu_ops_enabled" />
+        </div>
         <GroupQualityRoutingSettings v-model="form.api_key_group_quality_routing_enabled" :multi-group-enabled="form.api_key_multi_group_enabled" :user-id="authStore.user?.id" />
         <GroupFailoverSettings v-model="form.api_key_group_failover_enabled" :multi-group-enabled="form.api_key_multi_group_enabled" :user-id="authStore.user?.id" />
         <div class="card" data-testid="api-key-multi-group-settings">
@@ -11165,6 +11172,7 @@ type SettingsForm = Omit<
   api_key_multi_group_enabled: boolean;
   catfk_enabled: boolean;
   sidebar_hidden_menu_items: string[];
+  paofu_ops_enabled: boolean;
   api_key_group_quality_routing_enabled: boolean;
   api_key_group_failover_enabled: boolean;
   channel_monitor_hide_throughput: boolean;
@@ -11609,6 +11617,7 @@ const form = reactive<SettingsForm>({
   usage_show_upstream_response_model_to_users: false,
   sidebar_hidden_menu_items: [] as string[],
   smart_ops_hidden_menu_items: [...DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS],
+  paofu_ops_enabled: false,
   request_capture_enabled: false,
   request_capture_quota_mib: 1024,
   request_capture_retention_days: 7,
@@ -12620,6 +12629,7 @@ async function loadSettings() {
     // ticket card bindings, so restore the default shape when it is absent.
     form.support_ticket_config.ai_review ??= { enabled: false, group_id: 0, model: '' };
     form.sidebar_hidden_menu_items = settings.sidebar_hidden_menu_items ?? [];
+    form.paofu_ops_enabled = settings.paofu_ops_enabled === true;
     form.smart_ops_hidden_menu_items = [...(settings.smart_ops_hidden_menu_items ?? DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS)];
     savedBalanceMergeEnabled = !!settings.balance_merge_settlement_enabled;
     balanceMergeUserIDsText.value = (settings.balance_merge_settlement_user_ids ?? []).join(", ");
@@ -13565,6 +13575,7 @@ async function saveSettings() {
       usage_show_upstream_response_model_to_users: form.usage_show_upstream_response_model_to_users,
       sidebar_hidden_menu_items: form.sidebar_hidden_menu_items,
       smart_ops_hidden_menu_items: form.smart_ops_hidden_menu_items,
+      paofu_ops_enabled: form.paofu_ops_enabled,
       request_capture_enabled: form.request_capture_enabled,
       request_capture_quota_mib: form.request_capture_quota_mib,
       request_capture_retention_days: form.request_capture_retention_days,
@@ -13654,6 +13665,8 @@ async function saveSettings() {
     balanceMergeUserIDsText.value = (updated.balance_merge_settlement_user_ids ?? []).join(", ");
     savedPaymentFeeRate.value = updated.payment_recharge_fee_rate ?? savedPaymentFeeRate.value;
     adminSettingsStore.sidebarHiddenMenuItems = updated.sidebar_hidden_menu_items ?? [];
+    adminSettingsStore.paofuOpsEnabled = updated.paofu_ops_enabled === true;
+    form.paofu_ops_enabled = adminSettingsStore.paofuOpsEnabled;
     adminSettingsStore.smartOpsHiddenMenuItems = [...(updated.smart_ops_hidden_menu_items ?? DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS)];
     for (const [key, value] of Object.entries(updated)) {
       if (key === "openai_fast_policy_settings") continue;
