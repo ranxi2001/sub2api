@@ -36,9 +36,9 @@ type http2SchedulerObserver struct {
 func (s *http2SchedulerObserver) Select(ctx context.Context, request OpenAIAccountScheduleRequest) (*AccountSelectionResult, OpenAIAccountScheduleDecision, error) {
 	return s.OpenAIAccountScheduler.Select(ctx, request)
 }
-func (s *http2SchedulerObserver) ReportResult(id int64, success bool, ttft *int) {
+func (s *http2SchedulerObserver) ReportResult(id int64, model string, success bool, ttft *int) {
 	s.observe(id, success)
-	s.OpenAIAccountScheduler.ReportResult(id, success, ttft)
+	s.OpenAIAccountScheduler.ReportResult(id, model, success, ttft)
 }
 
 // HTTP2SchedulerErrorRateForTest reads the real scheduler's post-report EWMA.

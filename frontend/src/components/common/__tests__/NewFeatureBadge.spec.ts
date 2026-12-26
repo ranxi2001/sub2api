@@ -107,6 +107,7 @@ describe('NewFeatureBadge', () => {
     ['VIP automatic credit email', NEW_FEATURE_NOTICES.vipAutoCreditEmail],
     ['priority account performance', NEW_FEATURE_NOTICES.priorityAccountPerformance],
     ['priority cache weight', NEW_FEATURE_NOTICES.priorityCacheWeight],
+    ['priority performance scope', NEW_FEATURE_NOTICES.priorityPerformanceScope],
     ['dashboard account concurrency', NEW_FEATURE_NOTICES.dashboardAccountConcurrency],
     ['key risk', NEW_FEATURE_NOTICES.keyRisk],
     ['key source restrictions', NEW_FEATURE_NOTICES.keyRiskSources],

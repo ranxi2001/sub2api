@@ -118,7 +118,7 @@ func TestIssue605DefaultAndAdvancedFeedbackEffortIsolation(t *testing.T) {
 		ctx := WithObservationEffort(context.Background(), effort)
 		require.Zero(t, svc.defaultFeedbackPenalty(ctx, nil, "fixture", 6051), "xhigh must not contaminate another effort")
 	}
-	svc.openaiAccountStats.report(6051, false, nil)
+	svc.openaiAccountStats.reportModel(6051, "fixture", false, nil)
 	scheduler := &defaultOpenAIAccountScheduler{service: svc, stats: svc.openaiAccountStats}
 	plan := scheduler.buildOpenAIAccountLoadPlan(context.Background(), OpenAIAccountScheduleRequest{RequestedModel: "fixture", Platform: PlatformOpenAI, ObservationEffort: "medium", ObservationEffortScoped: true}, []*Account{&accounts[0], &accounts[1]}, map[int64]*AccountLoadInfo{})
 	for _, candidate := range plan.allCandidates {

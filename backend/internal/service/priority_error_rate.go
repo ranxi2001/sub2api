@@ -164,6 +164,17 @@ func withPriorityAttemptScope(ctx context.Context, model, endpoint string) (cont
 	scope.effort, _ = observationEffort(ctx)
 	return context.WithValue(ctx, priorityAttemptScopeContextKey{}, scope), scope
 }
+
+// ObservedPublicModel is the model name the client asked for in the text request
+// that ctx belongs to, or "" outside one. It is the name usage records carry.
+func ObservedPublicModel(ctx context.Context) string {
+	scope, _ := ctx.Value(priorityAttemptScopeContextKey{}).(*priorityAttemptScope)
+	if scope == nil {
+		return ""
+	}
+	return scope.model
+}
+
 func (s *priorityAttemptScope) reportLocked(o *priorityAttemptObservation) {
 	if o != nil && o.finalized && o.report != nil && !o.reported {
 		o.reported = true
@@ -211,12 +222,17 @@ func markPriorityDownstreamDisconnect(ctx context.Context) {
 	}
 }
 
+// Only OpenAI accounts have per-attempt evidence; the others are judged by results.
+func recordsPriorityAttempts(account *Account) bool {
+	return account != nil && account.Platform == PlatformOpenAI
+}
+
 // Observation begins only after local admission, RPM acquisition and storage
 // work, immediately before the transport/plugin send. Handler health reports
 // never write these counters; retry/fallback sends have distinct body owners.
 func (s *OpenAIGatewayService) observePriorityAttempt(req *http.Request, account *Account) func(*http.Response, error) {
 	scope, _ := req.Context().Value(priorityAttemptScopeContextKey{}).(*priorityAttemptScope)
-	if scope == nil || account == nil || account.Platform != PlatformOpenAI {
+	if scope == nil || !recordsPriorityAttempts(account) {
 		return func(*http.Response, error) {}
 	}
 	observation := scope.begin()

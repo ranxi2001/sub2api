@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { client as apiClient, settle as flushPromises, analysis, config, deferred, overrideGet, performance, render, wrapper } from './prioritySchedulingFixture'
 import AccountPerformanceCell from '@/components/account/AccountPerformanceCell.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 
 describe('priority scheduling shares account performance', () => {
@@ -155,5 +156,44 @@ describe('priority cache weight', () => {
     const badges = wrapper!.findAllComponents(NewFeatureBadge).filter(b => b.props('noticeId') === NEW_FEATURE_NOTICES.priorityCacheWeight)
     expect(badges).toHaveLength(2)
     expect(apiClient.put).not.toHaveBeenCalled()
+  })
+})
+
+describe('priority performance scope', () => {
+  const radio = (scope: string) => wrapper!.get<HTMLInputElement>(`[data-testid="performance-scope-${scope}"]`)
+
+  it('starts with the requested model only and saves the choice', async () => {
+    render(); await flushPromises()
+    expect(radio('model').element.checked).toBe(true)
+    expect(radio('account').element.checked).toBe(false)
+    await radio('account').setValue(true)
+    await wrapper!.get('form').trigger('submit'); await flushPromises()
+    expect(apiClient.put).toHaveBeenLastCalledWith('/admin/priority-scheduling/config', expect.objectContaining({ performance_scope: 'account' }))
+  })
+
+  it('shows a saved choice', async () => {
+    overrideGet(url => url === '/admin/priority-scheduling/config' ? { data: { ...config, performance_scope: 'account' } } : undefined)
+    render(); await flushPromises()
+    expect(radio('account').element.checked).toBe(true)
+  })
+
+  it.each([
+    ['model', 'priorityScheduling.performanceColumnModel 60', 'priorityScheduling.performanceSourceModel fixture-model', 'priorityScheduling.analysis.modelNotice', ' 10 1 200 '],
+    ['account', 'accountPerformance.column 60', 'priorityScheduling.performanceSource', 'priorityScheduling.analysis.notice', ' 60 1 200 '],
+  ] as const)('labels %s figures as such', async (scope, column, source, notice, errors) => {
+    overrideGet((url, options) => {
+      if (url !== '/admin/priority-scheduling/analysis') return undefined
+      const data = analysis(options.params)
+      data.snapshot.performance_scope = scope
+      data.snapshot.candidates.forEach(row => { row.error_window_minutes = scope === 'model' ? 10 : 60 })
+      return { data }
+    })
+    render(); await flushPromises()
+    const matrix = wrapper!.get('[data-testid="group-matrix"]')
+    expect(matrix.text()).toContain(column)
+    expect(matrix.text()).toContain(source)
+    expect(matrix.get('[data-testid="priority-analysis-notice"]').text()).toBe(notice)
+    const tooltips = matrix.findAllComponents(HelpTooltip).map(tip => String(tip.props('content')))
+    expect(tooltips.some(text => text.includes(`upstreamHTTPNote${errors}`))).toBe(true)
   })
 })

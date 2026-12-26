@@ -275,8 +275,17 @@ func buildPrioritySelectionOrder(pool []openAIAccountCandidateScore, req OpenAIA
 	}
 	if len(choices) > 1 && topTier >= 1 && explorationRoll < priorityExplorationShare {
 		best := -1
+		top := choices[0].candidate
 		for i := 1; i < len(choices); i++ {
 			candidate := choices[i].candidate
+			// An account that has not served this model yet gets its share from one
+			// that has, unless only the latter passed quality checks.
+			if candidate.priorityTrial && !top.priorityTrial && (candidate.priorityQualityReady || !top.priorityQualityReady) {
+				if choices[i].band <= choices[0].band && (best < 0 || choices[i].key < choices[best].key) {
+					best = i
+				}
+				continue
+			}
 			if topTier == 2 && int(candidate.score/200) != 1 && !candidate.priorityLatencyRecovery {
 				continue
 			}

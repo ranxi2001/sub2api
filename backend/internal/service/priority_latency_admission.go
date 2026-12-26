@@ -120,9 +120,12 @@ func priorityLatencyAllowed(cfg PrioritySchedulingConfig, pool []openAIAccountCa
 	ranks := make([]ranked, 0, len(pool))
 	allowed := make(map[int64]struct{})
 	for _, item := range pool {
-		score := scorePriorityCandidate(cfg, item, history.signals[item.account.ID], now)
+		signal, known := history.signals[item.account.ID]
+		score := scorePriorityCandidate(cfg, item, signal, now)
 		measured := priorityLatencyMeasured(cfg, score)
-		if measured && !score.LatencyStopped {
+		// Stopping is for accounts proven slow. One that has simply not served this
+		// model lately stays available, or a few busy accounts would carry it alone.
+		if (measured || known && priorityModelCold(cfg, signal.Performance)) && !score.LatencyStopped {
 			allowed[item.account.ID] = struct{}{}
 		}
 		rank := ranked{id: item.account.ID, measured: measured}

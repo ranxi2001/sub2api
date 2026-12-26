@@ -339,3 +339,48 @@ func TestPriorityCacheWeightSaveCompatibility(t *testing.T) {
 	require.NoError(t, json.Unmarshal(raw, &values))
 	require.Equal(t, 0.0, values["cache_weight"])
 }
+
+func TestPriorityPerformanceScopeSaveCompatibility(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		stored   string
+		supplied any
+		want     string
+		status   int
+	}{
+		{"an older page keeps the choice", "account", nil, "account", 200},
+		{"never chosen", "", nil, "model", 200},
+		{"changed", "account", "model", "model", 200},
+		{"unknown", "account", "group", "account", 400},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := json.Marshal(service.DefaultPrioritySchedulingConfig())
+			require.NoError(t, err)
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(raw, &body))
+			delete(body, "performance_scope")
+			if tc.stored != "" {
+				body["performance_scope"] = tc.stored
+			}
+			stored, err := json.Marshal(body)
+			require.NoError(t, err)
+			settings := service.NewSettingService(&priorityCompatSettings{value: string(stored)}, nil)
+			delete(body, "performance_scope")
+			if tc.supplied != nil {
+				body["performance_scope"] = tc.supplied
+			}
+			raw, err = json.Marshal(body)
+			require.NoError(t, err)
+			router := gin.New()
+			router.PUT("/config", (&SettingHandler{settingService: settings}).SavePriorityScheduling)
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPut, "/config", bytes.NewReader(raw))
+			req.Header.Set("Content-Type", "application/json")
+			router.ServeHTTP(rec, req)
+			require.Equal(t, tc.status, rec.Code, rec.Body.String())
+			saved, err := settings.GetPrioritySchedulingConfig(context.Background())
+			require.NoError(t, err)
+			require.Equal(t, tc.want, saved.PerformanceScope)
+		})
+	}
+}

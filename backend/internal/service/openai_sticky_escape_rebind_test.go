@@ -81,12 +81,12 @@ func TestOpenAIStickyEscapeRebindKeepsReplacementAccount(t *testing.T) {
 			switch reason {
 			case "error_rate":
 				for range 5 {
-					f.scheduler.stats.report(947101, false, nil)
+					f.scheduler.stats.reportModel(947101, "gpt-5.1", false, nil)
 				}
 			case "ttft":
 				slowTTFT := 25000
 				for range 5 {
-					f.scheduler.stats.report(947101, true, &slowTTFT)
+					f.scheduler.stats.reportModel(947101, "gpt-5.1", true, &slowTTFT)
 				}
 			case "priority_capacity":
 				priority := DefaultPrioritySchedulingConfig()
@@ -169,7 +169,7 @@ func TestOpenAIStickyEscapeDoesNotRebindBeforeAcquiringReplacement(t *testing.T)
 		t.Run(scenario, func(t *testing.T) {
 			f := newStickyEscapeRebindFixture()
 			for range 5 {
-				f.scheduler.stats.report(947101, false, nil)
+				f.scheduler.stats.reportModel(947101, "gpt-5.1", false, nil)
 			}
 			listErr := errors.New("account list unavailable")
 			if scenario == "selection_error" {
@@ -220,7 +220,7 @@ func TestOpenAIStickyEscapeDoesNotMoveProviderContinuationOwner(t *testing.T) {
 			f.request.PreviousResponseCanMove = false
 			require.NoError(t, f.service.getOpenAIWSStateStore().BindResponseAccount(context.Background(), *f.request.GroupID, f.request.PreviousResponseID, 947101, time.Hour))
 			for range 5 {
-				f.scheduler.stats.report(947101, false, nil)
+				f.scheduler.stats.reportModel(947101, "gpt-5.1", false, nil)
 			}
 			selected, decision, err := f.scheduler.Select(context.Background(), f.request)
 			require.NoError(t, err)

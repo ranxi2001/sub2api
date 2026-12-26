@@ -32,15 +32,16 @@ func (t *accountResponseTransport) RoundTrip(req *http.Request) (*http.Response,
 	}
 	if err == nil && resp != nil && req.Context().Err() == nil && isAccountInferenceRequest(req) {
 		account, received := requestcapture.AccountFromContext(req.Context()), time.Now()
+		model := service.ObservedPublicModel(req.Context())
 		// These statuses need the semantic error before they can be counted.
 		// Observe the caller's normal reads; do not pre-read or delay headers.
 		if resp.Body != nil && (resp.StatusCode == 400 || resp.StatusCode == 422 || resp.StatusCode == 502) {
-			resp.Body = &accountErrorResponseBody{ReadCloser: resp.Body, ctx: req.Context(), account: account,
+			resp.Body = &accountErrorResponseBody{ReadCloser: resp.Body, ctx: req.Context(), account: account, model: model,
 				status: resp.StatusCode, received: received, store: upstreamstats.Default}
 		} else if resp.StatusCode != http.StatusRequestEntityTooLarge {
 			// 413 is itself an explicit request-size rejection. Some gateway
 			// handlers intentionally close its body without reading it.
-			upstreamstats.Default.Record(account, resp.StatusCode, received)
+			upstreamstats.Default.RecordModel(account, model, resp.StatusCode, received)
 		}
 		service.ObserveOAuth429HTTP(req, requestcapture.AccountFromContext(req.Context()), resp.StatusCode, started)
 	}
@@ -55,6 +56,7 @@ type accountErrorResponseBody struct {
 	io.ReadCloser
 	ctx       context.Context
 	account   int64
+	model     string
 	status    int
 	received  time.Time
 	store     *upstreamstats.Store
@@ -98,7 +100,7 @@ func (b *accountErrorResponseBody) observe() {
 			(service.IsUpstreamContextRejection(b.status, b.prefix) || service.IsUpstreamParameterRejection(b.status, b.prefix)) {
 			return
 		}
-		b.store.Record(b.account, b.status, b.received)
+		b.store.RecordModel(b.account, b.model, b.status, b.received)
 	})
 }
 

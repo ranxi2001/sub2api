@@ -36,7 +36,7 @@ import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { firstTokenSeverity, tpsSeverity, cacheRateSeverity, LATENCY_TEXT_CLASSES, type LatencySeverity } from '@/utils/latencyHealth'
 import { upstreamErrorRateColorClass } from '@/utils/opsMetricThresholds'
-const props = withDefaults(defineProps<{ metrics?: Partial<AccountPerformance>; unavailable?: boolean; canConfigure?: boolean; noticeUserId?: number | null; upstreamErrorThreshold?: number | null }>(), {canConfigure:true})
+const props = withDefaults(defineProps<{ metrics?: Partial<AccountPerformance>; unavailable?: boolean; canConfigure?: boolean; noticeUserId?: number | null; upstreamWindowMinutes?: number; upstreamErrorThreshold?: number | null }>(), {canConfigure:true})
 const emit = defineEmits<{configure: []}>()
 const {t}=useI18n()
 const windowMinutes = computed(() => performanceWindowMinutes(props.metrics))
@@ -75,7 +75,7 @@ const upstreamColor = computed(() => {
 })
 const upstreamTooltip = computed(() => {
  const e = upstream.value
- return t('accountPerformance.upstreamHTTPNote', { minutes: windowMinutes.value, failures: e?.failures ?? 0, total: e?.total ?? 0, since: e?.observed_since ?? '—', validity: t(e?.window_complete ? 'accountPerformance.localWindowComplete' : 'accountPerformance.partialHistory') })
+ return t('accountPerformance.upstreamHTTPNote', { minutes: props.upstreamWindowMinutes || windowMinutes.value, failures: e?.failures ?? 0, total: e?.total ?? 0, since: e?.observed_since ?? '—', validity: t(e?.window_complete ? 'accountPerformance.localWindowComplete' : 'accountPerformance.partialHistory') })
 })
 const cachePercent = computed(() => {
  const value = props.metrics?.avg_cache_percent

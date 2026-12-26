@@ -115,3 +115,25 @@ func TestResponse429ShareUsesSameWindowAndAccounts(t *testing.T) {
 		t.Fatal("expired 429 samples must leave the window")
 	}
 }
+
+func TestResponsesOfOneModel(t *testing.T) {
+	now := time.Now()
+	s := NewStore(20, now.Add(-time.Hour))
+	s.RecordModel(1, "luna", 200, now)
+	s.RecordModel(1, "luna", 200, now)
+	s.RecordModel(1, "astra", 503, now)
+	s.Record(1, 500, now)
+	since := now.Add(-time.Minute)
+	if got := s.SnapshotModel([]int64{1}, "astra", since, now)[1]; got.Total != 1 || got.Failures != 1 || *got.Percent != 100 {
+		t.Fatalf("astra: %+v", got)
+	}
+	if got := s.SnapshotModel([]int64{1}, "luna", since, now)[1]; got.Total != 2 || got.Failures != 0 {
+		t.Fatalf("luna: %+v", got)
+	}
+	if got := s.SnapshotModel([]int64{1}, "sol", since, now)[1]; got.Total != 0 || got.Percent != nil {
+		t.Fatalf("a model without responses is unknown: %+v", got)
+	}
+	if got := s.Snapshot([]int64{1}, since, now)[1]; got.Total != 4 || got.Failures != 2 {
+		t.Fatalf("the account still counts every response: %+v", got)
+	}
+}
