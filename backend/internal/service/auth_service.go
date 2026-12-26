@@ -39,6 +39,7 @@ var (
 	ErrRefreshTokenExpired          = infraerrors.Unauthorized("REFRESH_TOKEN_EXPIRED", "refresh token has expired")
 	ErrRefreshTokenReused           = infraerrors.Unauthorized("REFRESH_TOKEN_REUSED", "refresh token has been reused")
 	ErrEmailVerifyRequired          = infraerrors.BadRequest("EMAIL_VERIFY_REQUIRED", "email verification is required")
+	ErrEmailVerifyNotEnabled        = infraerrors.BadRequest("EMAIL_VERIFY_NOT_ENABLED", "email verification is not enabled")
 	ErrEmailSuffixNotAllowed        = infraerrors.BadRequest("EMAIL_SUFFIX_NOT_ALLOWED", "email suffix is not allowed")
 	ErrEmailDomainRegistrationLimit = infraerrors.BadRequest(
 		"EMAIL_DOMAIN_REGISTRATION_LIMIT",
@@ -330,6 +331,11 @@ func (s *AuthService) SendVerifyCode(ctx context.Context, email string, locale .
 	if s.settingService == nil || !s.settingService.IsRegistrationEnabled(ctx) {
 		return ErrRegDisabled
 	}
+	// 注册不要求邮箱验证时，注册验证码没有用途，不得发信。
+	// 换绑邮箱、通知邮箱和 OAuth 补邮箱走各自的发码方法，不受此开关影响。
+	if !s.settingService.IsEmailVerifyEnabled(ctx) {
+		return ErrEmailVerifyNotEnabled
+	}
 
 	if isReservedEmail(email) {
 		return ErrEmailReserved
@@ -370,6 +376,10 @@ func (s *AuthService) SendVerifyCodeAsync(ctx context.Context, email string, loc
 	if s.settingService == nil || !s.settingService.IsRegistrationEnabled(ctx) {
 		logger.LegacyPrintf("service.auth", "%s", "[Auth] Registration is disabled")
 		return nil, ErrRegDisabled
+	}
+	// 与 SendVerifyCode 一致：未开启邮箱验证时，在查重和入队之前拒绝。
+	if !s.settingService.IsEmailVerifyEnabled(ctx) {
+		return nil, ErrEmailVerifyNotEnabled
 	}
 
 	if isReservedEmail(email) {
