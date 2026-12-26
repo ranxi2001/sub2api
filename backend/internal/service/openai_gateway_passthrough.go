@@ -390,6 +390,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 
 	agentTaskRecoveryTried := false
 	compactModelFallbackRetried := false
+	effortAttempt, body := s.prepareEffortFallback(ctx, account, body)
 	rejectedFieldRetryState := openAIResponsesRejectedFieldRetryStateForRequest(c, body)
 	var resp *http.Response
 	var usage *OpenAIUsage
@@ -466,6 +467,11 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 				return nil, fmt.Errorf("copilot sidecar rejected request: %d", resp.StatusCode)
 			}
 			if completeErrorBody {
+				if retryBody := effortAttempt.retry(ctx, c, body, resp.StatusCode, probeBody); retryBody != nil {
+					body = retryBody
+					rejectedFieldRetryState.remember(body)
+					continue
+				}
 				if failure := s.observeMediaRejection(ctx, c, account, body, resp.StatusCode, resp.Header, probeBody, true); failure != nil {
 					return nil, failure
 				}
