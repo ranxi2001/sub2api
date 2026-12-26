@@ -154,7 +154,22 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 	var agentRates map[int64]float64
 	showDefaults := rt.Mode == service.ModelPlazaModeV2
 	var deniedModels map[int64][]string
+	var viewerID int64
 	if authed {
+		viewerID = subject.UserID
+	}
+	visible, siteRates, err := h.apiKeyService.SubsitePlaza(c.Request.Context(), viewerID, groups)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	if siteRates != nil {
+		agentRates = siteRates
+		if authed {
+			userRates = siteRates
+		}
+		c.Header("Cache-Control", "private, no-store")
+	} else if authed {
 		allowedGroups, restrictPublicGroups, err = h.apiKeyService.GetUserGroupVisibility(c.Request.Context(), subject.UserID)
 		if err != nil {
 			// 可见性数据拿不到时不能静默降级成匿名视图（会错漏专属分组），直接报错。
@@ -172,6 +187,8 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 			response.ErrorFrom(c, err)
 			return
 		}
+	}
+	if authed {
 		deniedModels, err = h.apiKeyService.GetUserGroupDeniedModels(c.Request.Context(), subject.UserID)
 		if err != nil {
 			// A missing permission snapshot must never widen a personalized list.
@@ -180,7 +197,9 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 		}
 	}
 
-	visible := filterPlazaVisibleGroups(groups, allowedGroups, restrictPublicGroups)
+	if siteRates == nil {
+		visible = filterPlazaVisibleGroups(groups, allowedGroups, restrictPublicGroups)
+	}
 	if showDefaults {
 		h.plazaService.FillVisibleDefaultPricing(c.Request.Context(), visible, deniedModels)
 	}
