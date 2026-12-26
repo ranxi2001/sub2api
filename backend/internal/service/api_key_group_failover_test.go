@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -120,6 +121,9 @@ func TestGroupFailoverUpstreamEvidenceAndAccounting(t *testing.T) {
 	require.True(t, s.UserRPMCounted(8))
 	require.False(t, s.UserRPMCounted(9))
 	require.Equal(t, 1, s.HeaderTimeoutRetries())
+	s = newState()
+	s.observeUpstreamResult(ctx, nil, &firstOutputTimeoutError{limit: time.Second, model: "fixture"})
+	require.True(t, s.ForwardFailure(ctx), "a silent upstream did receive the request")
 	for _, close := range []func(*APIKeyGroupFailover){(*APIKeyGroupFailover).Close, (*APIKeyGroupFailover).OutputStarted} {
 		s = newState()
 		s.observeUpstreamResult(ctx, &http.Response{StatusCode: 503}, nil)

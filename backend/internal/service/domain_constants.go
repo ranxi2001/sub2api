@@ -681,8 +681,11 @@ const (
 	// SettingKeyOpenAIResponseHeaderTimeoutSettings stores the admin-configurable
 	// OpenAI/Codex response-header timeout and enable toggle.
 	SettingKeyOpenAIResponseHeaderTimeoutSettings = "openai_response_header_timeout_settings"
-	SettingKeyOpenAIWebSocketIngressMode          = "openai_websocket_ingress_mode"
-	SettingKeyOpenAIWebSocketIngressEnabled       = "openai_websocket_ingress_enabled"
+	// SettingKeyRequestFailoverSettings stores when a request moves to another
+	// account and how long it may stay silent first.
+	SettingKeyRequestFailoverSettings       = "request_failover_settings"
+	SettingKeyOpenAIWebSocketIngressMode    = "openai_websocket_ingress_mode"
+	SettingKeyOpenAIWebSocketIngressEnabled = "openai_websocket_ingress_enabled"
 
 	OpenAIWebSocketIngressModeAuto     = "auto"
 	OpenAIWebSocketIngressModeEnabled  = "enabled"
