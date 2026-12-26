@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
@@ -117,6 +118,9 @@ func (r *subsiteRepository) Create(ctx context.Context, user int64, name string)
 	if err != nil {
 		return nil, err
 	}
+	if _, err := authorizeSubsiteGroups(ctx, r.db, id, nil); err != nil {
+		logger.LegacyPrintf("repository.subsite", "authorize default groups failed: subsite=%d err=%v", id, err)
+	}
 	return r.Get(ctx, id)
 }
 func (r *subsiteRepository) UserPasswordHash(ctx context.Context, user int64) (string, error) {
@@ -175,6 +179,9 @@ func (r *subsiteRepository) CreateOpening(ctx context.Context, user int64, p ser
 		return nil, service.ErrTeamInvalidInput
 	}
 	if err != nil {
+		return nil, err
+	}
+	if _, err := authorizeSubsiteGroups(ctx, tx, id, nil); err != nil {
 		return nil, err
 	}
 	if p.InitialDomain != nil {
@@ -360,11 +367,15 @@ func (r *subsiteRepository) AuthorizeGroups(ctx context.Context, id int64, all b
 	if id <= 0 || all == (len(groupIDs) > 0) {
 		return 0, service.ErrTeamInvalidInput
 	}
+	return authorizeSubsiteGroups(ctx, r.db, id, groupIDs)
+}
+
+func authorizeSubsiteGroups(ctx context.Context, exec sqlExecutor, id int64, groupIDs []int64) (int64, error) {
 	query := `INSERT INTO subsite_groups (subsite_id, group_id, enabled)
 		SELECT s.id, g.id, TRUE FROM subsites s CROSS JOIN groups g
-		WHERE s.id = $1 AND s.status <> 'closed' AND g.deleted_at IS NULL AND g.subsite_distributable = TRUE`
+		WHERE s.id = $1 AND s.status <> 'closed' AND g.deleted_at IS NULL AND NOT g.is_exclusive`
 	args := []any{id}
-	if !all {
+	if len(groupIDs) > 0 {
 		params := make([]string, len(groupIDs))
 		for index, groupID := range groupIDs {
 			if groupID <= 0 {
@@ -375,7 +386,7 @@ func (r *subsiteRepository) AuthorizeGroups(ctx context.Context, id int64, all b
 		}
 		query += " AND g.id IN (" + strings.Join(params, ",") + ")"
 	}
-	result, err := r.db.ExecContext(ctx, query+" ORDER BY g.id ON CONFLICT (subsite_id, group_id) DO NOTHING", args...)
+	result, err := exec.ExecContext(ctx, query+" ORDER BY g.id ON CONFLICT (subsite_id, group_id) DO NOTHING", args...)
 	if err != nil {
 		return 0, err
 	}
@@ -391,7 +402,7 @@ func (r *subsiteRepository) SetGroup(ctx context.Context, id, user int64, admin 
 	}
 	res, err := r.db.ExecContext(ctx, `UPDATE subsite_groups sg SET enabled=$4,display_name=$5,sell_multiplier=$6,markup_override=$7,updated_at=now()
  FROM subsites s,groups g WHERE s.id=sg.subsite_id AND s.id=$1 AND s.owner_user_id=$2 AND sg.group_id=$3 AND s.status='active'
- AND g.id=sg.group_id AND g.deleted_at IS NULL AND `+subsiteDistributable+` AND $6>=sg.purchase_multiplier`, id, user, g.GroupID, g.Enabled, g.DisplayName, g.SellMultiplier, g.MarkupOverride)
+ AND g.id=sg.group_id AND g.deleted_at IS NULL AND NOT g.is_exclusive AND $6>=sg.purchase_multiplier`, id, user, g.GroupID, g.Enabled, g.DisplayName, g.SellMultiplier, g.MarkupOverride)
 	return subsiteAffected(res, err)
 }
 
