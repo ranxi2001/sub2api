@@ -32,8 +32,8 @@ func TestSubsiteOwnerGroupPricesPostgres(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, groups, 3)
 	require.Equal(t, "First", groups[0].DisplayName)
-	require.Equal(t, service.SubsiteOwnerPrice{Floor: .08, EffectiveSellMultiplier: .12, Source: "markup_rate"}, groups[0].SubsiteOwnerPrice)
-	require.Equal(t, service.SubsiteOwnerPrice{Floor: .1, EffectiveSellMultiplier: .125, Source: "markup_override"}, groups[1].SubsiteOwnerPrice)
+	require.Equal(t, service.SubsiteOwnerPrice{Floor: .08, EffectiveSellMultiplier: .12, Source: "global"}, groups[0].SubsiteOwnerPrice)
+	require.Equal(t, service.SubsiteOwnerPrice{Floor: .1, EffectiveSellMultiplier: .125, Source: "override"}, groups[1].SubsiteOwnerPrice)
 	require.Equal(t, service.SubsiteOwnerPrice{Floor: .08, EffectiveSellMultiplier: .15, Source: "sell_multiplier"}, groups[2].SubsiteOwnerPrice)
 
 	global, zero := .25, 0.0
@@ -49,13 +49,13 @@ func TestSubsiteOwnerGroupPricesPostgres(t *testing.T) {
 	groups, err = svc.OwnerGroups(t.Context(), 7, 42)
 	require.NoError(t, err)
 	require.NotEmpty(t, groups)
-	require.Equal(t, service.SubsiteOwnerPrice{Floor: .08, EffectiveSellMultiplier: .08, Source: "markup_override"}, groups[0].SubsiteOwnerPrice)
+	require.Equal(t, service.SubsiteOwnerPrice{Floor: .08, EffectiveSellMultiplier: .08, Source: "override"}, groups[0].SubsiteOwnerPrice)
 
 	require.NoError(t, svc.SetOwnerOverride(t.Context(), 7, 42, 1, service.SubsiteOwnerOverride{}))
 	groups, err = svc.OwnerGroups(t.Context(), 7, 42)
 	require.NoError(t, err)
 	require.NotEmpty(t, groups)
-	require.Equal(t, service.SubsiteOwnerPrice{Floor: .08, EffectiveSellMultiplier: .1, Source: "markup_rate"}, groups[0].SubsiteOwnerPrice)
+	require.Equal(t, service.SubsiteOwnerPrice{Floor: .08, EffectiveSellMultiplier: .1, Source: "global"}, groups[0].SubsiteOwnerPrice)
 
 	groups, err = svc.OwnerGroups(t.Context(), 7, 43)
 	require.NoError(t, err)
