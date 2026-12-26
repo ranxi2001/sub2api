@@ -535,23 +535,23 @@ type opsCaptureWriter struct {
 }
 
 type opsCaptureWriterState struct {
-	mu              sync.RWMutex
-	inFlight        sync.WaitGroup
-	generation      uint64
-	responseWriter  gin.ResponseWriter
-	limit           int
-	buf             bytes.Buffer
-	probe           []byte
-	lineProbe       []byte
-	frameLineLen    int
-	frameTruncated  bool
-	lineTruncated   bool
-	skipLF          bool
-	sseCapturing    bool
-	terminalError   parsedOpsError
-	terminalFound   bool
-	terminalSuccess bool
-	ctx             *gin.Context
+	mu             sync.RWMutex
+	inFlight       sync.WaitGroup
+	generation     uint64
+	responseWriter gin.ResponseWriter
+	limit          int
+	buf            bytes.Buffer
+	probe          []byte
+	lineProbe      []byte
+	frameLineLen   int
+	frameTruncated bool
+	lineTruncated  bool
+	skipLF         bool
+	sseCapturing   bool
+	terminalError  parsedOpsError
+	terminalFound  bool
+	errorEvent     sseErrorEvent
+	ctx            *gin.Context
 }
 
 const (
@@ -599,7 +599,7 @@ func acquireOpsCaptureWriterFromPool(pool opsCaptureWriterStatePool, rw gin.Resp
 	state.sseCapturing = false
 	state.terminalError = parsedOpsError{}
 	state.terminalFound = false
-	state.terminalSuccess = false
+	state.errorEvent = sseErrorEvent{}
 	state.ctx = nil
 	generation := state.generation
 	state.mu.Unlock()
@@ -880,6 +880,59 @@ func (w *opsCaptureWriter) SetWriteDeadline(deadline time.Time) error {
 
 var _ gin.ResponseWriter = (*opsCaptureWriter)(nil)
 
+// writeErrorEvent sends data as an SSE event named error, unless the client already got one.
+// Ops captures data as it was given in both cases, so it records the same failure.
+func writeErrorEvent(writer gin.ResponseWriter, data string) error {
+	w, ok := writer.(*opsCaptureWriter)
+	if !ok {
+		_, err := writer.WriteString("event: error\n" + data)
+		return err
+	}
+	state, rw := w.beginDelegatedCall()
+	if state == nil {
+		return nil
+	}
+	sent := state.errorEvent.sent
+	state.captureResponseChunk([]byte(data), rw.Status())
+	state.mu.Unlock()
+	defer finishDelegatedCall(state)
+	if sent {
+		return nil
+	}
+	_, err := rw.WriteString("event: error\n" + data)
+	return err
+}
+
+// sseErrorEvent reads a stream like the Anthropic SDKs: the event name loses one space after
+// the colon and nothing else, and the event is out only once a blank line ends it.
+type sseErrorEvent struct {
+	line  []byte
+	cr    bool
+	named bool
+	sent  bool
+}
+
+func (e *sseErrorEvent) follow(chunk []byte) {
+	for _, b := range chunk {
+		crlf := e.cr && b == '\n'
+		e.cr = b == '\r'
+		switch {
+		case crlf:
+		case b != '\n' && b != '\r':
+			if len(e.line) <= len("event: error") {
+				e.line = append(e.line, b)
+			}
+		case len(e.line) == 0:
+			e.sent = e.sent || e.named
+		default:
+			if name, ok := bytes.CutPrefix(e.line, []byte("event:")); ok {
+				e.named = string(bytes.TrimPrefix(name, []byte{' '})) == "error"
+			}
+			e.line = e.line[:0]
+		}
+	}
+}
+
 func isOpsTerminalSSEFrame(frame []byte) bool {
 	eventType, payload := parseOpsSSEFrameEnvelope(frame)
 	if bytes.Equal(eventType, []byte("response.failed")) || bytes.Equal(eventType, []byte("error")) {
@@ -961,6 +1014,7 @@ func (state *opsCaptureWriterState) captureResponseChunk(chunk []byte, status in
 		return
 	}
 	if state.sseCapturing {
+		state.errorEvent.follow(chunk)
 		state.appendTerminalProbe(chunk)
 		state.appendCapturedResponse(chunk)
 		return
@@ -972,6 +1026,7 @@ func (state *opsCaptureWriterState) captureResponseChunk(chunk []byte, status in
 		!mayContainOpsTerminalSSE(chunk) {
 		return
 	}
+	state.errorEvent.follow(chunk)
 	for i, b := range chunk {
 		if state.skipLF {
 			state.skipLF = false
