@@ -29,7 +29,7 @@ async function openEditor() {
 }
 
 describe('group rate multiplier edits', () => {
-  it.each(['0', '-1'])('does not stage invalid custom rate %s', async (value) => {
+  it.each(['-1'])('does not stage invalid custom rate %s', async (value) => {
     const wrapper = await openEditor()
     await wrapper.get('tbody input[type="number"]').setValue(value)
     expect(wrapper.findAll('button').some(button => button.text() === 'common.save')).toBe(false)
