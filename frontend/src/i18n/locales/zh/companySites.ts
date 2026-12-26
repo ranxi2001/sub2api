@@ -1,4 +1,16 @@
 export default {
+  wallet: {
+    refundID: '退款单号', confirmRefund: '确定全额回冲该笔已退款消费的佣金？此操作不会给客户充值。',
+    title: '分润钱包', sites: '全部分站', sources: '全部来源', start: '开始时间', end: '截止时间',
+    onlyFrozen: '仅冻结中', search: '查询', frozen: '冻结中', available: '可用', lifetime: '累计净收益', debt: '欠款',
+    hint: '累计净收益包含退款与调整，解冻后优先抵扣欠款。下方历史结算单独统计。',
+    usage: '用量分润', image: '生图分润', refund_reversal: '退款回冲', unfreeze: '解冻', transfer_balance: '转入余额',
+    redeem_issue: '生成兑换码', admin_adjust: '调整佣金', amount: '金额（美元）', reason: '调整原因（必填）',
+    resale: '转售', self: '自营', group: '分组名称', account: '自营上游账号 ID',
+    configure: '保存模式 / 分配未绑定账号', create: '创建分组并绑定账号', time: '时间', type: '来源',
+    unlock: '预计解冻', reference: '关联单号 / 原因', actor: '操作人', sale: '结算明细', prev: '上一页', next: '下一页', done: '操作成功',
+    days: '佣金冻结天数', percent: '自营流水平台抽成（%）'
+  },
   "title": "分站中心",
   "settings": "开通与设置",
   "settingsHint": "查看分站状态，更新品牌信息，管理并验证自定义域名。",

@@ -18,6 +18,7 @@ var ErrSubsiteForbidden = infraerrors.Forbidden("SITE_ACCESS_DENIED", "This acco
 var ErrSubsiteUnavailable = infraerrors.ServiceUnavailable("SITE_UNAVAILABLE", "This site is unavailable")
 
 type Subsite struct {
+	RebateMode   string    `json:"rebate_mode"`
 	ID           int64     `json:"id"`
 	OwnerUserID  int64     `json:"owner_user_id"`
 	Status       string    `json:"status"`
@@ -104,6 +105,7 @@ type SubsiteOpeningParams struct {
 	InitialDomain     *SubsiteInitialDomain
 }
 type SubsiteGroup struct {
+	SelfOperated       bool     `json:"self_operated"`
 	PricingGroup       *Group   `json:"-"`
 	GroupID            int64    `json:"group_id"`
 	GroupName          string   `json:"group_name"`
@@ -162,10 +164,11 @@ type SubsiteRepository interface {
 	CreateOpening(context.Context, int64, SubsiteOpeningParams) (*Subsite, error)
 }
 type SubsiteService struct {
-	repo        SubsiteRepository
-	settings    *SettingService
-	dnsResolver SubsiteDNSResolver
-	captcha     SubsiteCaptchaVerifier
+	afterTransfer func(context.Context, int64)
+	repo          SubsiteRepository
+	settings      *SettingService
+	dnsResolver   SubsiteDNSResolver
+	captcha       SubsiteCaptchaVerifier
 }
 
 func NewSubsiteService(repo SubsiteRepository, settings *SettingService) *SubsiteService {
@@ -295,7 +298,9 @@ type CollaborationSettings struct {
 }
 
 type SubsiteSettings struct {
-	SubsitesEnabled bool `json:"subsites_enabled"`
+	CommissionDays    *int     `json:"commission_freeze_days,omitempty"`
+	CommissionPercent *float64 `json:"commission_platform_percent,omitempty"`
+	SubsitesEnabled   bool     `json:"subsites_enabled"`
 	// SubsiteOpeningFee is the one-time opening fee charged from the
 	// applicant's main-site balance (0 = free opening).
 	SubsiteOpeningFee float64 `json:"subsite_opening_fee"`
@@ -337,6 +342,24 @@ func (s *SubsiteService) SubsiteSettings(ctx context.Context) (SubsiteSettings, 
 	}
 	v.SubsitePlatformReservedPrefixes = s.settings.GetSubsitePlatformReservedPrefixes(ctx)
 	v.SubsitePlatformPrefixMinLength = s.settings.GetSubsitePlatformPrefixMinLength(ctx)
+	values, err := s.settings.settingRepo.GetMultiple(ctx, []string{SettingCommissionDays, SettingCommissionPercent})
+	if err != nil {
+		return v, err
+	}
+	days, percent := 7, 4.0
+	if raw, ok := values[SettingCommissionDays]; ok {
+		days, err = strconv.Atoi(raw)
+		if err != nil {
+			return v, err
+		}
+	}
+	if raw, ok := values[SettingCommissionPercent]; ok {
+		percent, err = strconv.ParseFloat(raw, 64)
+		if err != nil {
+			return v, err
+		}
+	}
+	v.CommissionDays, v.CommissionPercent = &days, &percent
 	return v, nil
 }
 func (s *SubsiteService) SaveSubsiteSettings(ctx context.Context, v SubsiteSettings) error {
@@ -355,13 +378,28 @@ func (s *SubsiteService) SaveSubsiteSettings(ctx context.Context, v SubsiteSetti
 	if v.SubsitePlatformPrefixMinLength < 1 || v.SubsitePlatformPrefixMinLength > SubsitePlatformPrefixMaxLen {
 		return teamInvalidInput("invalid subsite platform prefix minimum length")
 	}
-	return s.settings.settingRepo.SetMultiple(ctx, map[string]string{
+	values := map[string]string{
 		"subsites_enabled":                        fmt.Sprint(v.SubsitesEnabled),
 		SettingKeySubsiteOpeningFee:               strconv.FormatFloat(fee, 'f', -1, 64),
 		SettingKeySubsitePlatformDomainSuffixes:   suffixes,
 		SettingKeySubsitePlatformReservedPrefixes: reserved,
 		SettingKeySubsitePlatformPrefixMinLength:  strconv.Itoa(v.SubsitePlatformPrefixMinLength),
-	})
+	}
+	if v.CommissionDays != nil {
+		days := *v.CommissionDays
+		if days < 0 || days > 3650 {
+			return ErrTeamInvalidInput
+		}
+		values[SettingCommissionDays] = strconv.Itoa(days)
+	}
+	if v.CommissionPercent != nil {
+		percent := *v.CommissionPercent
+		if !(percent >= 0 && percent <= 100) {
+			return ErrTeamInvalidInput
+		}
+		values[SettingCommissionPercent] = strconv.FormatFloat(percent, 'f', 6, 64)
+	}
+	return s.settings.settingRepo.SetMultiple(ctx, values)
 }
 
 type SubsiteLedger struct {

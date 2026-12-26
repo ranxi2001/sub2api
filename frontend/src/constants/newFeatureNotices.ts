@@ -27,6 +27,7 @@ export const NEW_FEATURE_NOTICES = {
  companyCollaboration: 'company-teams-subsites-20261211',
   subsiteConsole: 'subsite-console-v2-20261225',
   substationCenter: 'substation-center-opening-20261222',
+  subsiteCommission: 'subsite-commission-wallet-v1',
   supportTicketUserBan: 'support-ticket-user-ban-20261222',
   supportTicketAIReview: 'support-ticket-ai-review-20261222',
   teamWorkspace: 'team-workspace-20261216',

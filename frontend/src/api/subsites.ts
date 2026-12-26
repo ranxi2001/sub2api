@@ -10,6 +10,7 @@ export interface SubsiteBrand {
 
 export interface Subsite extends SubsiteBrand {
   id: number
+  rebate_mode?: 'resale' | 'self'
   owner_user_id: number
   status: string
   opening_fee_amount: number
