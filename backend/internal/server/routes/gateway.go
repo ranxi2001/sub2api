@@ -40,6 +40,12 @@ func RegisterGatewayRoutes(
 	// no public upload route; only authenticated BPS requests can create them.
 	podRoute := func(c *gin.Context) {
 		if settingService != nil && settingService.Serverless != nil {
+			if failover := service.APIKeyGroupFailoverFromContext(c.Request.Context()); failover != nil {
+				podConfig, err := settingService.Serverless.Config(c.Request.Context())
+				if err != nil || podConfig.Enabled || podConfig.Established {
+					failover.Close()
+				}
+			}
 			if key, ok := middleware.GetAPIKeyFromContext(c); ok {
 				settingService.Serverless.Route(c, key.ID, ip.GetTrustedClientIP(c))
 				return

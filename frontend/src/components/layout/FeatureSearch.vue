@@ -28,8 +28,8 @@
         role="combobox"
         autocomplete="off"
         spellcheck="false"
-        :placeholder="t('common.featureSearch.placeholder')"
-        :aria-label="t('common.featureSearch.placeholder')"
+        :placeholder="placeholder"
+        :aria-label="placeholder"
         aria-autocomplete="list"
         aria-controls="feature-search-results"
         :aria-expanded="show"
@@ -37,9 +37,10 @@
         @keydown="handleInputKeydown"
       />
     </div>
-    <p class="my-3 text-xs text-gray-500 dark:text-dark-400" role="status" aria-live="polite">
-      {{ t('common.featureSearch.resultCount', { count: results.length }) }}
-    </p>
+    <div class="my-3 flex items-center gap-2 text-xs text-gray-500 dark:text-dark-400">
+      <p role="status" aria-live="polite">{{ t('common.featureSearch.resultCount', { count: results.length }) }}</p>
+      <NewFeatureBadge v-if="hasSettings" :notice-id="NEW_FEATURE_NOTICES.settingsFieldSearch" :user-id="adminId" />
+    </div>
     <div id="feature-search-results" ref="resultsRef" role="listbox" :aria-label="t('common.featureSearch.title')" class="max-h-[45vh] space-y-1 overflow-y-auto">
       <button
         v-for="(item, index) in results"
@@ -57,6 +58,7 @@
       >
         <div class="min-w-0 flex-1">
           <div class="truncate text-sm font-medium">{{ item.label }}</div>
+          <div v-if="item.fieldHint" class="mt-1 line-clamp-2 text-xs leading-5" :title="item.fieldHint">{{ item.fieldHint }}</div>
           <div class="mt-0.5 truncate text-xs text-gray-500 dark:text-dark-400">{{ item.group || item.path }}</div>
         </div>
         <Icon name="arrowRight" size="sm" aria-hidden="true" />
@@ -72,17 +74,20 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import type { SettingsField } from 'virtual:settings-fields'
 import Icon from '@/components/icons/Icon.vue'
 import { buildFeatureSearchEntries, searchFeatures, type FeatureSearchEntry, type SearchNavItem } from '@/utils/featureSearch'
 import { withSettingsSearch } from '@/utils/settingsSearch'
 import { focusSettingsLocation } from '@/composables/useSettingsNavigation'
 import { useAppStore } from '@/stores/app'
 
-const props = defineProps<{ items: SearchNavItem[]; collapsed?: boolean }>()
+const props = defineProps<{ items: SearchNavItem[]; collapsed?: boolean; adminId?: number }>()
 const emit = defineEmits<{ navigate: [path: string] }>()
 const { t, locale } = useI18n()
 const router = useRouter()
@@ -93,7 +98,12 @@ const selectedIndex = ref(0)
 const inputRef = ref<HTMLInputElement | null>(null)
 const resultsRef = ref<HTMLElement | null>(null)
 const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'
-const searchItems = computed(() => withSettingsSearch(props.items, t, locale.value, appStore.cachedPublicSettings?.model_plaza_mode))
+const hasSettings = computed(() => props.items.some(item => item.path === '/admin/settings' && !item.expandOnly))
+const placeholder = computed(() => t(hasSettings.value ? 'common.featureSearch.settingsPlaceholder' : 'common.featureSearch.placeholder'))
+const fields = shallowRef<SettingsField[]>()
+// Search never interpolates a live form value into a description.
+const settingText = (key: string) => t(key, { index: '…', url: '…', max: '…', requests: '…' })
+const searchItems = computed(() => withSettingsSearch(props.items, settingText, locale.value, appStore.cachedPublicSettings?.model_plaza_mode, fields.value))
 const entries = computed(() => buildFeatureSearchEntries(searchItems.value, path => {
   const meta = router.resolve(path).meta
   return [meta.title, meta.titleKey ? t(meta.titleKey) : ''].filter(Boolean).join(' ')
@@ -107,6 +117,11 @@ async function open() {
   query.value = ''
   selectedIndex.value = 0
   show.value = true
+  if (hasSettings.value && !fields.value) {
+    void import('@/utils/settingsFields')
+      .then(module => { fields.value = module.default })
+      .catch(() => appStore.showInfo(t('common.featureSearch.indexUnavailable')))
+  }
   await nextTick()
   await nextTick() // BaseDialog restores its own initial focus first.
   inputRef.value?.focus()
@@ -120,7 +135,7 @@ async function navigate(item: FeatureSearchEntry) {
   await router.push(item.path)
   if (sameLocation && target.path === '/admin/settings') {
     await nextTick()
-    focusSettingsLocation(target.query.tab, target.hash)
+    focusSettingsLocation(target.query.tab, target.hash, target.query.field)
   }
 }
 

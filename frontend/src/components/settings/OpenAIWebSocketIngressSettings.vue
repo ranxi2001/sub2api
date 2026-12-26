@@ -17,6 +17,7 @@
         <label
           v-for="option in options"
           :key="option.mode"
+          :data-settings-field="option.title"
           :data-testid="`openai-ws-ingress-mode-${option.mode}`"
           class="cursor-pointer rounded-lg border p-4 transition-colors"
           :class="selectedMode === option.mode
@@ -62,6 +63,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api'
+import { WEBSOCKET_INGRESS_OPTIONS as options } from '@/constants/settingsFieldLabels'
 import type { OpenAIWebSocketIngressMode } from '@/api/admin/settings'
 
 const { t } = useI18n()
@@ -73,12 +75,6 @@ const saved = ref(false)
 const mismatch = ref(false)
 const selectedMode = ref<OpenAIWebSocketIngressMode>('auto')
 const loadedMode = ref<OpenAIWebSocketIngressMode>('auto')
-
-const options = [
-  { mode: 'auto' as const, title: 'admin.settings.openaiWebSocketIngress.modes.auto.title', description: 'admin.settings.openaiWebSocketIngress.modes.auto.description' },
-  { mode: 'enabled' as const, title: 'admin.settings.openaiWebSocketIngress.modes.enabled.title', description: 'admin.settings.openaiWebSocketIngress.modes.enabled.description' },
-  { mode: 'disabled' as const, title: 'admin.settings.openaiWebSocketIngress.modes.disabled.title', description: 'admin.settings.openaiWebSocketIngress.modes.disabled.description' },
-]
 
 const dirty = computed(() => selectedMode.value !== loadedMode.value)
 

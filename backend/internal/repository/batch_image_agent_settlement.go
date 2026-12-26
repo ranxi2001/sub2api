@@ -32,5 +32,5 @@ func batchImageAgentSettlementCommand(c *service.BatchImageBalanceHoldCommand) (
 		s.CommissionAmount = customer.Sub(purchase).InexactFloat64()
 	}
 	return &service.UsageBillingCommand{RequestID: c.RequestID, APIKeyID: c.APIKeyID, UserID: c.UserID, TeamID: c.TeamID,
-		BalanceCost: c.ActualAmount, AgentPricing: &s, QuotedActualCost: &s.CustomerCost, RequestFingerprint: c.RequestFingerprint}, nil
+		ImageCount: 1, BalanceCost: c.ActualAmount, AgentPricing: &s, QuotedActualCost: &s.CustomerCost, RequestFingerprint: c.RequestFingerprint}, nil
 }

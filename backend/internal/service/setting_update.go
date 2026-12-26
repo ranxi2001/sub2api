@@ -567,6 +567,7 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	// Subscription feature switch
 	updates[SettingKeySubscriptionEnabled] = strconv.FormatBool(settings.SubscriptionEnabled)
 	updates[SettingKeyAPIKeyGroupQualityRoutingEnabled] = strconv.FormatBool(settings.APIKeyGroupQualityRoutingEnabled)
+	updates[SettingKeyAPIKeyGroupFailoverEnabled] = strconv.FormatBool(settings.APIKeyGroupFailoverEnabled)
 	updates[SettingKeyAPIKeyMultiGroupEnabled] = strconv.FormatBool(settings.APIKeyMultiGroupEnabled)
 
 	// Model plaza feature switches + description

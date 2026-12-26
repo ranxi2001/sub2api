@@ -112,6 +112,9 @@ func (t *TeamRequest) Hold() {
 
 func (t *TeamRequest) Personal() bool { return t != nil && t.personal }
 
+// Uncertain prevents a new routing attempt from outliving unresolved funding.
+func (t *TeamRequest) Uncertain() bool { return t != nil && t.uncertain.Load() }
+
 func (t *TeamRequest) releaseOwner() {
 	if t != nil {
 		t.ownerOnce.Do(t.release)

@@ -12,7 +12,7 @@ import (
 )
 
 // providerMembership resolves the provider of each live account. An explicit
-// row wins over the import provenance; see migration 451.
+// row wins over the import provenance; see migration 456.
 const providerMembership = `
  SELECT m.provider_id, m.account_id FROM provider_accounts m
  JOIN accounts a ON a.id=m.account_id AND a.deleted_at IS NULL

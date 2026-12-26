@@ -229,6 +229,22 @@ describe('customer navigation rendered behavior', () => {
     expect(paths()).toEqual(['/admin/accounts', '/usage'])
     expect(wrapper!.find('[aria-haspopup="dialog"]').exists()).toBe(false)
   })
+  it.each([false, true])('keeps the owner notice independent of collaboration (admin: %s)', async (admin) => {
+    fixture.auth.isAdmin = admin
+    fixture.app.cachedPublicSettings.subsites_enabled = true
+    const key = 'sub2api:new-feature-notices:v1:1177'
+    localStorage.setItem(key, JSON.stringify([NEW_FEATURE_NOTICES.companyCollaboration]))
+    await setup(true)
+    const badge = 'a[href="/my-sites"] [data-testid="new-feature-badge"]'
+    await wrapper!.get(badge).trigger('click')
+    expect(wrapper!.find(badge).exists()).toBe(false)
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(expect.arrayContaining([
+      NEW_FEATURE_NOTICES.companyCollaboration, NEW_FEATURE_NOTICES.subsiteConsole
+    ]))
+    wrapper!.unmount()
+    await setup(true)
+    expect(wrapper!.find(badge).exists()).toBe(false)
+  })
   it('shows and persists independent admin notices without reviving older dismissed features', async () => {
     fixture.auth.isAdmin = true
     fixture.app.cachedPublicSettings.teams_enabled = true

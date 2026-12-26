@@ -11,6 +11,58 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestGroupFailoverAffinityCASAndExpiry(t *testing.T) {
+	cache, mr := newHTTPResponseOwnerTestCache(t)
+	ctx := context.Background()
+	const key = "failover:v1:fixture"
+	const first = `{"group":1,"account":101,"revision":"a"}`
+	const next = `{"group":2,"account":202,"revision":"b"}`
+	got, err := cache.ReadRouteGroupBinding(ctx, key)
+	require.NoError(t, err)
+	require.Empty(t, got)
+	set := func(expected, value string, want bool) {
+		t.Helper()
+		applied, err := cache.CompareAndSwapRouteGroupBinding(ctx, key, expected, value, time.Hour)
+		require.NoError(t, err)
+		require.Equal(t, want, applied)
+	}
+	set("", first, true)
+	mr.FastForward(30 * time.Minute)
+	set("", next, false) // concurrent cold-start loser cannot replace winner
+	require.Equal(t, 30*time.Minute, mr.TTL("route_group:v1:"+key))
+	set(first, next, true)
+	require.Equal(t, time.Hour, mr.TTL("route_group:v1:"+key))
+	set(first, first, false) // late old-group success must not bounce back
+	mr.FastForward(30 * time.Minute)
+	set(first, next, false) // stale observations never renew newer generations
+	set(next, next, true)   // current observation may renew
+	require.Equal(t, time.Hour, mr.TTL("route_group:v1:"+key))
+	got, err = cache.ReadRouteGroupBinding(ctx, key)
+	require.NoError(t, err)
+	require.Equal(t, next, got)
+	const again = `{"group":1,"account":101,"revision":"c"}`
+	set(next, again, true)
+	set(first, next, false) // A -> B -> A is not the original generation
+	set(again, next, true)
+	mr.FastForward(61 * time.Minute)
+	got, err = cache.ReadRouteGroupBinding(ctx, key)
+	require.NoError(t, err)
+	require.Empty(t, got)
+	set("", first, true)
+	other, err := cache.ReadRouteGroupBinding(ctx, key+"-other")
+	require.NoError(t, err)
+	require.Empty(t, other)
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	_, err = cache.CompareAndSwapRouteGroupBinding(canceled, key, first, next, time.Hour)
+	require.Error(t, err)
+	mr.SetError("fixture redis down")
+	_, err = cache.ReadRouteGroupBinding(ctx, key)
+	require.Error(t, err)
+	_, err = cache.CompareAndSwapRouteGroupBinding(ctx, key, first, next, time.Hour)
+	require.Error(t, err)
+}
+
 func stickyRebindTestSwap(accountID int64) service.SessionAccountBindingSwap {
 	return service.SessionAccountBindingSwap{
 		SessionHash:       "openai:current-session",

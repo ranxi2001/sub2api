@@ -1097,6 +1097,16 @@ func ProvideAPIKeyServiceWithGroupProtection(
 	svc, err := ProvideAPIKeyService(apiKeyRepo, userRepo, groupRepo, userSubRepo, userGroupRateRepo, cache, cfg, billingCacheService, concurrencyService, authority, autoCredit)
 	if err == nil {
 		svc.SetCollaboration(teams, sites)
+		if sites != nil {
+			sites.afterTransfer = func(ctx context.Context, owner int64) {
+				svc.InvalidateAuthCacheByUserID(ctx, owner)
+				if billingCacheService != nil {
+					if err := billingCacheService.InvalidateUserBalance(ctx, owner); err != nil {
+						logger.LegacyPrintf("service.subsite", "invalidate balance for owner %d: %v", owner, err)
+					}
+				}
+			}
+		}
 		svc.AppOAuth = NewAppOAuthService(db, svc)
 		svc.groupAntiDistillation = protection
 		svc.accountAntiDistillation = accountProtection

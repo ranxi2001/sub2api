@@ -181,6 +181,7 @@ func (s *adminServiceImpl) CreateUser(ctx context.Context, input *CreateUserInpu
 		input.ObserverGroupIDs = []int64{}
 	}
 	user := &User{
+		SupplierID:       input.SupplierID,
 		Email:            input.Email,
 		Username:         input.Username,
 		Notes:            input.Notes,

@@ -102,6 +102,7 @@ func (r *usageBillingRepository) applyStagedUsageBillingBatch(ctx context.Contex
 			}
 		}
 		updates := make([]stagedBillingUpdate, 0, len(pending))
+		offsets := laterPersonalDebits(cmds, applied)
 		for i, row := range pending {
 			if !applied[i] {
 				row.state = "legacy"
@@ -109,7 +110,7 @@ func (r *usageBillingRepository) applyStagedUsageBillingBatch(ctx context.Contex
 				continue
 			}
 			cmd := cmds[i]
-			if err := insertUsageBillingQuote(ctx, tx, cmd); err != nil {
+			if err := writeUsageBillingQuote(ctx, tx, cmd, false, offsets[i]); err != nil {
 				return nil, err
 			}
 			if err := execUsageLogInsertNoResult(ctx, tx, prepareUsageLogInsert(&row.recovered.Event.Usage)); err != nil {

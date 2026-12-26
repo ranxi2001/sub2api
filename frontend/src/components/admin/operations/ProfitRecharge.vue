@@ -122,7 +122,7 @@ const presets = ['today', 'yesterday', 'last24h', 'thisMonth'] as const
 const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
 const local = (value: Date) => new Date(value.getTime() - value.getTimezoneOffset() * 60000).toISOString().slice(0, 19)
 const date = (value: string) => new Date(value).toLocaleString()
-const formatter = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'CNY', maximumFractionDigits: 8 })
+const formatter = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'CNY', maximumFractionDigits: 2 })
 const money = (value: string | null) => value === null ? '—' : formatter.format(Number(value))
 function tone(value: string) {
   if (!Number(value)) return ''
