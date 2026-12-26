@@ -805,6 +805,64 @@ const PriceTagIcon = {
     )
 }
 
+// 渠道管理：双向路由（heroicons arrows-right-left）
+const ChannelRouteIcon = {
+  render: () =>
+    h(
+      'svg',
+      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
+      [
+        h('path', {
+          'stroke-linecap': 'round',
+          'stroke-linejoin': 'round',
+          d: 'M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5'
+        })
+      ]
+    )
+}
+
+// 利润看板：展示板＋递增柱状（heroicons presentation-chart-bar）
+const ProfitBoardIcon = {
+  render: () =>
+    h(
+      'svg',
+      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
+      [
+        h('path', {
+          'stroke-linecap': 'round',
+          'stroke-linejoin': 'round',
+          d: 'M3.75 3v11.25A2.25 2.25 0 006 16.5h2.25M3.75 3h-1.5m1.5 0h16.5m0 0h1.5m-1.5 0v11.25A2.25 2.25 0 0118 16.5h-2.25m-7.5 0h7.5m-7.5 0l-1 3m8.5-3l1 3m0 0l.5 1.5m-.5-1.5h-9.5m0 0l-.5 1.5M9 11.25v1.5M12 9v3.75m3-6v6'
+        })
+      ]
+    )
+}
+
+// 用量优惠：圆环百分号徽章
+const UsageDiscountIcon = {
+  render: () =>
+    h(
+      'svg',
+      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
+      [
+        h('path', {
+          'stroke-linecap': 'round',
+          'stroke-linejoin': 'round',
+          d: 'M21 12a9 9 0 11-18 0 9 9 0 0118 0z'
+        }),
+        h('path', {
+          'stroke-linecap': 'round',
+          'stroke-linejoin': 'round',
+          d: 'M15.25 8.75l-6.5 6.5m.75-6.75h.008v.008H9.5v-.008zm5.75 5.75h.008v.008h-.008v-.008z'
+        }),
+        h('path', {
+          'stroke-linecap': 'round',
+          'stroke-linejoin': 'round',
+          d: 'M9.875 8.5a.375.375 0 11-.75 0 .375.375 0 01.75 0zm5.75 5.75a.375.375 0 11-.75 0 .375.375 0 01.75 0z'
+        })
+      ]
+    )
+}
+
 const ChevronDownIcon = {
   render: () =>
     h(
@@ -998,8 +1056,8 @@ const adminNavItems = computed((): NavItem[] => {
       { path: '/admin/auto-config', label: t('autoConfig.title'), icon: AccountOpsIcon, noticeId: NEW_FEATURE_NOTICES.oauthInitialModelSelection },
       { path: '/admin/priority-scheduling', label: t('priorityScheduling.title'), icon: AccountOpsIcon, noticeId: NEW_FEATURE_NOTICES.prioritySchedulingDashboard },
       { path: '/admin/qqbot/overview', label: t('qqbot.title'), icon: AccountOpsIcon, noticeId: NEW_FEATURE_NOTICES.qqCommunity },
-      { path: '/admin/channel-config', label: t('channelConfig.title'), icon: PriceTagIcon, noticeId: NEW_FEATURE_NOTICES.channelConfig },
-      { path: '/admin/profit-operations', label: t('profitOps.title'), icon: PriceTagIcon },
+      { path: '/admin/channel-config', label: t('channelConfig.title'), icon: ChannelRouteIcon, noticeId: NEW_FEATURE_NOTICES.channelConfig },
+      { path: '/admin/profit-operations', label: t('profitOps.title'), icon: ProfitBoardIcon },
       { path: '/admin/account-quality', label: t('qualityOps.title'), icon: QualityOpsIcon, noticeId: NEW_FEATURE_NOTICES.qualityRetestRest },
       { path: '/admin/controlled-experiments', label: t('controlledExperiments.title'), icon: QualityOpsIcon },
       { path: '/admin/token-guard-v2', label: t('tokenGuardV2.title'), icon: CredentialOpsIcon },
@@ -1007,7 +1065,7 @@ const adminNavItems = computed((): NavItem[] => {
       { path: '/admin/group-cache-tests', label: t('admin.groupCacheTest.title'), icon: QualityOpsIcon },
       { path: '/admin/request-captures', label: t('admin.requestCapture.title'), icon: RequestCaptureIcon, featureFlag: () => adminSettingsStore.requestCaptureEnabled },
       { path: '/admin/ai-ops', label: t('aiOps.title'), icon: SmartOpsIcon, noticeId: NEW_FEATURE_NOTICES.aiOpsCodex, featureFlag: () => authStore.isAdmin },
-      { path: '/admin/usage-discount', label: t('usageDiscount.title'), icon: PriceTagIcon, noticeId: NEW_FEATURE_NOTICES.usageDiscountPreview, featureFlag: () => authStore.isAdmin && !authStore.isSimpleMode },
+      { path: '/admin/usage-discount', label: t('usageDiscount.title'), icon: UsageDiscountIcon, noticeId: NEW_FEATURE_NOTICES.usageDiscountPreview, featureFlag: () => authStore.isAdmin && !authStore.isSimpleMode },
       { path: '/admin/load-balancer', label: t('loadBalancer.title'), icon: ServerIcon, noticeId: NEW_FEATURE_NOTICES.loadBalancer },
       { path: '/admin/collaboration', label: t('companySites.adminTitle'), icon: UsersIcon, noticeId: NEW_FEATURE_NOTICES.companyCollaboration, featureFlag: () => !authStore.isSimpleMode },
       { path: '/admin/oauth-apps', label: t('apps.title'), icon: KeyIcon, featureFlag: () => authStore.isAdmin },
