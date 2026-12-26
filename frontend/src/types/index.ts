@@ -214,6 +214,7 @@ export interface CustomMenuItem {
   url: string
   page_slug?: string
   hide_open_button?: boolean
+  hide_in_sidebar?: boolean
   visibility: 'user' | 'admin'
   sort_order: number
 }
@@ -312,6 +313,7 @@ export interface PublicSettings {
   channel_monitor_show_quota?: boolean
   /** When true, user monitor hides the user ranking tab and /users payload. */
   channel_monitor_hide_user_ranking?: boolean
+  sidebar_hidden_menu_items?: string[]
   available_channels_enabled: boolean
   /** Opt-in user gallery of scheduled Pelican HTML results (sidebar「鹈鹕测智」). */
   pelican_showcase_enabled?: boolean

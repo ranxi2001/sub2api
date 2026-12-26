@@ -381,6 +381,7 @@ type SystemSettings struct {
 	// 允许终端用户在用量页查看自己的失败请求
 	ErrorRequestsBalanceMode    string
 	AllowUserViewErrorRequests  bool
+	SidebarHiddenMenuItems      []string
 	SmartOpsHiddenMenuItems     []string // Sidebar presentation only; does not disable jobs or routes.
 	RequestCaptureEnabled       bool
 	RequestCaptureQuotaMiB      int64
@@ -504,6 +505,8 @@ type PublicSettings struct {
 
 	// Pelican showcase feature (user-facing gallery; limits stay admin-only)
 	PelicanShowcaseEnabled bool `json:"pelican_showcase_enabled"`
+
+	SidebarHiddenMenuItems []string `json:"sidebar_hidden_menu_items"`
 
 	// Subscription feature switch (see SystemSettings.SubscriptionEnabled)
 	SubscriptionEnabled     bool `json:"subscription_enabled"`
