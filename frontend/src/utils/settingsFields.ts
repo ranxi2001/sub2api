@@ -1,6 +1,6 @@
 import templateFields, { type SettingsField } from 'virtual:settings-fields'
 import { SCHEDULER_WEIGHT_LABELS, THEME_FIELD_LABELS, WEBSOCKET_INGRESS_OPTIONS } from '@/constants/settingsFieldLabels'
-import { SMART_OPS_MENU_ITEMS } from '@/constants/smartOpsMenu'
+import { ADMIN_SIDEBAR_ITEMS, SMART_OPS_MENU_ITEMS, USER_SIDEBAR_ITEMS } from '@/constants/smartOpsMenu'
 import { emailCodeLimits } from './emailCodeProtection'
 
 // v-for bindings resolve at runtime. Use the same field definitions as the form.
@@ -9,7 +9,7 @@ const fields: SettingsField[] = [
   ...emailCodeLimits.map(({ key }) => ({
     tab: 'security', section: 'email-code-protection', id: `emailCodeProtection.${key}`, label: `admin.settings.emailCodeProtection.${key}`
   })),
-  ...SMART_OPS_MENU_ITEMS.map(({ label }) => ({
+  ...[...USER_SIDEBAR_ITEMS, ...ADMIN_SIDEBAR_ITEMS, ...SMART_OPS_MENU_ITEMS].map(({ label }) => ({
     tab: 'features', section: 'smart-ops-sidebar', id: label, label
   })),
   ...Object.entries(THEME_FIELD_LABELS).map(([id, label]) => ({

@@ -7370,6 +7370,7 @@
               <h2 id="settings-section-custom-menu" tabindex="-1" class="text-lg font-semibold text-gray-900 dark:text-white">
                 {{ t("admin.settings.customMenu.title") }}
                 <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.oauthApplications" :user-id="authStore.user?.id" />
+                <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.sidebarVisibility" :user-id="authStore.user?.id" />
               </h2>
               <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
                 {{ t("admin.settings.customMenu.description") }}
@@ -7551,7 +7552,11 @@
                     />
                   </div>
 
-                  <label class="flex items-center gap-2 sm:col-span-2">
+                  <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                    <input v-model="item.hide_in_sidebar" type="checkbox" data-testid="custom-menu-hide-in-sidebar" />
+                    <span>{{ t("admin.settings.customMenu.hideInSidebar") }}</span>
+                  </label>
+                  <label class="flex items-center gap-2">
                     <input
                       v-model="item.hide_open_button"
                       type="checkbox"
@@ -7813,7 +7818,11 @@
         <!-- Tab: Features (功能开关) -->
         <div v-show="activeTab === 'features'" class="space-y-6">
           <ErrorRequestSettings v-model="form.error_requests_balance_mode" :user-id="authStore.user?.id" />
-        <SmartOpsSidebarSettings v-model="form.smart_ops_hidden_menu_items" />
+        <SmartOpsSidebarSettings
+          v-model="form.smart_ops_hidden_menu_items"
+          v-model:hidden="form.sidebar_hidden_menu_items"
+          :settings="form"
+        />
         <GroupQualityRoutingSettings v-model="form.api_key_group_quality_routing_enabled" :multi-group-enabled="form.api_key_multi_group_enabled" :user-id="authStore.user?.id" />
         <GroupFailoverSettings v-model="form.api_key_group_failover_enabled" :multi-group-enabled="form.api_key_multi_group_enabled" :user-id="authStore.user?.id" />
         <div class="card" data-testid="api-key-multi-group-settings">
@@ -10404,6 +10413,7 @@ import type {
 } from "@/api/admin/settings";
 import type {
   AdminGroup,
+  CustomMenuItem,
   LoginAgreementDocument,
   ModelPlazaMode,
   NotifyEmailEntry,
@@ -11154,6 +11164,7 @@ type SettingsForm = Omit<
   /** Form always binds a concrete boolean (SystemSettings marks this optional). */
   api_key_multi_group_enabled: boolean;
   catfk_enabled: boolean;
+  sidebar_hidden_menu_items: string[];
   api_key_group_quality_routing_enabled: boolean;
   api_key_group_failover_enabled: boolean;
   channel_monitor_hide_throughput: boolean;
@@ -11332,17 +11343,7 @@ const form = reactive<SettingsForm>({
   payment_alipay_mobile_precreate_deep_link: false,
   table_default_page_size: tablePageSizeDefault,
   table_page_size_options: [10, 20, 50, 100],
-  custom_menu_items: [] as Array<{
-    id: string;
-    label: string;
-    label_zh?: string;
-    label_en?: string;
-    icon_svg: string;
-    url: string;
-    visibility: "user" | "admin";
-    sort_order: number;
-    hide_open_button?: boolean;
-  }>,
+  custom_menu_items: [] as CustomMenuItem[],
   custom_endpoints: [] as Array<{
     name: string;
     endpoint: string;
@@ -11606,6 +11607,7 @@ const form = reactive<SettingsForm>({
   usage_show_cache_rate: true,
   usage_show_cache_rate_to_users: false,
   usage_show_upstream_response_model_to_users: false,
+  sidebar_hidden_menu_items: [] as string[],
   smart_ops_hidden_menu_items: [...DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS],
   request_capture_enabled: false,
   request_capture_quota_mib: 1024,
@@ -12617,6 +12619,7 @@ async function loadSettings() {
     // the wholesale assign above would drop the form default and break the
     // ticket card bindings, so restore the default shape when it is absent.
     form.support_ticket_config.ai_review ??= { enabled: false, group_id: 0, model: '' };
+    form.sidebar_hidden_menu_items = settings.sidebar_hidden_menu_items ?? [];
     form.smart_ops_hidden_menu_items = [...(settings.smart_ops_hidden_menu_items ?? DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS)];
     savedBalanceMergeEnabled = !!settings.balance_merge_settlement_enabled;
     balanceMergeUserIDsText.value = (settings.balance_merge_settlement_user_ids ?? []).join(", ");
@@ -13560,6 +13563,7 @@ async function saveSettings() {
       usage_show_cache_rate: form.usage_show_cache_rate,
       usage_show_cache_rate_to_users: form.usage_show_cache_rate_to_users,
       usage_show_upstream_response_model_to_users: form.usage_show_upstream_response_model_to_users,
+      sidebar_hidden_menu_items: form.sidebar_hidden_menu_items,
       smart_ops_hidden_menu_items: form.smart_ops_hidden_menu_items,
       request_capture_enabled: form.request_capture_enabled,
       request_capture_quota_mib: form.request_capture_quota_mib,
@@ -13649,6 +13653,7 @@ async function saveSettings() {
     savedBalanceMergeEnabled = !!updated.balance_merge_settlement_enabled;
     balanceMergeUserIDsText.value = (updated.balance_merge_settlement_user_ids ?? []).join(", ");
     savedPaymentFeeRate.value = updated.payment_recharge_fee_rate ?? savedPaymentFeeRate.value;
+    adminSettingsStore.sidebarHiddenMenuItems = updated.sidebar_hidden_menu_items ?? [];
     adminSettingsStore.smartOpsHiddenMenuItems = [...(updated.smart_ops_hidden_menu_items ?? DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS)];
     for (const [key, value] of Object.entries(updated)) {
       if (key === "openai_fast_policy_settings") continue;

@@ -784,6 +784,11 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	updates[SettingKeyUsageShowCacheRate] = strconv.FormatBool(settings.UsageShowCacheRate)
 	updates[SettingKeyUsageShowCacheRateToUsers] = strconv.FormatBool(settings.UsageShowCacheRateToUsers)
 	updates[SettingKeyUsageShowUpstreamResponseModelToUsers] = strconv.FormatBool(settings.UsageShowUpstreamResponseModelToUsers)
+	sidebarItems, err := json.Marshal(sidebarHiddenMenuItems(settings.SidebarHiddenMenuItems, false))
+	if err != nil {
+		return nil, fmt.Errorf("marshal sidebar hidden menu items: %w", err)
+	}
+	updates[SettingKeySidebarHiddenMenuItems] = string(sidebarItems)
 	hiddenMenuItems, err := json.Marshal(normalizeSmartOpsHiddenMenuItems(settings.SmartOpsHiddenMenuItems))
 	if err != nil {
 		return nil, fmt.Errorf("marshal smart ops hidden menu items: %w", err)
