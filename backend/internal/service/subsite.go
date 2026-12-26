@@ -35,6 +35,9 @@ type Subsite struct {
 	OpeningFeeAmount float64 `json:"opening_fee_amount"`
 	OpeningFeeStatus string  `json:"opening_fee_status"`
 	MarkupRate       float64 `json:"markup_rate"`
+
+	// MatchedDomain is set only after resolving a registered, active domain.
+	MatchedDomain string `json:"-"`
 }
 type SubsiteTenant = Subsite
 
@@ -132,6 +135,7 @@ type SubsiteCustomer struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 type SubsiteRepository interface {
+	EmailSite(ctx context.Context, userID int64, requested *Subsite) (*Subsite, error)
 	Resolve(context.Context, string) (*Subsite, bool, error)
 	Get(context.Context, int64) (*Subsite, error)
 	List(context.Context, int64, bool) ([]Subsite, error)
@@ -191,7 +195,9 @@ func (s *SubsiteService) Resolve(ctx context.Context, host string) (*Subsite, bo
 	if !enabled || !site.IsActive() {
 		return nil, true, ErrSubsiteUnavailable
 	}
-	return site, true, nil
+	matched := *site
+	matched.MatchedDomain = host
+	return &matched, true, nil
 }
 func (s *SubsiteService) Authorize(ctx context.Context, id, user int64, admin bool) (*Subsite, error) {
 	enabled, err := s.Enabled(ctx)
