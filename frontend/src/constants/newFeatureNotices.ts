@@ -4,7 +4,8 @@
  * browser; use a new ID to announce the feature again in a later release.
  */
 export const NEW_FEATURE_NOTICES = {
-  requestFailover: 'request-failover-20261225',
+  supplierPortal: 'supplier-portal-20261225',
+  settingsFieldSearch: 'settings-field-search-v1',
   wanfubaoPayment: 'wanfubao-payment-v1',
   rechargeFeeWaiver: 'recharge-fee-waiver-v1',
   emailCodeProtection: 'email-code-abuse-protection-v1',
@@ -13,6 +14,7 @@ export const NEW_FEATURE_NOTICES = {
   groupPublishedModels: 'group-published-models-control-v1',
   fundsLedger: 'channel-funds-ledger-20261221',
   userRechargeRecords: 'user-recharge-history-20261221',
+  announcementSubsites: 'announcement-include-subsites-v1',
   announcementHeader: 'announcement-header-ticker-v1',
   publicTransit: 'public-transit-v1',
   apiKeyVideoRead: 'openai-api-key-video-read-v1',
@@ -24,7 +26,9 @@ export const NEW_FEATURE_NOTICES = {
   codexVideoAutoAudio: 'codex-video-auto-audio-v1',
   usageDiscountPreview: 'usage-discount-preview-20261214',
  companyCollaboration: 'company-teams-subsites-20261211',
+  subsiteConsole: 'subsite-console-v2-20261225',
   substationCenter: 'substation-center-opening-20261222',
+  subsiteCommission: 'subsite-commission-wallet-v1',
   supportTicketUserBan: 'support-ticket-user-ban-20261222',
   supportTicketAIReview: 'support-ticket-ai-review-20261222',
   teamWorkspace: 'team-workspace-20261216',
@@ -58,6 +62,7 @@ export const NEW_FEATURE_NOTICES = {
   customerBilling: 'customer-billing-20261206',
   agentReseller: 'agent-group-reseller-20261209',
   groupQualityRouting: 'api-key-group-quality-routing-v1',
+  groupFailover: 'api-key-group-failover-v1',
   opsErrorReportDetails: 'ops-error-report-details-20261204',
   moderationExcludedAccounts: 'moderation-excluded-accounts-20261202',
   codexHiddenAutoModes: 'codex-hidden-auto-modes-20261202',
@@ -125,6 +130,7 @@ export const NEW_FEATURE_NOTICES = {
   adminErrorPlatform: 'admin-error-platform-filter',
   adminUsagePlatform: 'admin-usage-platform-filter-initial-announcement',
   usageTrendRate: 'usage-trend-tooltip-rpm-tpm-initial-announcement',
+  requestFailover: 'request-failover-20261225',
   priorityCacheWeight: 'priority-cache-weight-initial-announcement',
   openai409OmitEncryptedHistory: 'openai-409-omit-encrypted-history-beta',
   openaiSameUserContinuation: 'openai-same-user-continuation',

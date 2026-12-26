@@ -107,6 +107,7 @@ func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL 
 		resp, err := sendWithFailover(request, account, func(req *http.Request) (*http.Response, error) {
 			return s.httpUpstream.Do(req, proxyURL, account.ID, account.Concurrency)
 		})
+		APIKeyGroupFailoverFromContext(request.Context()).observeUpstreamResult(request.Context(), resp, err)
 		observeAttempt(resp, err)
 		if err == nil && resp != nil && resp.StatusCode == http.StatusUnauthorized && s.excelOAuthReauth != nil {
 			var cache OpenAITokenCache

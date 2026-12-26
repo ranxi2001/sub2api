@@ -1032,7 +1032,17 @@ func (s *BillingCacheService) checkRPM(ctx context.Context, user *User, group *G
 
 	// Count every request reaching the user-level check, including unlimited
 	// users. Only a positive limit participates in admission.
-	count, err := s.userRPMCache.IncrementUserRPM(ctx, user.ID)
+	state := APIKeyGroupFailoverFromContext(ctx)
+	var count int
+	var err error
+	if state.UserRPMCounted(user.ID) {
+		// Reauth can lower the cap. Recheck it without charging a second
+		// global RPM unit for the same logical cross-group request.
+		count, err = s.userRPMCache.GetUserRPM(ctx, user.ID)
+	} else {
+		count, err = s.userRPMCache.IncrementUserRPM(ctx, user.ID)
+		state.MarkUserRPMCounted(user.ID)
+	}
 	if err != nil {
 		logger.LegacyPrintf("service.billing_cache", "Warning: rpm increment (user) failed for user=%d: %v", user.ID, err)
 		return nil // fail-open
@@ -1079,6 +1089,7 @@ func (s *BillingCacheService) checkBalanceEligibility(ctx context.Context, user 
 
 	if s.balanceBelowEligibilityThreshold(balance) {
 		if user.Team == nil && s.autoCredit != nil && user.IsActive() {
+			APIKeyGroupFailoverFromContext(ctx).Close() // auto-credit is not replayable
 			if s.settlements.tracks(userID) {
 				s.settleBeforeCredit(ctx, userID)
 			}

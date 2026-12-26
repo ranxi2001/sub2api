@@ -17,6 +17,8 @@ import (
 type userRPMCacheStub struct {
 	userGroupCalls int32
 	userCalls      int32
+	userReads      int32
+	readCount      int
 
 	userGroupCounts []int // 依次返回的计数值
 	userGroupErr    error
@@ -51,7 +53,8 @@ func (s *userRPMCacheStub) GetUserGroupRPM(_ context.Context, _, _ int64) (int, 
 }
 
 func (s *userRPMCacheStub) GetUserRPM(_ context.Context, _ int64) (int, error) {
-	return 0, nil
+	atomic.AddInt32(&s.userReads, 1)
+	return s.readCount, nil
 }
 
 // rpmOverrideRepoStub 专用于 checkRPM 分支测试，只实现必要方法。
@@ -278,6 +281,26 @@ func TestBillingCacheService_CheckRPM_SnapshotForAnotherGroupStillLooksUp(t *tes
 	require.NoError(t, svc.checkRPM(context.Background(), user, group))
 	require.EqualValues(t, 1, atomic.LoadInt32(&repo.calls), "snapshot 只确认了 key 所属分组")
 	require.EqualValues(t, 0, atomic.LoadInt32(&cache.userGroupCalls), "DB override=0 应跳过分组计数")
+}
+
+func TestGroupFailoverGlobalRPMOnceAndGroupRechecked(t *testing.T) {
+	cache := &userRPMCacheStub{readCount: 1, userGroupCounts: []int{1, 1, 3}}
+	svc := newBillingServiceForRPM(t, cache, nil)
+	user := &User{ID: 8, RPMLimit: 1}
+	id := int64(1)
+	key := &APIKey{ID: 7, UserID: 8, User: user, GroupID: &id, GroupIDs: []int64{1, 2, 3}, Group: &Group{ID: 1, Platform: PlatformOpenAI, RPMLimit: 1}}
+	state := NewAPIKeyGroupFailover()
+	require.True(t, state.Activate(key, []byte(`{"model":"fixture","input":"hi"}`), true))
+	ctx := WithAPIKeyGroupFailover(context.Background(), state)
+	require.NoError(t, svc.checkRPM(ctx, user, key.Group))
+	require.NoError(t, svc.checkRPM(ctx, user, &Group{ID: 2, RPMLimit: 1}))
+	require.EqualValues(t, 1, cache.userCalls)
+	require.EqualValues(t, 1, cache.userReads)
+	require.EqualValues(t, 2, cache.userGroupCalls)
+	require.ErrorIs(t, svc.checkRPM(ctx, user, &Group{ID: 3, RPMLimit: 1}), ErrGroupRPMExceeded)
+	cache.readCount = 2
+	require.ErrorIs(t, svc.checkRPM(ctx, user, &Group{ID: 4, RPMLimit: 0}), ErrUserRPMExceeded)
+	require.EqualValues(t, 1, cache.userCalls)
 }
 
 func TestAPIKeyAuthSnapshotRecordsResolvedRPMOverrideGroup(t *testing.T) {

@@ -169,6 +169,7 @@ func ValidateSimpleModeGroupOperation(cfg *config.Config, operation AdminGroupOp
 
 // CreateUserInput represents input for creating a new user via admin operations.
 type CreateUserInput struct {
+	SupplierID           *int64 `json:"-"`
 	Email                string
 	Password             string
 	Username             string
@@ -446,6 +447,7 @@ const (
 )
 
 type CreateAccountInput struct {
+	SupplierImport           bool `json:"-"`
 	StreamOnly               *bool
 	InitialProxyIDs          []int64                       `json:"-"` // Server-owned, create-only pool selection.
 	InitialAPIKeyDisposition *OAuthAPIKeyDispositionConfig `json:"-"`

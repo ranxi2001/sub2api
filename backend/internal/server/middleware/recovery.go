@@ -9,6 +9,7 @@ import (
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
 
@@ -17,7 +18,10 @@ import (
 // It preserves Gin's broken-pipe handling by not attempting to write a response
 // when the client connection is already gone.
 func Recovery() gin.HandlerFunc {
-	return gin.CustomRecoveryWithWriter(gin.DefaultErrorWriter, func(c *gin.Context, recovered any) {
+	recovery := gin.CustomRecoveryWithWriter(gin.DefaultErrorWriter, func(c *gin.Context, recovered any) {
+		// A Gin-written local error may still be withheld by the coordinator.
+		// Recovering a cleanup/middleware panic must never authorize replay.
+		service.APIKeyGroupFailoverFromContext(c.Request.Context()).Close()
 		recoveredErr, _ := recovered.(error)
 		// net/http must see this sentinel to reset an incomplete HTTP/2 stream
 		// or close HTTP/1 without writing a terminating chunk.
@@ -47,6 +51,13 @@ func Recovery() gin.HandlerFunc {
 		)
 		c.Abort()
 	})
+	return func(c *gin.Context) {
+		recovery(c)
+		// Gin records direct broken-pipe panics but bypasses our callback.
+		if err := c.Errors.Last(); err != nil && isBrokenPipe(err.Err) {
+			service.APIKeyGroupFailoverFromContext(c.Request.Context()).Close()
+		}
+	}
 }
 
 func isBrokenPipe(err error) bool {

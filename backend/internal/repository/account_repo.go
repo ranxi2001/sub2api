@@ -694,6 +694,11 @@ func (r *accountRepository) updateAccount(
 		}
 	}
 
+	if actor := service.SupplierActor(ctx); settings.RateMultiplier != nil && actor > 0 {
+		if _, err := client.ExecContext(ctx, `SELECT set_config('app.supplier_actor',$1,true)`, fmt.Sprint(actor)); err != nil {
+			return err
+		}
+	}
 	updated, err := r.updateLockedAccount(
 		ctx,
 		client,
@@ -4213,6 +4218,11 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 		}
 	}
 
+	if actor := service.SupplierActor(ctx); updates.RateMultiplier != nil && actor > 0 {
+		if _, err := exec.ExecContext(ctx, `SELECT set_config('app.supplier_actor',$1,true)`, fmt.Sprint(actor)); err != nil {
+			return 0, err
+		}
+	}
 	if updates.Schedulable != nil && accounttimer.ManualActor(ctx) > 0 {
 		if contextTx == nil && tx == nil {
 			return 0, errors.New("manual bulk scheduling requires a transaction")

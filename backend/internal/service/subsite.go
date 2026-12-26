@@ -18,6 +18,7 @@ var ErrSubsiteForbidden = infraerrors.Forbidden("SITE_ACCESS_DENIED", "This acco
 var ErrSubsiteUnavailable = infraerrors.ServiceUnavailable("SITE_UNAVAILABLE", "This site is unavailable")
 
 type Subsite struct {
+	RebateMode   string    `json:"rebate_mode"`
 	ID           int64     `json:"id"`
 	OwnerUserID  int64     `json:"owner_user_id"`
 	Status       string    `json:"status"`
@@ -35,6 +36,9 @@ type Subsite struct {
 	OpeningFeeAmount float64 `json:"opening_fee_amount"`
 	OpeningFeeStatus string  `json:"opening_fee_status"`
 	MarkupRate       float64 `json:"markup_rate"`
+
+	// MatchedDomain is set only after resolving a registered, active domain.
+	MatchedDomain string `json:"-"`
 }
 type SubsiteTenant = Subsite
 
@@ -104,6 +108,7 @@ type SubsiteOpeningParams struct {
 	InitialDomain     *SubsiteInitialDomain
 }
 type SubsiteGroup struct {
+	SelfOperated       bool     `json:"self_operated"`
 	PricingGroup       *Group   `json:"-"`
 	GroupID            int64    `json:"group_id"`
 	GroupName          string   `json:"group_name"`
@@ -113,6 +118,16 @@ type SubsiteGroup struct {
 	SellMultiplier     float64  `json:"sell_multiplier"`
 	MarkupOverride     *float64 `json:"markup_override"`
 }
+type AdminSubsiteGroup struct {
+	GroupID     int64  `json:"group_id"`
+	GroupName   string `json:"group_name"`
+	Enabled     bool   `json:"enabled"`
+	DisplayName string `json:"display_name"`
+	// Deprecated: legacy prices are read-only for existing admin clients.
+	PurchaseMultiplier *float64 `json:"purchase_multiplier"`
+	SellMultiplier     *float64 `json:"sell_multiplier"`
+}
+
 type SubsiteCustomer struct {
 	ID        int64     `json:"id"`
 	Username  string    `json:"username"`
@@ -122,6 +137,7 @@ type SubsiteCustomer struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 type SubsiteRepository interface {
+	EmailSite(ctx context.Context, userID int64, requested *Subsite) (*Subsite, error)
 	Resolve(context.Context, string) (*Subsite, bool, error)
 	Get(context.Context, int64) (*Subsite, error)
 	List(context.Context, int64, bool) ([]Subsite, error)
@@ -133,6 +149,8 @@ type SubsiteRepository interface {
 	VerifyDomain(context.Context, int64, int64, int64, string) error
 	RevokeDomain(context.Context, int64, int64, int64) error
 	Groups(context.Context, int64) ([]SubsiteGroup, error)
+	AuthorizeGroups(context.Context, int64, bool, []int64) (int64, error)
+	AdminGroups(context.Context, int64) ([]AdminSubsiteGroup, error)
 	SetGroup(context.Context, int64, int64, bool, SubsiteGroup) error
 	SetMarkupRate(ctx context.Context, subsiteID, ownerID int64, rate float64) error
 	GetUserGroupRate(ctx context.Context, subsiteID, userID, groupID int64) (*float64, error)
@@ -150,10 +168,11 @@ type SubsiteRepository interface {
 	CreateOpening(context.Context, int64, SubsiteOpeningParams) (*Subsite, error)
 }
 type SubsiteService struct {
-	repo        SubsiteRepository
-	settings    *SettingService
-	dnsResolver SubsiteDNSResolver
-	captcha     SubsiteCaptchaVerifier
+	afterTransfer func(context.Context, int64)
+	repo          SubsiteRepository
+	settings      *SettingService
+	dnsResolver   SubsiteDNSResolver
+	captcha       SubsiteCaptchaVerifier
 }
 
 func NewSubsiteService(repo SubsiteRepository, settings *SettingService) *SubsiteService {
@@ -179,7 +198,9 @@ func (s *SubsiteService) Resolve(ctx context.Context, host string) (*Subsite, bo
 	if !enabled || !site.IsActive() {
 		return nil, true, ErrSubsiteUnavailable
 	}
-	return site, true, nil
+	matched := *site
+	matched.MatchedDomain = host
+	return &matched, true, nil
 }
 func (s *SubsiteService) Authorize(ctx context.Context, id, user int64, admin bool) (*Subsite, error) {
 	enabled, err := s.Enabled(ctx)
@@ -259,9 +280,33 @@ func ValidateSubsiteBrand(s Subsite) error {
 	return nil
 }
 
+func (s *SubsiteService) AuthorizeGroups(ctx context.Context, id int64, all bool, groupIDs []int64) (int64, error) {
+	if id <= 0 || all == (len(groupIDs) > 0) {
+		return 0, ErrTeamInvalidInput
+	}
+	for _, groupID := range groupIDs {
+		if groupID <= 0 {
+			return 0, ErrTeamInvalidInput
+		}
+	}
+	site, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return 0, err
+	}
+	if site.Status == "closed" {
+		return 0, ErrSubsiteForbidden
+	}
+	return s.repo.AuthorizeGroups(ctx, id, all, groupIDs)
+}
+
 type CollaborationSettings struct {
-	TeamsEnabled    bool `json:"teams_enabled"`
-	SubsitesEnabled bool `json:"subsites_enabled"`
+	TeamsEnabled bool `json:"teams_enabled"`
+}
+
+type SubsiteSettings struct {
+	CommissionDays    *int     `json:"commission_freeze_days,omitempty"`
+	CommissionPercent *float64 `json:"commission_platform_percent,omitempty"`
+	SubsitesEnabled   bool     `json:"subsites_enabled"`
 	// SubsiteOpeningFee is the one-time opening fee charged from the
 	// applicant's main-site balance (0 = free opening).
 	SubsiteOpeningFee float64 `json:"subsite_opening_fee"`
@@ -278,12 +323,17 @@ type CollaborationSettings struct {
 }
 
 func (s *SubsiteService) CollaborationSettings(ctx context.Context) (CollaborationSettings, error) {
-	var v CollaborationSettings
+	enabled, err := s.settings.IsTeamsEnabled(ctx)
+	return CollaborationSettings{TeamsEnabled: enabled}, err
+}
+
+func (s *SubsiteService) SaveCollaborationSettings(ctx context.Context, v CollaborationSettings) error {
+	return s.settings.settingRepo.SetMultiple(ctx, map[string]string{"teams_enabled": fmt.Sprint(v.TeamsEnabled)})
+}
+
+func (s *SubsiteService) SubsiteSettings(ctx context.Context) (SubsiteSettings, error) {
+	var v SubsiteSettings
 	var err error
-	v.TeamsEnabled, err = s.settings.IsTeamsEnabled(ctx)
-	if err != nil {
-		return v, err
-	}
 	v.SubsitesEnabled, err = s.settings.IsSubsitesEnabled(ctx)
 	if err != nil {
 		return v, err
@@ -298,9 +348,27 @@ func (s *SubsiteService) CollaborationSettings(ctx context.Context) (Collaborati
 	}
 	v.SubsitePlatformReservedPrefixes = s.settings.GetSubsitePlatformReservedPrefixes(ctx)
 	v.SubsitePlatformPrefixMinLength = s.settings.GetSubsitePlatformPrefixMinLength(ctx)
+	values, err := s.settings.settingRepo.GetMultiple(ctx, []string{SettingCommissionDays, SettingCommissionPercent})
+	if err != nil {
+		return v, err
+	}
+	days, percent := 7, 4.0
+	if raw, ok := values[SettingCommissionDays]; ok {
+		days, err = strconv.Atoi(raw)
+		if err != nil {
+			return v, err
+		}
+	}
+	if raw, ok := values[SettingCommissionPercent]; ok {
+		percent, err = strconv.ParseFloat(raw, 64)
+		if err != nil {
+			return v, err
+		}
+	}
+	v.CommissionDays, v.CommissionPercent = &days, &percent
 	return v, nil
 }
-func (s *SubsiteService) SaveCollaborationSettings(ctx context.Context, v CollaborationSettings) error {
+func (s *SubsiteService) SaveSubsiteSettings(ctx context.Context, v SubsiteSettings) error {
 	fee, err := ParseSubsiteOpeningFee(strconv.FormatFloat(v.SubsiteOpeningFee, 'f', -1, 64))
 	if err != nil {
 		return err
@@ -316,14 +384,28 @@ func (s *SubsiteService) SaveCollaborationSettings(ctx context.Context, v Collab
 	if v.SubsitePlatformPrefixMinLength < 1 || v.SubsitePlatformPrefixMinLength > SubsitePlatformPrefixMaxLen {
 		return teamInvalidInput("invalid subsite platform prefix minimum length")
 	}
-	return s.settings.settingRepo.SetMultiple(ctx, map[string]string{
-		"teams_enabled":                           fmt.Sprint(v.TeamsEnabled),
+	values := map[string]string{
 		"subsites_enabled":                        fmt.Sprint(v.SubsitesEnabled),
 		SettingKeySubsiteOpeningFee:               strconv.FormatFloat(fee, 'f', -1, 64),
 		SettingKeySubsitePlatformDomainSuffixes:   suffixes,
 		SettingKeySubsitePlatformReservedPrefixes: reserved,
 		SettingKeySubsitePlatformPrefixMinLength:  strconv.Itoa(v.SubsitePlatformPrefixMinLength),
-	})
+	}
+	if v.CommissionDays != nil {
+		days := *v.CommissionDays
+		if days < 0 || days > 3650 {
+			return ErrTeamInvalidInput
+		}
+		values[SettingCommissionDays] = strconv.Itoa(days)
+	}
+	if v.CommissionPercent != nil {
+		percent := *v.CommissionPercent
+		if !(percent >= 0 && percent <= 100) {
+			return ErrTeamInvalidInput
+		}
+		values[SettingCommissionPercent] = strconv.FormatFloat(percent, 'f', 6, 64)
+	}
+	return s.settings.settingRepo.SetMultiple(ctx, values)
 }
 
 type SubsiteLedger struct {

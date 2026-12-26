@@ -83,6 +83,10 @@ func jwtAuth(
 			AbortWithError(c, 403, "SITE_ACCESS_DENIED", "This account does not belong to this site")
 			return
 		}
+		if user.SupplierID != nil && !strings.HasPrefix(c.FullPath(), "/api/v1/supplier/") && c.FullPath() != "/api/v1/auth/me" && c.FullPath() != "/api/v1/auth/logout" {
+			AbortWithError(c, 403, "SUPPLIER_ONLY", "Supplier console required")
+			return
+		}
 		// 检查用户状态
 		if !user.IsActive() {
 			AbortWithError(c, 401, "USER_INACTIVE", "User account is not active")

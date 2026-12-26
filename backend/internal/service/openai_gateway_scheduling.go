@@ -172,6 +172,12 @@ func (s *OpenAIGatewayService) GenerateSessionHash(c *gin.Context, body []byte) 
 	if c == nil {
 		return ""
 	}
+	if c.Request != nil {
+		if scoped := groupFailoverAffinitySessionHash(c.Request.Context()); scoped != "" {
+			c.Set("openai_auth_connection_session_hash", scoped)
+			return scoped
+		}
+	}
 
 	isGrok := isGrokRequestContext(c)
 	sessionID := explicitOpenAIHeaderSessionID(c)
