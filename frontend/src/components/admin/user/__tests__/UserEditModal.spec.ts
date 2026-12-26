@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
 import UserEditModal from '../UserEditModal.vue'
+import { getSupplier } from '@/api/admin/suppliers'
+
+vi.mock('@/api/admin/suppliers', () => ({ getSupplier: vi.fn().mockResolvedValue({ status: 'active' }) }))
 
 const { update, updateUserAttributeValues, showSuccess, showError, auth } = vi.hoisted(() => ({
   update: vi.fn(),
@@ -69,6 +72,27 @@ describe('UserEditModal concurrency', () => {
     showSuccess.mockReset()
     showError.mockReset()
     update.mockResolvedValue({})
+  })
+
+  it.each([null, 12])('saves supplier identity changes for supplier_id=%s', async supplier_id => {
+    const wrapper = mountModal(1, { supplier_id })
+    await flushPromises()
+    expect(wrapper.get('#supplier-identity').attributes('aria-checked')).toBe(String(!!supplier_id))
+    await wrapper.get('#supplier-identity').trigger('click')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(update).toHaveBeenCalledWith(7, expect.objectContaining({ supplier: !supplier_id }))
+  })
+
+  it('can restore a revoked profile that retains its supplier ID', async () => {
+    vi.mocked(getSupplier).mockResolvedValueOnce({ status: 'disabled' } as Awaited<ReturnType<typeof getSupplier>>)
+    const wrapper = mountModal(1, { supplier_id: 12 })
+    await flushPromises()
+    expect(wrapper.get('#supplier-identity').attributes('aria-checked')).toBe('false')
+    await wrapper.get('#supplier-identity').trigger('click')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(update).toHaveBeenCalledWith(7, expect.objectContaining({ supplier: true }))
   })
 
   // Regression coverage for issue #5977: the gateway treats concurrency <= 0 as
