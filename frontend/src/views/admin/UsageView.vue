@@ -643,11 +643,16 @@ const applyFilters = () => {
   loadModelStats(modelDistributionSource.value, true)
   loadChartData()
   errPage.value = 1
-  errRequestSeq++
-  errLoading.value = false
-  errRows.value = []
-  errInsights.value = null
-  errTotal.value = 0
+  if (activeTab.value === 'errors') {
+    loadAdminErrors()
+  } else {
+    // A pending response must not repopulate the hidden tab under new filters.
+    errReqSeq++
+    errLoading.value = false
+    errRows.value = []
+    errInsights.value = null
+    errTotal.value = 0
+  }
 }
 const refreshData = () => {
   refreshRollingRange()
@@ -964,6 +969,7 @@ const switchTab = (tab: DetailTab) => {
 }
 
 // Error tab state
+let errReqSeq = 0
 const errRows = ref<OpsErrorLog[]>([])
 const errInsights = ref<OpsErrorInsights | null>(null)
 const errFailed = ref(false)
@@ -1063,7 +1069,12 @@ onMounted(() => {
   loadSavedErrColumns()
   document.addEventListener('click', handleColumnClickOutside)
 })
-onUnmounted(() => { abortController?.abort(); exportAbortController?.abort(); document.removeEventListener('click', handleColumnClickOutside) })
+onUnmounted(() => {
+  errReqSeq++
+  abortController?.abort()
+  exportAbortController?.abort()
+  document.removeEventListener('click', handleColumnClickOutside)
+})
 
 watch(() => route.fullPath, () => {
   applyRouteQueryFilters()

@@ -895,7 +895,22 @@ describe('admin UsageView errors tab filter forwarding', () => {
     })
     vi.advanceTimersByTime(120)
     await flushPromises()
+    return wrapper
+  }
 
+  const deferErrorList = () => {
+    type Page = { items: { id: number }[]; total: number }
+    let resolve!: (page: Page) => void
+    let reject!: (error: Error) => void
+    listErrorLogs.mockReturnValueOnce(new Promise<Page>((res, rej) => {
+      resolve = res
+      reject = rej
+    }))
+    return { resolve, reject }
+  }
+
+  it('forwards model/account_id/group_id to listErrorLogs on the errors tab', async () => {
+    const wrapper = await mountErrorsView()
     // 模拟用户在过滤器里选择了模型/账户/分组
     const vm = wrapper.vm as any
     vm.filters.model = 'gpt-5.3-codex'
