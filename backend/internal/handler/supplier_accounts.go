@@ -1,0 +1,167 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+
+	"github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/gin-gonic/gin"
+)
+
+type supplyPolicy struct {
+	Allow        *bool `json:"supply_allow_distillation_group"`
+	Distillation *bool `json:"supply_forbid_distillation"`
+	Coding       *bool `json:"supply_forbid_coding_annotation"`
+}
+
+type supplyCredentials struct {
+	Key  string `json:"api_key" binding:"required"`
+	Base string `json:"base_url"`
+}
+
+func (h *SupplierHandler) catalogue(ctx context.Context, platform string, in supplyCredentials) map[string]any {
+	if platform != service.PlatformOpenAI && platform != service.PlatformAnthropic && platform != service.PlatformGemini {
+		return nil
+	}
+	credentials := map[string]any{"api_key": strings.TrimSpace(in.Key)}
+	if base := strings.TrimSpace(in.Base); base != "" {
+		credentials["base_url"] = base
+	}
+	models, err := h.probe.FetchUpstreamSupportedModels(ctx, &service.Account{Platform: platform, Type: service.AccountTypeAPIKey, Credentials: credentials})
+	if err != nil || len(models) == 0 {
+		return nil
+	}
+	mapping := make(map[string]any, len(models))
+	for _, model := range models {
+		mapping[model] = model
+	}
+	credentials["model_mapping"] = mapping
+	return credentials
+}
+
+func (h *SupplierHandler) Import(c *gin.Context) {
+	var in struct {
+		supplyPolicy
+		Name        string            `json:"name" binding:"required,max=100"`
+		Platform    string            `json:"platform" binding:"required"`
+		Type        string            `json:"type" binding:"required,oneof=apikey"`
+		Credentials supplyCredentials `json:"credentials" binding:"required"`
+		Rate        *float64          `json:"declared_rate" binding:"required,gte=0"`
+	}
+	if c.ShouldBindJSON(&in) != nil || strings.TrimSpace(in.Name) == "" {
+		c.AbortWithStatus(400)
+		return
+	}
+	ctx := c.Request.Context()
+	credentials := h.catalogue(ctx, in.Platform, in.Credentials)
+	if credentials == nil {
+		c.AbortWithStatus(422)
+		return
+	}
+	tx, err := h.client.Tx(ctx)
+	if err != nil {
+		supplierError(c, err)
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	ctx = ent.NewTxContext(ctx, tx)
+	unit := 1.0
+	account, err := h.admin.CreateAccount(ctx, &service.CreateAccountInput{Name: in.Name, Platform: in.Platform, Type: in.Type, Credentials: credentials, GroupRateMultiplier: &unit, Concurrency: 1, Priority: 50, SupplierImport: true, SkipDefaultGroupBind: true})
+	if err != nil {
+		c.AbortWithStatus(422)
+		return
+	}
+	result, err := tx.Client().ExecContext(ctx, `UPDATE accounts SET supplier_id=$2,supplier_review_status='pending',supplier_declared_rate=$3,schedulable=false,
+ supply_allow_distillation_group=COALESCE($4,false),supply_forbid_distillation=COALESCE($5,false),supply_forbid_coding_annotation=COALESCE($6,false)
+ WHERE id=$1 AND supplier_id IS NULL AND EXISTS(SELECT 1 FROM suppliers WHERE id=$2 AND status='active' AND deleted_at IS NULL FOR SHARE)`, account.ID, supplierID(c), in.Rate, in.Allow, in.Distillation, in.Coding)
+	if err != nil {
+		supplierError(c, err)
+		return
+	}
+	if count, _ := result.RowsAffected(); count != 1 {
+		c.AbortWithStatus(403)
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		supplierError(c, err)
+		return
+	}
+	c.JSON(201, gin.H{"id": account.ID, "review_status": "pending", "schedulable": false})
+}
+
+func (h *SupplierHandler) Update(c *gin.Context) {
+	var in struct {
+		supplyPolicy
+		Name        *string            `json:"name" binding:"omitempty,max=100"`
+		Schedule    *bool              `json:"schedulable"`
+		Credentials *supplyCredentials `json:"credentials"`
+	}
+	if c.ShouldBindJSON(&in) != nil || in.Name != nil && strings.TrimSpace(*in.Name) == "" {
+		c.AbortWithStatus(400)
+		return
+	}
+	ctx := c.Request.Context()
+	id, sid := supplierPathID(c), supplierID(c)
+	var platform, review string
+	err := h.db.QueryRowContext(ctx, `SELECT platform,supplier_review_status FROM accounts WHERE id=$1 AND supplier_id=$2 AND deleted_at IS NULL`, id, sid).Scan(&platform, &review)
+	if err != nil {
+		supplierError(c, err)
+		return
+	}
+	if in.Schedule != nil && *in.Schedule && review != "approved" {
+		c.AbortWithStatus(409)
+		return
+	}
+	var replacement *string
+	if in.Credentials != nil {
+		// Pause before network I/O. Failed probes leave the old credentials stopped; success still requires an explicit restart.
+		_, err = h.db.ExecContext(ctx, `WITH paused AS (UPDATE accounts SET schedulable=false,supplier_paused=true WHERE id=$1 AND supplier_id=$2 AND deleted_at IS NULL RETURNING id) INSERT INTO scheduler_outbox(event_type,account_id) SELECT 'account_changed',id FROM paused`, id, sid)
+		if err != nil {
+			supplierError(c, err)
+			return
+		}
+		creds := h.catalogue(ctx, platform, *in.Credentials)
+		if creds == nil {
+			c.AbortWithStatus(422)
+			return
+		}
+		data, err := json.Marshal(creds)
+		if err != nil {
+			supplierError(c, err)
+			return
+		}
+		text := string(data)
+		replacement = &text
+		in.Schedule = new(bool)
+	}
+	tx, err := h.db.BeginTx(ctx, nil)
+	if err != nil {
+		supplierError(c, err)
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	err = tx.QueryRowContext(ctx, `UPDATE accounts SET name=COALESCE($3,name),schedulable=COALESCE($4,schedulable),supplier_paused=COALESCE(NOT $4,supplier_paused),
+ supply_allow_distillation_group=COALESCE($5,supply_allow_distillation_group),supply_forbid_distillation=COALESCE($6,supply_forbid_distillation),supply_forbid_coding_annotation=COALESCE($7,supply_forbid_coding_annotation),
+ credentials=COALESCE($8::jsonb,credentials),updated_at=NOW() WHERE id=$1 AND supplier_id=$2 AND deleted_at IS NULL AND platform=$9 RETURNING id`, id, sid, in.Name, in.Schedule, in.Allow, in.Distillation, in.Coding, replacement, platform).Scan(&id)
+	if err != nil {
+		supplierError(c, err)
+		return
+	}
+	if in.Allow != nil || in.Distillation != nil || in.Coding != nil {
+		if _, err = tx.ExecContext(ctx, `SELECT supplier_unbind($1,NULL)`, id); err != nil {
+			supplierError(c, err)
+			return
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO scheduler_outbox(event_type,account_id) VALUES('account_changed',$1)`, id); err != nil {
+		supplierError(c, err)
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		supplierError(c, err)
+		return
+	}
+	c.Status(204)
+}

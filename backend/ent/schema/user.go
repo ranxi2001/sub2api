@@ -60,6 +60,7 @@ func (User) Fields() []ent.Field {
 			Default(domain.StatusActive),
 
 		field.Int64("subsite_id").Optional().Nillable(),
+		field.Int64("supplier_id").Optional().Nillable(),
 
 		// Optional profile fields (added later; default '' in DB migration)
 		field.String("username").

@@ -338,16 +338,7 @@ func (s *OpenAIGatewayService) handleOpenAIAccountUpstreamError(ctx context.Cont
 		if len(canonicalModel) > 0 {
 			model = canonicalModel[0]
 		}
-		decision := s.recordOpenAIAccountModelTransientFailure(account, model, time.Now())
-		if decision.FailureStreak > 0 {
-			slog.Warn("openai_model_transient_state",
-				"account_id", account.ID,
-				"model", openAIAccountModelTransientModel(model),
-				"failure_streak", decision.FailureStreak,
-				"cooldown_ms", decision.Cooldown.Milliseconds(),
-				"block_scope", "account_model",
-			)
-		}
+		s.recordOpenAIAccountModelTransientFailure(account, model, time.Now())
 	}
 	return shouldDisable
 }
@@ -604,7 +595,18 @@ func (s *OpenAIGatewayService) recordOpenAIAccountModelTransientFailure(account 
 	if state == nil {
 		return openAIAccountModelTransientDecision{}
 	}
-	return state.recordFailure(account.ID, openAIAccountModelTransientModel(canonicalModel), now)
+	model := openAIAccountModelTransientModel(canonicalModel)
+	decision := state.recordFailure(account.ID, model, now)
+	if decision.FailureStreak > 0 {
+		slog.Warn("openai_model_transient_state",
+			"account_id", account.ID,
+			"model", model,
+			"failure_streak", decision.FailureStreak,
+			"cooldown_ms", decision.Cooldown.Milliseconds(),
+			"block_scope", "account_model",
+		)
+	}
+	return decision
 }
 
 func (s *OpenAIGatewayService) clearOpenAIAccountModelTransientState(accountID int64, model string) {

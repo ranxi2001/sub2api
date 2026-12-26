@@ -146,7 +146,7 @@ func (r *affiliateRepository) ListAgentSettlements(ctx context.Context, agentID 
 		FROM agent_usage_settlements s
 		LEFT JOIN users u ON u.id = s.user_id
 		LEFT JOIN groups g ON g.id = s.group_id
-		WHERE s.agent_user_id = $1
+		WHERE NOT s.wallet_managed AND s.agent_user_id = $1
  AND ($3::bigint=0 OR s.id<$3) AND ($4::bigint=0 OR s.user_id=$4) AND ($5::bigint=0 OR s.group_id=$5)
  AND ($6::timestamptz IS NULL OR s.created_at>=$6) AND ($7::timestamptz IS NULL OR s.created_at<$7)
 		ORDER BY s.id DESC

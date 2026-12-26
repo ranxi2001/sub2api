@@ -110,6 +110,8 @@ func openAIClientModelFromContext(ctx context.Context, fallback string) string {
 
 // Forward forwards request to OpenAI API
 func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, account *Account, body []byte) (result *OpenAIForwardResult, resultErr error) {
+	APIKeyGroupFailoverFromContext(ctx).beginUpstreamAttempt() // discard prior account's evidence before local checks
+	resetGroupFailoverCompletion(c)                            // including a same-account retry in the same Gin context
 	if err := account.ValidateInitialProxy(); err != nil {
 		return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
 	}
@@ -172,6 +174,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	ctx = s.withOpenAIHTTPBudget(ctx, c)
 	var finishMeter func(*OpenAIForwardResult, error) error
 	var meterErr error
+	if s.regionalMetering != nil || (s.cfg != nil && s.cfg.Runtime.RegionalAuthFile != "") {
+		APIKeyGroupFailoverFromContext(ctx).Close() // durable regional hold cannot migrate
+	}
 	ctx, finishMeter, meterErr = s.beginRegionalMeter(ctx, c, account, body)
 	if meterErr != nil {
 		return nil, meterErr
@@ -1574,6 +1579,11 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	// connection reset that happened before any byte reached the client. The
 	// retry stays on the same account and is invisible to failover accounting.
 	connectionResetRetryUsed := false
+	effortAttempt, preparedBody := s.prepareEffortFallback(ctx, account, body)
+	if !bytes.Equal(body, preparedBody) {
+		body = preparedBody
+		requestView, reqBody = newOpenAIRequestView(body), nil
+	}
 	rejectedFieldRetryState := openAIResponsesRejectedFieldRetryStateForRequest(c, body)
 	// HTTP 400 and pre-output SSE rejection share one same-account retry.
 	recoverInvalidEncryptedContentHTTP := func(resp *http.Response, rejection []byte) (bool, error) {
@@ -1612,6 +1622,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		return true, nil
 	}
 	for {
+		APIKeyGroupFailoverFromContext(ctx).beginUpstreamAttempt()
 		latest, admissionErr := s.admitOpenAITurn(ctx, c, account, extractOpenAICodexTicketModel(body), body)
 		if admissionErr != nil {
 			return nil, admissionErr
@@ -1779,6 +1790,12 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				return s.handleErrorResponse(ctx, resp, c, account, body, resolveOpenAIErrorSchedulingModel(billingModel, upstreamModel))
 			}
 			if errorBodyComplete {
+				if retryBody := effortAttempt.retry(ctx, c, body, resp.StatusCode, respBody); retryBody != nil {
+					body = retryBody
+					requestView, reqBody = newOpenAIRequestView(body), nil
+					rejectedFieldRetryState.remember(body)
+					continue
+				}
 				if failure := s.observeMediaRejection(ctx, c, account, body, resp.StatusCode, resp.Header, respBody, true); failure != nil {
 					return nil, failure
 				}
@@ -1799,7 +1816,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			}
 			if retryBody, fallbackModel, retry := s.prepareOpenAICompactFallbackRetry(
 				c, account, requestedModel, body, resp.StatusCode, upstreamMsg, respBody, compactModelFallbackRetried,
-			); retry && !isControlledExperiment(ctx) {
+			); retry && toolDecision == "" && !isControlledExperiment(ctx) {
 				s.appendOpenAICompactFallbackRetryOps(c, account, resp, respBody, upstreamMsg, false)
 				fromModel := requestView.Model
 				body = retryBody
@@ -1862,13 +1879,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				)
 				failover.QuotaRejectedBeforeExecution = quotaRejected
 				if toolDecision != "" {
-					failover.Reason = toolDecision
-					failover.RetryableOnSameAccount = false
-					failover.NextAccountAction = NextAccountStop
-					if toolDecision == OpenAIToolResultPoolRejected {
-						failover.NextAccountAction = NextAccountRetry
-						failover.Scope = GatewayFailureScopeAccount
-					}
+					s.applyOpenAIToolResultHTTPDecision(ctx, c, account, upstreamModel, failover, toolDecision)
 				}
 				return nil, failover
 			}

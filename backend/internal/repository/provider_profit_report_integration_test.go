@@ -360,6 +360,60 @@ func TestProviderProfitReportUsesChannelTodaySpend(t *testing.T) {
 	check(ordered.Summary, map[string]string{"requests": "3", "request_income": "120", "upstream_cost": "66", "gross_profit": "54", "gross_margin": "0.45", "cost_source": `"mixed"`})
 }
 
+func TestProviderProfitNewAPIWalletSettlement(t *testing.T) {
+	fixture := newProfitChargeFixture(t)
+	second := fixture.imported(fixture.pid, 12)
+	idle := fixture.imported(fixture.pid, 13)
+	fixture.exec(`UPDATE mature_providers SET site_type='newapi' WHERE id=$1`, fixture.pid)
+	fixture.exec(`UPDATE accounts SET platform='kimi' WHERE id=$1`, second)
+	fixture.exec(`INSERT INTO upstream_channel_bindings(account_id,channel_id,revision) VALUES($1,$4,1),($2,$4,1),($3,$4,1)`, fixture.account, second, idle, fixture.channel)
+	at := fixture.now()
+	until := at.Add(time.Second)
+	fixture.usageWithIncome(fixture.account, "first", at, 12)
+	fixture.usageWithIncome(second, "second", at, 13)
+	fixture.exec(`INSERT INTO provider_spend_snapshots(provider_id,window_from,window_until,amount,currency,observed_at,source) VALUES($1,$2,$3,147,'USD',$2,'newapi_log_stat')`, fixture.pid, at, until)
+	query := service.UpstreamOperationsFilter{From: at, Until: until, ChannelID: fixture.channel, Dimension: "upstream", ModelScope: "public", Sort: "name", Direction: "asc", Page: 1, PageSize: 20}
+	for _, test := range []struct {
+		name                         string
+		first, second                bool
+		cost, profit, margin, source string
+	}{
+		{"unchecked", false, false, "21", "4", "0.16", "wallet_window"},
+		{"checked", true, true, "147", "-122", "-4.88", "wallet_window"},
+		{"mixed", false, true, "9", "16", "0.64", "estimate_mixed_usd_rate"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fixture.exec(`UPDATE accounts SET extra=extra || jsonb_build_object('new_api_apply_usd_rate',$2::bool,'cost_multiplier',0.25) WHERE id=$1`, fixture.account, test.first)
+			fixture.exec(`UPDATE accounts SET extra=extra || jsonb_build_object('new_api_apply_usd_rate',$2::bool,'cost_multiplier',0.5) WHERE id=$1`, second, test.second)
+			snapshot, err := fixture.r.ReadProfitOperations(context.Background(), query)
+			require.NoError(t, err)
+			var result struct {
+				Summary map[string]json.RawMessage
+				Rows    []map[string]json.RawMessage
+			}
+			require.NoError(t, json.Unmarshal(snapshot.Usage, &result))
+			require.Len(t, result.Rows, 1)
+			for _, metrics := range []map[string]json.RawMessage{result.Rows[0], result.Summary} {
+				require.JSONEq(t, test.cost, string(metrics["upstream_cost"]))
+				require.JSONEq(t, test.profit, string(metrics["gross_profit"]))
+				require.JSONEq(t, test.margin, string(metrics["gross_margin"]))
+				require.JSONEq(t, fmt.Sprintf("%q", test.source), string(metrics["cost_source"]))
+			}
+			if test.first != test.second {
+				require.JSONEq(t, "null", string(result.Rows[0]["wallet_spend"]))
+				drilldown := query
+				drilldown.Dimension, drilldown.Sort = "account", "upstream_cost"
+				snapshot, err = fixture.r.ReadProfitOperations(context.Background(), drilldown)
+				require.NoError(t, err)
+				require.NoError(t, json.Unmarshal(snapshot.Usage, &result))
+				require.Len(t, result.Rows, 2)
+				require.JSONEq(t, "3", string(result.Rows[0]["upstream_cost"]))
+				require.JSONEq(t, "6", string(result.Rows[1]["upstream_cost"]))
+			}
+		})
+	}
+}
+
 func TestProviderProfitWindowSnapshotDoesNotReplaceTodaySpend(t *testing.T) {
 	f := newProfitChargeFixture(t)
 	at := f.now()

@@ -37,7 +37,7 @@ func (r *affiliateRepository) AgentLedgerTotals(ctx context.Context, id int64) (
 	err := r.db.QueryRowContext(ctx, `SELECT COALESCE(sum(commission_amount),0),
  COALESCE(sum(commission_amount) FILTER(WHERE settlement_status='pending'),0),
  COALESCE(sum(commission_amount) FILTER(WHERE settlement_status='settled'),0)
- FROM agent_usage_settlements WHERE agent_user_id=$1`, id).Scan(&v.Commission, &v.Pending, &v.Settled)
+ FROM agent_usage_settlements WHERE NOT wallet_managed AND agent_user_id=$1`, id).Scan(&v.Commission, &v.Pending, &v.Settled)
 	return &v, err
 }
 func (r *affiliateRepository) SetAgentGroupEnabled(ctx context.Context, agentID, groupID int64, enabled bool) error {
@@ -86,7 +86,7 @@ func (r *affiliateRepository) settleAgentLedgerScope(ctx context.Context, agentI
 	v.AgentUserID, v.PeriodStart, v.PeriodEnd = agentID, start, end
 	// Materialize the exact locked set; concurrent new consumption belongs to the next batch.
 	rows, err := tx.QueryContext(ctx, `SELECT id FROM agent_usage_settlements WHERE agent_user_id=$1 AND
- settlement_status='pending' AND created_at >= $2 AND created_at < $3 AND subsite_id IS NOT DISTINCT FROM $4 ORDER BY id LIMIT 50001 FOR UPDATE`, agentID, start, end, subsiteID)
+ NOT wallet_managed AND settlement_status='pending' AND created_at >= $2 AND created_at < $3 AND subsite_id IS NOT DISTINCT FROM $4 ORDER BY id LIMIT 50001 FOR UPDATE`, agentID, start, end, subsiteID)
 	if err != nil {
 		return nil, err
 	}
@@ -160,15 +160,18 @@ func (r *affiliateRepository) RefundAgentUsage(ctx context.Context, agentID, ent
 		return 0, 0, err
 	}
 	err = tx.QueryRowContext(ctx, `INSERT INTO agent_usage_settlements(request_id,api_key_id,user_id,agent_user_id,group_id,
- actual_cost,purchase_multiplier,sell_multiplier,base_cost,purchase_amount,commission_amount,kind,original_id,operation_id,subsite_id)
+ actual_cost,purchase_multiplier,sell_multiplier,base_cost,purchase_amount,commission_amount,kind,original_id,operation_id,subsite_id,wallet_managed)
  SELECT request_id,api_key_id,user_id,agent_user_id,group_id,-actual_cost,purchase_multiplier,sell_multiplier,
- -base_cost,-purchase_amount,-commission_amount,'refund',id,$3,subsite_id
+ -base_cost,-purchase_amount,-commission_amount,'refund',id,$3,subsite_id,wallet_managed
  FROM agent_usage_settlements WHERE id=$1 AND agent_user_id=$2 AND kind='accrual'
  ON CONFLICT DO NOTHING RETURNING user_id,commission_amount`, entryID, agentID, operation).Scan(&userID, &amount)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, 0, infraerrors.Conflict("AGENT_REVERSAL_CONFLICT", "entry unavailable or already reversed")
 	}
 	if err != nil {
+		return 0, 0, err
+	}
+	if err = reverseCommission(ctx, tx, entryID, operation); err != nil {
 		return 0, 0, err
 	}
 	if err = tx.Commit(); err != nil {

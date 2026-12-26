@@ -225,6 +225,33 @@ func (_u *UserUpdate) ClearSubsiteID() *UserUpdate {
 	return _u
 }
 
+// SetSupplierID sets the "supplier_id" field.
+func (_u *UserUpdate) SetSupplierID(v int64) *UserUpdate {
+	_u.mutation.ResetSupplierID()
+	_u.mutation.SetSupplierID(v)
+	return _u
+}
+
+// SetNillableSupplierID sets the "supplier_id" field if the given value is not nil.
+func (_u *UserUpdate) SetNillableSupplierID(v *int64) *UserUpdate {
+	if v != nil {
+		_u.SetSupplierID(*v)
+	}
+	return _u
+}
+
+// AddSupplierID adds value to the "supplier_id" field.
+func (_u *UserUpdate) AddSupplierID(v int64) *UserUpdate {
+	_u.mutation.AddSupplierID(v)
+	return _u
+}
+
+// ClearSupplierID clears the value of the "supplier_id" field.
+func (_u *UserUpdate) ClearSupplierID() *UserUpdate {
+	_u.mutation.ClearSupplierID()
+	return _u
+}
+
 // SetUsername sets the "username" field.
 func (_u *UserUpdate) SetUsername(v string) *UserUpdate {
 	_u.mutation.SetUsername(v)
@@ -1159,6 +1186,15 @@ func (_u *UserUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.SubsiteIDCleared() {
 		_spec.ClearField(user.FieldSubsiteID, field.TypeInt64)
 	}
+	if value, ok := _u.mutation.SupplierID(); ok {
+		_spec.SetField(user.FieldSupplierID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedSupplierID(); ok {
+		_spec.AddField(user.FieldSupplierID, field.TypeInt64, value)
+	}
+	if _u.mutation.SupplierIDCleared() {
+		_spec.ClearField(user.FieldSupplierID, field.TypeInt64)
+	}
 	if value, ok := _u.mutation.Username(); ok {
 		_spec.SetField(user.FieldUsername, field.TypeString, value)
 	}
@@ -2041,6 +2077,33 @@ func (_u *UserUpdateOne) AddSubsiteID(v int64) *UserUpdateOne {
 // ClearSubsiteID clears the value of the "subsite_id" field.
 func (_u *UserUpdateOne) ClearSubsiteID() *UserUpdateOne {
 	_u.mutation.ClearSubsiteID()
+	return _u
+}
+
+// SetSupplierID sets the "supplier_id" field.
+func (_u *UserUpdateOne) SetSupplierID(v int64) *UserUpdateOne {
+	_u.mutation.ResetSupplierID()
+	_u.mutation.SetSupplierID(v)
+	return _u
+}
+
+// SetNillableSupplierID sets the "supplier_id" field if the given value is not nil.
+func (_u *UserUpdateOne) SetNillableSupplierID(v *int64) *UserUpdateOne {
+	if v != nil {
+		_u.SetSupplierID(*v)
+	}
+	return _u
+}
+
+// AddSupplierID adds value to the "supplier_id" field.
+func (_u *UserUpdateOne) AddSupplierID(v int64) *UserUpdateOne {
+	_u.mutation.AddSupplierID(v)
+	return _u
+}
+
+// ClearSupplierID clears the value of the "supplier_id" field.
+func (_u *UserUpdateOne) ClearSupplierID() *UserUpdateOne {
+	_u.mutation.ClearSupplierID()
 	return _u
 }
 
@@ -3007,6 +3070,15 @@ func (_u *UserUpdateOne) sqlSave(ctx context.Context) (_node *User, err error) {
 	}
 	if _u.mutation.SubsiteIDCleared() {
 		_spec.ClearField(user.FieldSubsiteID, field.TypeInt64)
+	}
+	if value, ok := _u.mutation.SupplierID(); ok {
+		_spec.SetField(user.FieldSupplierID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedSupplierID(); ok {
+		_spec.AddField(user.FieldSupplierID, field.TypeInt64, value)
+	}
+	if _u.mutation.SupplierIDCleared() {
+		_spec.ClearField(user.FieldSupplierID, field.TypeInt64)
 	}
 	if value, ok := _u.mutation.Username(); ok {
 		_spec.SetField(user.FieldUsername, field.TypeString, value)

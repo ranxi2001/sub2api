@@ -80,7 +80,7 @@ func protectionTestMailer(t *testing.T, limiter EmailCodeLimiter, policy string,
 		SettingKeyEmailCodeProtection: policy, SettingKeyEmailProvider: EmailProviderResend,
 		SettingKeySMTPFrom: "no-reply@example.org", SettingKeyResendAPIKey: "encrypted:mock",
 	}}
-	svc := ProvideEmailService(repo, &emailCacheStub{EmailCodeLimiter: limiter}, resendTestEncryptor{})
+	svc := ProvideEmailService(repo, &emailCacheStub{EmailCodeLimiter: limiter}, resendTestEncryptor{}, nil)
 	svc.SetResendHTTPTransport(resendRoundTripperFunc(func(*http.Request) (*http.Response, error) {
 		calls.Add(1)
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"id":"mock"}`))}, nil

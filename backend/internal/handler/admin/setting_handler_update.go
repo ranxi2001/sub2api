@@ -289,6 +289,8 @@ type UpdateSettingsRequest struct {
 	OpenAICodexUserAgent                   *string   `json:"openai_codex_user_agent"`
 	OpenAICodexClientVersion               *string   `json:"openai_codex_client_version"`
 	OpenAICodexVersionAutoSyncEnabled      *bool     `json:"openai_codex_version_auto_sync_enabled"`
+	ReasoningEffortFallbackEnabled         *bool     `json:"reasoning_effort_fallback_enabled"`
+	ReasoningEffortFallbackDefault         *string   `json:"reasoning_effort_fallback_default"`
 	OpenAIRequestTimezoneEnabled           *bool     `json:"openai_request_timezone_enabled"`
 	OpenAIRequestTimezoneAuto              *bool     `json:"openai_request_timezone_auto"`
 	OpenAICodexTicketEnabled               *bool     `json:"openai_codex_ticket_enabled"`
@@ -404,6 +406,7 @@ type UpdateSettingsRequest struct {
 	SubscriptionEnabled              *bool `json:"subscription_enabled"`
 	APIKeyMultiGroupEnabled          *bool `json:"api_key_multi_group_enabled"`
 	APIKeyGroupQualityRoutingEnabled *bool `json:"api_key_group_quality_routing_enabled"`
+	APIKeyGroupFailoverEnabled       *bool `json:"api_key_group_failover_enabled"`
 
 	// Model Plaza feature switches + description
 	ModelPlazaEnabled            *bool                               `json:"model_plaza_enabled"`
@@ -477,6 +480,7 @@ type UpdateSettingsRequest struct {
 	ExcelBPSImageStorageEntries           *int    `json:"excel_bps_image_storage_entries"`
 	ExcelBPSImageTTLMinutes               *int    `json:"excel_bps_image_ttl_minutes"`
 
+	SidebarHiddenMenuItems  []string `json:"sidebar_hidden_menu_items" binding:"max=100,dive,max=128"`
 	SmartOpsHiddenMenuItems []string `json:"smart_ops_hidden_menu_items" binding:"max=100,dive,max=128"`
 }
 
@@ -2029,6 +2033,12 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		MaxClaudeCodeVersion:        req.MaxClaudeCodeVersion,
 		AllowUngroupedKeyScheduling: req.AllowUngroupedKeyScheduling,
 		BackendModeEnabled:          req.BackendModeEnabled,
+		SidebarHiddenMenuItems: func() []string {
+			if _, sent := sentFields[service.SettingKeySidebarHiddenMenuItems]; sent {
+				return req.SidebarHiddenMenuItems
+			}
+			return previousSettings.SidebarHiddenMenuItems
+		}(),
 		SmartOpsHiddenMenuItems: func() []string {
 			if _, sent := sentFields["smart_ops_hidden_menu_items"]; sent {
 				return req.SmartOpsHiddenMenuItems
@@ -2288,6 +2298,13 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 				return *req.OpenAICodexVersionAutoSyncEnabled
 			}
 			return previousSettings.OpenAICodexVersionAutoSyncEnabled
+		}(),
+		ReasoningEffortFallbackEnabled: boolValueOrDefault(req.ReasoningEffortFallbackEnabled, previousSettings.ReasoningEffortFallbackEnabled),
+		ReasoningEffortFallbackDefault: func() string {
+			if req.ReasoningEffortFallbackDefault != nil {
+				return *req.ReasoningEffortFallbackDefault
+			}
+			return previousSettings.ReasoningEffortFallbackDefault
 		}(),
 		OpenAIRequestTimezoneEnabled: func() bool {
 			if req.OpenAIRequestTimezoneEnabled != nil {
@@ -2587,6 +2604,12 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 				return *req.PelicanShowcase
 			}
 			return previousSettings.PelicanShowcase
+		}(),
+		APIKeyGroupFailoverEnabled: func() bool {
+			if req.APIKeyGroupFailoverEnabled != nil {
+				return *req.APIKeyGroupFailoverEnabled
+			}
+			return previousSettings.APIKeyGroupFailoverEnabled
 		}(),
 		APIKeyGroupQualityRoutingEnabled: func() bool {
 			if req.APIKeyGroupQualityRoutingEnabled != nil {
@@ -3050,6 +3073,8 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		OpenAICodexClientVersion:                               updatedSettings.OpenAICodexClientVersion,
 		OpenAICodexClientVersionSynced:                         updatedSettings.OpenAICodexClientVersionSynced,
 		OpenAICodexVersionAutoSyncEnabled:                      updatedSettings.OpenAICodexVersionAutoSyncEnabled,
+		ReasoningEffortFallbackEnabled:                         updatedSettings.ReasoningEffortFallbackEnabled,
+		ReasoningEffortFallbackDefault:                         updatedSettings.ReasoningEffortFallbackDefault,
 		OpenAIRequestTimezoneEnabled:                           updatedSettings.OpenAIRequestTimezoneEnabled,
 		OpenAIRequestTimezoneAuto:                              updatedSettings.OpenAIRequestTimezoneAuto,
 		OpenAICodexTicketEnabled:                               updatedSettings.OpenAICodexTicketEnabled,
@@ -3159,6 +3184,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		SubscriptionEnabled:              updatedSettings.SubscriptionEnabled,
 		APIKeyMultiGroupEnabled:          updatedSettings.APIKeyMultiGroupEnabled,
 		APIKeyGroupQualityRoutingEnabled: updatedSettings.APIKeyGroupQualityRoutingEnabled,
+		APIKeyGroupFailoverEnabled:       updatedSettings.APIKeyGroupFailoverEnabled,
 		PublicTransitEnabled:             updatedSettings.PublicTransitEnabled,
 		PublicTransitPageEnabled:         updatedSettings.PublicTransitPageEnabled,
 
@@ -3188,6 +3214,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		UsageShowCacheRate:                    updatedSettings.UsageShowCacheRate,
 		UsageShowCacheRateToUsers:             updatedSettings.UsageShowCacheRateToUsers,
 		UsageShowUpstreamResponseModelToUsers: updatedSettings.UsageShowUpstreamResponseModelToUsers,
+		SidebarHiddenMenuItems:                updatedSettings.SidebarHiddenMenuItems,
 		SmartOpsHiddenMenuItems:               updatedSettings.SmartOpsHiddenMenuItems,
 		RequestCaptureEnabled:                 updatedSettings.RequestCaptureEnabled,
 		RequestCaptureQuotaMiB:                updatedSettings.RequestCaptureQuotaMiB,

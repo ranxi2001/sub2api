@@ -11,7 +11,8 @@ const DEFAULT_LOCALE: LocaleCode = 'en'
 const scopeLoaders = {
   core: { en: () => import('./locales/en/core'), zh: () => import('./locales/zh/core') },
   console: { en: () => import('./locales/en/console'), zh: () => import('./locales/zh/console') },
-  admin: { en: () => import('./locales/en/adminLazy'), zh: () => import('./locales/zh/adminLazy') }
+  admin: { en: () => import('./locales/en/adminLazy'), zh: () => import('./locales/zh/adminLazy') },
+  supplier: { en: () => import('./locales/en/supplier'), zh: () => import('./locales/zh/supplier') }
 }
 
 function isLocaleCode(value: string): value is LocaleCode {

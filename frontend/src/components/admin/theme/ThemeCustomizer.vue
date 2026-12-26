@@ -20,6 +20,7 @@
               class="flex w-full items-center gap-3 px-4 py-3 text-left text-sm"
               :aria-expanded="openField === row.field"
               :aria-controls="`site-theme-options-${row.field}`"
+              :data-settings-field="row.field"
               :disabled="saving || loadFailed"
               @click="toggle(row.field)"
             >
@@ -87,6 +88,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getSiteTheme, updateSiteTheme } from '@/api/admin/siteTheme'
+import { THEME_FIELD_LABELS } from '@/constants/settingsFieldLabels'
 import {
   DEFAULT_SITE_THEME,
   THEME_FONT_OPTIONS,
@@ -113,7 +115,7 @@ type OptionValue = string | number
 interface Option { value: OptionValue; label: string; swatch?: Record<string, string> }
 interface Row { field: Field; label: string; options: Option[]; current: Option }
 
-const FIELDS: Field[] = ['theme_primary', 'theme_neutral', 'theme_font', 'theme_radius', 'theme_default_mode']
+const FIELDS = Object.keys(THEME_FIELD_LABELS) as Field[]
 const FONT_LABEL_KEYS: Record<ThemeFont, string> = { system: 'system', 'public-sans': 'publicSans', inter: 'inter', 'noto-sans-sc': 'notoSansSc' }
 
 const emit = defineEmits<{ save: [theme: SiteThemeSettings] }>()
@@ -146,17 +148,17 @@ function colorLabel(name: string): string {
   return t(`admin.settings.siteTheme.colors.${name}`)
 }
 
-function makeRow<T extends OptionValue>(field: Field, label: string, values: readonly T[], optionLabel: (value: T) => string, optionSwatch?: (value: T) => Record<string, string>): Row {
+function makeRow<T extends OptionValue>(field: Field, values: readonly T[], optionLabel: (value: T) => string, optionSwatch?: (value: T) => Record<string, string>): Row {
   const options: Option[] = values.map((value) => ({ value, label: optionLabel(value), swatch: optionSwatch?.(value) }))
-  return { field, label, options, current: options.find((option) => option.value === draft.value[field]) ?? options[0] }
+  return { field, label: t(THEME_FIELD_LABELS[field]), options, current: options.find((option) => option.value === draft.value[field]) ?? options[0] }
 }
 
 const rows = computed<Row[]>(() => [
-  makeRow('theme_primary', t('admin.settings.siteTheme.primary'), THEME_PRIMARY_OPTIONS, colorLabel, primarySwatch),
-  makeRow('theme_neutral', t('admin.settings.siteTheme.neutral'), THEME_NEUTRAL_OPTIONS, colorLabel, (value) => swatch(value, 500, 500)),
-  makeRow('theme_font', t('admin.settings.siteTheme.font'), THEME_FONT_OPTIONS, (value) => t(`admin.settings.siteTheme.fonts.${FONT_LABEL_KEYS[value]}`)),
-  makeRow('theme_radius', t('admin.settings.siteTheme.radius'), THEME_RADIUS_OPTIONS, (value) => String(value)),
-  makeRow('theme_default_mode', t('admin.settings.siteTheme.mode'), THEME_MODE_OPTIONS, (value) => t(`admin.settings.siteTheme.modes.${value}`))
+  makeRow('theme_primary', THEME_PRIMARY_OPTIONS, colorLabel, primarySwatch),
+  makeRow('theme_neutral', THEME_NEUTRAL_OPTIONS, colorLabel, (value) => swatch(value, 500, 500)),
+  makeRow('theme_font', THEME_FONT_OPTIONS, (value) => t(`admin.settings.siteTheme.fonts.${FONT_LABEL_KEYS[value]}`)),
+  makeRow('theme_radius', THEME_RADIUS_OPTIONS, (value) => String(value)),
+  makeRow('theme_default_mode', THEME_MODE_OPTIONS, (value) => t(`admin.settings.siteTheme.modes.${value}`))
 ])
 
 const dirty = computed(() => FIELDS.some((field) => draft.value[field] !== saved.value[field]))

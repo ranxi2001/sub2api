@@ -149,9 +149,9 @@ func (h *AvailableChannelHandler) List(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
-	allowedGroupIDs := make(map[int64]struct{}, len(userGroups))
+	catalog := make(map[int64]*service.Group, len(userGroups))
 	for i := range userGroups {
-		allowedGroupIDs[userGroups[i].ID] = struct{}{}
+		catalog[userGroups[i].ID] = &userGroups[i]
 	}
 
 	channels, err := h.channelService.ListAvailable(c.Request.Context())
@@ -166,7 +166,7 @@ func (h *AvailableChannelHandler) List(c *gin.Context) {
 		if ch.Status != service.StatusActive {
 			continue
 		}
-		visibleGroups := filterUserVisibleGroups(ch.Groups, allowedGroupIDs)
+		visibleGroups := filterUserVisibleGroups(ch.Groups, catalog)
 		if len(visibleGroups) == 0 {
 			continue
 		}
@@ -259,20 +259,21 @@ func buildPlatformSections(
 // filterUserVisibleGroups 仅保留用户可访问的分组。
 func filterUserVisibleGroups(
 	groups []service.AvailableGroupRef,
-	allowed map[int64]struct{},
+	catalog map[int64]*service.Group,
 ) []userAvailableGroup {
 	visible := make([]userAvailableGroup, 0, len(groups))
 	for _, g := range groups {
-		if _, ok := allowed[g.ID]; !ok {
+		local, ok := catalog[g.ID]
+		if !ok {
 			continue
 		}
 		visible = append(visible, userAvailableGroup{
 			ID:                 g.ID,
-			Name:               g.Name,
-			i18n:               g.I18n,
+			Name:               local.Name,
+			i18n:               local.I18n,
 			Platform:           g.Platform,
 			SubscriptionType:   g.SubscriptionType,
-			RateMultiplier:     g.RateMultiplier,
+			RateMultiplier:     local.RateMultiplier,
 			PeakRateEnabled:    g.PeakRateEnabled,
 			PeakStart:          g.PeakStart,
 			PeakEnd:            g.PeakEnd,

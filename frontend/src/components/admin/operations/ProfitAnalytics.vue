@@ -134,7 +134,7 @@ const draft=ref<OperationsQuery>({...initial}), applied=ref<OperationsQuery>({..
 const snapshot=ref<OperationsSnapshot|null>(null), loading=ref(false), error=ref('')
 const accountUsage = computed<boolean>(previous => snapshot.value ? snapshot.value.usage.basis === 'account_usage' : previous ?? true)
 let request=0, alive=true, controller: AbortController|undefined
-function number(v: number|null|undefined, decimals=6) { return v==null || !Number.isFinite(v) ? t('profitOps.unknown') : v.toLocaleString(undefined,{minimumFractionDigits:decimals,maximumFractionDigits:decimals}) }
+function number(v: number|null|undefined, decimals=2) { return v==null || !Number.isFinite(v) ? t('profitOps.unknown') : v.toLocaleString(undefined,{minimumFractionDigits:decimals,maximumFractionDigits:decimals}) }
 function metricLabel(key: Metric, m: ProfitMetrics) {
  if (accountUsage.value && key === 'upstream_cost') return t('profitOps.profitCost')
  if (accountUsage.value && key === 'request_income') return t('profitOps.accountUsageIncome')
@@ -177,7 +177,7 @@ function tone(metrics: ProfitMetrics, key: Metric) {
 function formatMetric(m: ProfitMetrics, key: Metric) {
  if (isCostMetric(key) && (m.cost_source === 'wallet_unavailable' || m.cost_source === 'wallet_not_split' || m.cost_source === 'wallet_currency')) return t('profitOps.amountUnavailable')
  if (key === 'gross_margin') return m.gross_margin == null || !Number.isFinite(m.gross_margin) ? t('profitOps.unknown') : `${(m.gross_margin * 100).toFixed(2)}%`
- return number(m[key], key === 'requests' ? 0 : 6)
+ return number(m[key], key === 'requests' ? 0 : 2)
 }
 async function load(forceWallet = false, forceReport = false) {
  if(props.active===false)return

@@ -39,9 +39,18 @@ try {
     if (before) fixture = fixture.replace(/if \(!before\) \{[\s\S]*?\n\}\n\nconst app =/, 'const app =')
     writeFileSync(entry, fixture)
     const buildDir = join(output, before ? 'before-build' : 'after-build')
+    // This harness builds with configFile:false, so project vite plugins are
+    // not loaded. Stub build-time virtual catalogues (e.g. the settings-field
+    // index) with an empty module instead of failing resolution; the
+    // screenshots exercise components, not the generated catalogue content.
+    const stubVirtualCatalogues = {
+      name: 'stub-virtual-catalogues',
+      resolveId: id => id === 'virtual:settings-fields' ? '\0virtual:settings-fields' : undefined,
+      load: id => id === '\0virtual:settings-fields' ? 'export default []' : undefined
+    }
     let server
     try {
-      await build({ root, configFile: false, plugins: [vue()], cacheDir: join(output, 'vite-cache'),
+      await build({ root, configFile: false, plugins: [stubVirtualCatalogues, vue()], cacheDir: join(output, 'vite-cache'),
         resolve: { alias: [{ find: '@/components/layout/AppLayout.vue', replacement: shell }, { find: '@', replacement: join(root, 'src') }, { find: 'vue-i18n', replacement: require.resolve('vue-i18n/dist/vue-i18n.runtime.esm-bundler.js') }] },
         define: { __INTLIFY_JIT_COMPILATION__: true },
         css: { postcss: { plugins: [require('tailwindcss')({ ...tailwind, content: [html, entry, shell, join(root, 'src/**/*.{vue,ts,js}')] }), require('autoprefixer')()] } },

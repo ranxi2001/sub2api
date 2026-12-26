@@ -136,3 +136,70 @@ func TestOpenAIToolResultConnectionResetDoesNotReplay(t *testing.T) {
 		})
 	}
 }
+
+func TestOpenAIToolResultProtectedWithoutReceipt(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	SetOpenAIClientTransport(c, OpenAIClientTransportHTTP)
+	account := &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey}
+	// Even with complete history and cross-account routing enabled, a
+	// missing receipt cannot qualify a request for another send.
+	r := &openAIAgentRecoveryRequest{disableOwnerBinding: true, toolResult: true, items: [][32]byte{{1}}, replaySource: []byte(toolHistoryFixture)}
+	ctx := context.WithValue(context.Background(), openAIAgentRecoveryContextKey{}, r)
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+		want   GatewayFailureReason
+	}{
+		{"ambiguous", 502, `{"error":{"type":"upstream_error"}}`, OpenAIToolResultDeliveryUnknown},
+		{"explicit_refusal", 502, toolResultPoolFixture, OpenAIToolResultRouteBound},
+		{"not_502", 503, toolResultPoolFixture, ""},
+		{"capacity", 502, `{"error":{"message":"Selected model is at capacity."}}`, ""},
+		{"access", 502, `{"error":{"code":"deactivated_workspace"}}`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := openAIToolResultHTTPDecision(ctx, c, account, &http.Response{StatusCode: tc.status}, []byte(tc.body), true, 1)
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestOpenAIToolResultPoolBackoffScope(t *testing.T) {
+	for _, name := range []string{"ambiguous", "not_pool_retry", "capacity", "canceled", "committed", "written", "route_bound"} {
+		t.Run(name, func(t *testing.T) {
+			svc := &OpenAIGatewayService{}
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			account := openAIHealthPoolAccount()
+			account.Credentials["pool_mode_retry_status_codes"] = []any{float64(502)}
+			const model = "gpt-5.1"
+			decision := OpenAIToolResultDeliveryUnknown
+			switch name {
+			case "canceled":
+				cancel()
+			case "committed":
+				MarkResponseCommitted(c)
+			case "written":
+				c.Writer.WriteHeaderNow()
+			case "route_bound":
+				decision = OpenAIToolResultRouteBound
+			}
+			for attempt := range 2 {
+				failure := &UpstreamFailoverError{StatusCode: http.StatusBadGateway, RetryableOnSameAccount: name != "not_pool_retry", RequestScopedTransient: name == "capacity"}
+				svc.applyOpenAIToolResultHTTPDecision(ctx, c, account, model, failure, decision)
+				require.False(t, failure.RetryableOnSameAccount)
+				require.False(t, failure.ShouldRetryNextAccount())
+				require.Equal(t, decision, failure.Reason)
+				if name == "ambiguous" {
+					_, _, eligible := classifyOpenAIAPIKeyHealthFailure(failure)
+					require.False(t, eligible, "model backoff must not also trip the account breaker")
+				}
+				require.Equal(t, name == "ambiguous" && attempt == 1, svc.isOpenAIAccountModelRuntimeBlocked(account, model))
+			}
+			require.False(t, svc.isOpenAIAccountModelRuntimeBlocked(account, "gpt-5.2"))
+			svc.ReportOpenAIAccountScheduleResult(account, model, true, nil)
+			require.False(t, svc.isOpenAIAccountModelRuntimeBlocked(account, model))
+		})
+	}
+}

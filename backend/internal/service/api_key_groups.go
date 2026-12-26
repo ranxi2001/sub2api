@@ -239,7 +239,13 @@ func (s *APIKeyService) ModelListingGroups(ctx context.Context, key *APIKey, acc
 // SelectRequestGroup prefers immediately available groups, then the lowest
 // effective token multiplier (including user overrides and peak hours). Equal
 // rates prefer lower load, with randomized ties to avoid a permanent hot group.
-func (s *APIKeyService) SelectRequestGroup(ctx context.Context, key *APIKey, models []string, kind string, subscriptions *SubscriptionService, accepts func(*APIKey) bool, checkBilling bool) (*APIKey, error) {
+func (s *APIKeyService) SelectRequestGroup(ctx context.Context, key *APIKey, models []string, kind string, subscriptions *SubscriptionService, accepts func(*APIKey) bool, checkBilling bool) (selectedKey *APIKey, selectErr error) {
+	var affinity *groupFailoverAffinity
+	defer func() {
+		if selectErr == nil {
+			affinity.selectGroup(selectedKey)
+		}
+	}()
 	var policyErr error
 	key, policyErr = s.applyGroupPolicy(ctx, key)
 	if policyErr != nil {
@@ -336,6 +342,14 @@ func (s *APIKeyService) SelectRequestGroup(ctx context.Context, key *APIKey, mod
 			return nil, lastErr
 		}
 		return nil, infraerrors.Forbidden("NO_ELIGIBLE_API_KEY_GROUP", "No selected group permits this request or has usable billing entitlement")
+	}
+	model := ""
+	if len(models) == 1 {
+		model = models[0]
+	}
+	affinity = s.prepareGroupFailoverAffinity(ctx, key, model, kind)
+	if selected := affinity.prefer(ctx, s.groupRouter, candidates, model); selected != nil {
+		return selected, nil
 	}
 	if selected, handled, err := s.qualityRouteGroup(ctx, key, candidates, models, kind); handled {
 		if selected != nil || err != nil {

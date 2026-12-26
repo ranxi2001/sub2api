@@ -7,7 +7,7 @@ export default {
   "initialChannel": "Operations channel for new lines (optional)",
   "initialChannelConfirm": "Assign all new lines to this channel and retain existing account assignments.",
   "defaultGroup": "User default group",
-  "channelConfig": "Channel configuration",
+  "channelConfig": "Channel management",
   "useGroupRate": "I confirmed matching pricing units. Use single-group rates up to 30 minutes old. Model overrides take precedence. Excludes mixed, peak and failed readings.",
   "advertisedModels": "Models advertised upstream",
   "successSamples": "Successes / samples in 10 min",

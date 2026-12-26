@@ -3474,6 +3474,10 @@ func (s *OpenAIGatewayService) selectAccountWithSchedulerOnce(
 	}
 
 	stickyWeighted := s.isOpenAIAdvancedSchedulerStickyWeightedEnabled(ctx)
+	failoverAffinity := groupFailoverAccountAffinity(ctx, groupID, sessionHash) != nil
+	if failoverAffinity {
+		stickyWeighted = false
+	} // explicit successful-session owner outranks weighted exploration
 	subscriptionPriority := s.isOpenAIAdvancedSchedulerSubscriptionPriorityEnabled(ctx)
 	stickyPreviousAccountID := int64(0)
 	if stickyWeighted && previousResponseCanMove && strings.TrimSpace(previousResponseID) != "" && platform == PlatformOpenAI {
@@ -3492,6 +3496,7 @@ func (s *OpenAIGatewayService) selectAccountWithSchedulerOnce(
 		GuardianParentAccountID: guardianParentAccountID,
 		StickyPreviousAccountID: stickyPreviousAccountID,
 		StickyWeighted:          stickyWeighted,
+		DisableStickyEscape:     failoverAffinity,
 		SubscriptionPriority:    subscriptionPriority,
 		PreserveStickyBinding:   preserveGuardianParentBinding,
 		RequirePrivacySet:       s.openAIGroupRequiresPrivacySet(ctx, groupID),

@@ -8,6 +8,8 @@ import enConsole from '../locales/en/console'
 import zhConsole from '../locales/zh/console'
 import enAdmin from '../locales/en/adminLazy'
 import zhAdmin from '../locales/zh/adminLazy'
+import enSupplier from '../locales/en/supplier'
+import zhSupplier from '../locales/zh/supplier'
 
 function leaves(value: Record<string, unknown>, prefix = ''): [string, unknown][] {
   return Object.entries(value).flatMap(([key, child]) => {
@@ -26,9 +28,9 @@ describe('locale scope loading', () => {
   })
 
   it('preserves every catalogue leaf and all existing public/shared translations in both languages', () => {
-    for (const [full, core, consoleMessages, admin] of [[en, enCore, enConsole, enAdmin], [zh, zhCore, zhConsole, zhAdmin]]) {
+    for (const [full, core, consoleMessages, admin, supplier] of [[en, enCore, enConsole, enAdmin, enSupplier], [zh, zhCore, zhConsole, zhAdmin, zhSupplier]]) {
       const complete = Object.fromEntries(leaves(full))
-      expect(Object.fromEntries([...leaves(core), ...leaves(consoleMessages), ...leaves(admin)])).toEqual(complete)
+      expect(Object.fromEntries([...leaves(core), ...leaves(consoleMessages), ...leaves(admin), ...leaves(supplier)])).toEqual(complete)
       for (const [key, value] of leaves(core)) expect(complete[key], key).toEqual(value)
       expect(core).not.toHaveProperty('admin')
       expect(consoleMessages).not.toHaveProperty('admin.accounts')

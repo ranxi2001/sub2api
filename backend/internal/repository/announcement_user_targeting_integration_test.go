@@ -5,6 +5,7 @@ package repository
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -76,4 +77,21 @@ func TestAnnouncementRepo_PersistsHeaderVisibility(t *testing.T) {
 	got, err = repo.GetByID(ctx, a.ID)
 	require.NoError(t, err)
 	require.False(t, got.ShowInHeader)
+}
+
+func TestAnnouncementRepo_SubsiteScopeBeforeLimit(t *testing.T) {
+	ctx := t.Context()
+	repo := NewAnnouncementRepository(testEntTx(t).Client())
+	a := &service.Announcement{Title: "Shared", Content: "Maintenance", Status: service.AnnouncementStatusActive,
+		NotifyMode: service.AnnouncementNotifyModePopup, Targeting: service.AnnouncementTargeting{IncludeSubsites: true}}
+	require.NoError(t, repo.Create(ctx, a))
+	id := a.ID
+	a.Targeting.IncludeSubsites = false
+	for range 200 {
+		require.NoError(t, repo.Create(ctx, a))
+	}
+	rows, err := repo.ListActive(ctx, time.Now(), true)
+	require.NoError(t, err)
+	require.NotEmpty(t, rows)
+	require.Equal(t, id, rows[0].ID)
 }

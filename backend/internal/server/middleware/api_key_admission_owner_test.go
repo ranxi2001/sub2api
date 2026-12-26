@@ -32,6 +32,37 @@ func (*missingAdmissionLeaseCache) RefreshAPIKeySlot(context.Context, int64, str
 func (*missingAdmissionLeaseCache) APIKeySlotRefreshInterval() time.Duration { return time.Millisecond }
 func (*missingAdmissionLeaseCache) APIKeySlotTTL() time.Duration             { return 3 * time.Second }
 
+func TestGroupFailoverLeaseLossAfterBufferedLocalError(t *testing.T) {
+	state := service.NewAPIKeyGroupFailover()
+	groupID := int64(1)
+	key := &service.APIKey{ID: 1, UserID: 2, GroupID: &groupID, GroupIDs: []int64{1, 2}, ConcurrencyLimit: 1,
+		User: &service.User{ID: 2}, Group: &service.Group{ID: 1, Platform: service.PlatformOpenAI}}
+	router := gin.New()
+	router.Use(func(c *gin.Context) { nextWithAPIKeyAdmissionOwner(c, nil, "", "", key, false) })
+	router.POST("/v1/responses", func(c *gin.Context) {
+		require.True(t, state.Activate(key, []byte(`{"model":"fixture","input":"hello"}`), true))
+		state.Select(key)
+		require.True(t, state.CapacityMiss(c.Request.Context()))
+		c.String(503, "local capacity")
+		require.True(t, c.Writer.Written(), "the outer coordinator may still withhold these bytes")
+		// Install a lease only after the write to deterministically hit the
+		// lifecycle race. Actual helper renewal cancels the admission owner.
+		lease, err := service.NewConcurrencyService(&missingAdmissionLeaseCache{}).AcquireAPIKeySlot(c.Request.Context(), 1, 1)
+		require.NoError(t, err)
+		defer lease.ReleaseFunc()
+		select {
+		case <-c.Request.Context().Done():
+		case <-time.After(time.Second):
+			t.Fatal("lease loss did not cancel admission")
+		}
+	})
+	request := httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+	request = request.WithContext(service.WithAPIKeyGroupFailover(request.Context(), state))
+	router.ServeHTTP(httptest.NewRecorder(), request)
+	require.False(t, state.CertifiedMiss(), "lost lease must invalidate even a Gin-written certificate")
+	require.Nil(t, state.Next(context.Background()))
+}
+
 func TestAPIKeyAdmissionOwnerChangesUncommittedFailureTo503(t *testing.T) {
 	router := gin.New()
 	router.Use(func(c *gin.Context) {

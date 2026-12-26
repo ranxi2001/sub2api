@@ -5,6 +5,7 @@ import errorSettingsSource from '@/components/settings/ErrorRequestSettings.vue?
 import smartOpsSource from '@/components/settings/SmartOpsSidebarSettings.vue?raw'
 import zh from '@/i18n/locales/zh'
 import en from '@/i18n/locales/en'
+import fields from '../settingsFields'
 import { buildFeatureSearchEntries, searchFeatures } from '../featureSearch'
 import { SETTINGS_SECTIONS, settingsLocation, withSettingsSearch } from '../settingsSearch'
 
@@ -15,6 +16,44 @@ function translate(messages: unknown, key: string): string {
 }
 
 describe('settings feature search', () => {
+  it('keeps a unique destination for each field and includes list-based controls', () => {
+    const ids = fields.map(field => field.id).filter(Boolean)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(ids).not.toContain('features.affiliate.batchModal.title')
+    expect(ids).not.toContain('webSearchEmulation.testResultTitle')
+    expect(ids).toEqual(expect.arrayContaining([
+      'theme_primary', 'emailCodeProtection.ip_max', 'qualityOps.title',
+      'openai_advanced_scheduler_weight_priority', 'admin.settings.openaiWebSocketIngress.modes.auto.title'
+    ]))
+  })
+
+  it('indexes rendered labels, hints and child panels in both languages, without form values', () => {
+    for (const [locale, messages, queries] of [
+      ['zh', zh, ['SMTP 端口', '显示在邮件和页面标题中', '发件人邮箱', '存储桶', '邀请返利比例']],
+      ['en', en, ['SMTP Port', 'Displayed in emails and page titles', 'From Email', 'Bucket', 'Affiliate Rebate Rate']]
+    ] as const) {
+      const entries = buildFeatureSearchEntries(withSettingsSearch([
+        { path: '/admin/settings', label: 'Settings' }
+      ], key => translate(messages, key), locale, 'v1', fields))
+      for (const [index, field] of ['smtp.port', 'site.siteName', 'smtp.fromEmail', 'admin.backup.s3.bucket', 'features.affiliate.rebateRate'].entries()) {
+        expect(searchFeatures(entries, queries[index]!).some(item => item.path.includes('&field=' + field)), field).toBe(true)
+      }
+      expect(searchFeatures(entries, '').some(item => item.path.includes('&field='))).toBe(false)
+      expect(entries.some(item => item.path.includes('&field=features.modelPlaza.performance'))).toBe(false)
+      expect(entries.find(item => item.path.includes('&field=admin.backup.s3.bucket'))?.group).toContain('S3')
+      expect(entries.some(item => item.keywords.includes('smtp.example.com'))).toBe(false)
+      const customer = withSettingsSearch([{ path: '/dashboard', label: 'Home' }], () => '', locale, 'v2', fields)
+      expect(buildFeatureSearchEntries(customer)).toHaveLength(1)
+    }
+  })
+
+  it('prioritizes a field hint over the same words copied into a section keyword', () => {
+    const entries = buildFeatureSearchEntries(withSettingsSearch([
+      { path: '/admin/settings', label: '系统设置' }
+    ], key => translate(zh, key), 'zh', 'v2', fields))
+    expect(searchFeatures(entries, '仅在模型广场 V2 生效')[0]?.path).toContain('&field=features.modelPlaza.performance')
+  })
+
   it('indexes model plaza group performance only for V2 in both languages', () => {
     for (const [locale, messages, query] of [
       ['zh', zh, '展示分组性能'],

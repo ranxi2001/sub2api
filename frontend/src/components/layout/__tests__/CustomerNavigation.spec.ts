@@ -41,6 +41,42 @@ async function setup(hubs = false, video = false, appGrants = false) {
 const paths = () => wrapper!.findAll('nav a').map(link => link.attributes('href'))
 
 describe('customer navigation rendered behavior', () => {
+  it('keeps custom pages configured when their sidebar links are hidden', async () => {
+    fixture.auth.isAdmin = true
+    fixture.app.cachedPublicSettings.custom_menu_items = [{ id: 'docs', label: 'Docs', visibility: 'user' }]
+    fixture.admin.customMenuItems = [{ id: 'tools', label: 'Tools', visibility: 'admin' }]
+    await setup()
+    expect(paths()).toEqual(expect.arrayContaining(['/custom/docs', '/custom/tools']))
+    fixture.app.cachedPublicSettings.custom_menu_items[0].hide_in_sidebar = true
+    fixture.admin.customMenuItems[0].hide_in_sidebar = true
+    await flushPromises()
+    expect(paths().filter(path => path?.startsWith('/custom/'))).toEqual([])
+  })
+  it('filters optional tools from the menu and search while keeping direct access', async () => {
+    const hidden = ['/connect', '/video-tasks', '/settings/app-grants', '/billing', '/security-records']
+    fixture.app.cachedPublicSettings.sidebar_hidden_menu_items = hidden
+    const router = await setup(true, true, true)
+    for (const path of hidden) expect(paths()).not.toContain(path)
+    expect(wrapper!.find('[data-customer-section="connect"]').exists()).toBe(false)
+    await wrapper!.get('[aria-haspopup="dialog"]').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('[role=listbox]')!.textContent).not.toMatch(/接入中心|已授权应用|视频任务|账单与兑换|安全记录/)
+    await router.push('/connect')
+    expect(router.currentRoute.value.path).toBe('/connect')
+    fixture.app.cachedPublicSettings.sidebar_hidden_menu_items = []
+    await flushPromises()
+    expect(paths()).toEqual(expect.arrayContaining(hidden))
+  })
+  it.each([false, true])('applies admin and personal preferences in simple mode=%s', async simple => {
+    Object.assign(fixture.auth, { isAdmin: true, isSimpleMode: simple })
+    fixture.app.cachedPublicSettings.risk_control_enabled = false
+    fixture.admin.sidebarHiddenMenuItems = ['/connect', '/settings/app-grants', '/admin/media-generation',
+      '/admin/proxies', '/admin/ip-audit', '/admin/redeem', '/admin/promo-codes']
+    await setup(true, true, true)
+    for (const path of fixture.admin.sidebarHiddenMenuItems) expect(paths()).not.toContain(path)
+    expect(wrapper!.text()).not.toContain('安全审计')
+    expect(paths()).toContain('/admin/settings')
+  })
   it('keeps billing, purchase and usage in navigation without a duplicate account card', async () => {
     fixture.app.cachedPublicSettings.teams_enabled = true
     const router = await setup(true)
@@ -228,6 +264,22 @@ describe('customer navigation rendered behavior', () => {
     await flushPromises()
     expect(paths()).toEqual(['/admin/accounts', '/usage'])
     expect(wrapper!.find('[aria-haspopup="dialog"]').exists()).toBe(false)
+  })
+  it.each([false, true])('keeps the owner notice independent of collaboration (admin: %s)', async (admin) => {
+    fixture.auth.isAdmin = admin
+    fixture.app.cachedPublicSettings.subsites_enabled = true
+    const key = 'sub2api:new-feature-notices:v1:1177'
+    localStorage.setItem(key, JSON.stringify([NEW_FEATURE_NOTICES.companyCollaboration]))
+    await setup(true)
+    const badge = 'a[href="/my-sites"] [data-testid="new-feature-badge"]'
+    await wrapper!.get(badge).trigger('click')
+    expect(wrapper!.find(badge).exists()).toBe(false)
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(expect.arrayContaining([
+      NEW_FEATURE_NOTICES.companyCollaboration, NEW_FEATURE_NOTICES.subsiteConsole
+    ]))
+    wrapper!.unmount()
+    await setup(true)
+    expect(wrapper!.find(badge).exists()).toBe(false)
   })
   it('shows and persists independent admin notices without reviving older dismissed features', async () => {
     fixture.auth.isAdmin = true

@@ -102,9 +102,10 @@ func (r *usageBillingRepository) ApplyBatch(ctx context.Context, cmds []*service
 			return nil, err
 		}
 	}
+	offsets := laterPersonalDebits(cmds, applied)
 	for i, cmd := range cmds {
 		if applied[i] && (cmd.AgentPricing != nil || cmd.TeamID != nil) {
-			if err := insertUsageBillingQuote(ctx, tx, cmd); err != nil {
+			if err := writeUsageBillingQuote(ctx, tx, cmd, false, offsets[i]); err != nil {
 				return nil, err
 			}
 		}

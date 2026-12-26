@@ -39,6 +39,8 @@ const (
 	FieldStatus = "status"
 	// FieldSubsiteID holds the string denoting the subsite_id field in the database.
 	FieldSubsiteID = "subsite_id"
+	// FieldSupplierID holds the string denoting the supplier_id field in the database.
+	FieldSupplierID = "supplier_id"
 	// FieldUsername holds the string denoting the username field in the database.
 	FieldUsername = "username"
 	// FieldNotes holds the string denoting the notes field in the database.
@@ -218,6 +220,7 @@ var Columns = []string{
 	FieldConcurrency,
 	FieldStatus,
 	FieldSubsiteID,
+	FieldSupplierID,
 	FieldUsername,
 	FieldNotes,
 	FieldTotpSecretEncrypted,
@@ -379,6 +382,11 @@ func ByStatus(opts ...sql.OrderTermOption) OrderOption {
 // BySubsiteID orders the results by the subsite_id field.
 func BySubsiteID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSubsiteID, opts...).ToFunc()
+}
+
+// BySupplierID orders the results by the supplier_id field.
+func BySupplierID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSupplierID, opts...).ToFunc()
 }
 
 // ByUsername orders the results by the username field.

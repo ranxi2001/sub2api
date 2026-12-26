@@ -266,18 +266,18 @@ const balanceOperatorOptions = computed(() => [
 function setMode(next: Mode) {
   pickedMode.value = next
   if (next === 'all') {
-    emit('update:modelValue', { any_of: [] })
+    emit('update:modelValue', { ...props.modelValue, any_of: [] })
     return
   }
   if (next === 'users') {
     // 从「按条件」切过来时保留已经选过的用户，其他条件不再生效
     if (!isSpecificUsersTargeting(props.modelValue)) {
-      emit('update:modelValue', { any_of: [{ all_of: [defaultUserCondition(targetingUserIds(props.modelValue))] }] })
+      emit('update:modelValue', { ...props.modelValue, any_of: [{ all_of: [defaultUserCondition(targetingUserIds(props.modelValue))] }] })
     }
     return
   }
   if (anyOf.value.length === 0) {
-    emit('update:modelValue', { any_of: [{ all_of: [defaultSubscriptionCondition()] }] })
+    emit('update:modelValue', { ...props.modelValue, any_of: [{ all_of: [defaultSubscriptionCondition()] }] })
   }
 }
 

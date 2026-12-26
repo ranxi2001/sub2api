@@ -154,6 +154,12 @@ func (s *OpenAIGatewayService) openAIStickyLegacyTTL(ttl time.Duration) time.Dur
 }
 
 func (s *OpenAIGatewayService) getStickySessionAccountID(ctx context.Context, groupID *int64, sessionHash string) (int64, error) {
+	if a := groupFailoverAccountAffinity(ctx, groupID, sessionHash); a != nil {
+		if a.readOK && a.value.GroupID == *groupID {
+			return a.value.AccountID, nil
+		}
+		return 0, nil
+	}
 	if s == nil || s.cache == nil {
 		return 0, nil
 	}
@@ -189,6 +195,9 @@ func (s *OpenAIGatewayService) getStickySessionAccountID(ctx context.Context, gr
 }
 
 func (s *OpenAIGatewayService) setStickySessionAccountID(ctx context.Context, groupID *int64, sessionHash string, accountID int64, ttl time.Duration) error {
+	if groupFailoverAccountAffinity(ctx, groupID, sessionHash) != nil {
+		return nil
+	} // success-only pair commit
 	if s == nil || s.cache == nil || accountID <= 0 {
 		return nil
 	}
@@ -221,6 +230,9 @@ func (s *OpenAIGatewayService) setStickySessionAccountID(ctx context.Context, gr
 // one script; older cache implementations retain a best-effort compatibility
 // path rather than requiring every GatewayCache implementation to add a method.
 func (s *OpenAIGatewayService) setStickySessionAccountIDIfUnchanged(ctx context.Context, groupID *int64, sessionHash string, accountID int64, ttl time.Duration) error {
+	if groupFailoverAccountAffinity(ctx, groupID, sessionHash) != nil {
+		return nil
+	}
 	snapshot := openAIStickyBindingSnapshotFromContext(ctx, groupID, sessionHash)
 	if snapshot == nil {
 		return s.setStickySessionAccountID(ctx, groupID, sessionHash, accountID, ttl)
@@ -259,6 +271,9 @@ func (s *OpenAIGatewayService) setStickySessionAccountIDIfUnchanged(ctx context.
 }
 
 func (s *OpenAIGatewayService) refreshStickySessionTTL(ctx context.Context, groupID *int64, sessionHash string, ttl time.Duration) error {
+	if groupFailoverAccountAffinity(ctx, groupID, sessionHash) != nil {
+		return nil
+	} // failed requests never extend TTL
 	if s == nil || s.cache == nil {
 		return nil
 	}
@@ -280,6 +295,9 @@ func (s *OpenAIGatewayService) refreshStickySessionTTL(ctx context.Context, grou
 }
 
 func (s *OpenAIGatewayService) deleteStickySessionAccountID(ctx context.Context, groupID *int64, sessionHash string) error {
+	if groupFailoverAccountAffinity(ctx, groupID, sessionHash) != nil {
+		return nil
+	} // replace only on new success
 	if s == nil || s.cache == nil {
 		return nil
 	}

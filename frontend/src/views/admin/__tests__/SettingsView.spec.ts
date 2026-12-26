@@ -2,7 +2,7 @@ import { excelBPSImageLimits } from "@/utils/excelBPSImageLimits";
 import { createPinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, reactive } from "vue";
-import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
+import { enableAutoUnmount, flushPromises, mount, RouterLinkStub } from "@vue/test-utils";
 
 import enCommon from "@/i18n/locales/en/common";
 import enSettings from "@/i18n/locales/en/admin/settings";
@@ -37,6 +37,7 @@ beforeEach(() => {
 });
 
 const {
+  useAuthStore,
   getSettings,
   updateSettings,
   sendTestEmail,
@@ -75,6 +76,7 @@ const {
   showError,
   showSuccess,
 } = vi.hoisted(() => ({
+  useAuthStore: () => ({ user: { id: 41 }, isAdmin: true }),
   getSettings: vi.fn(),
   updateSettings: vi.fn(),
   sendTestEmail: vi.fn(),
@@ -177,8 +179,9 @@ vi.mock("@/api", () => ({
   },
 }));
 
+vi.mock("@/stores/auth", () => ({ useAuthStore }));
 vi.mock("@/stores", () => ({
-  useAuthStore: () => ({ user: { id: 41 }, isAdmin: true }),
+  useAuthStore,
   useAppStore: () => ({
     showError,
     showSuccess,
@@ -634,6 +637,7 @@ function mountView() {
         teleport: true,
         ThemeCustomizer: true,
         AppLayout: AppLayoutStub,
+        RouterLink: RouterLinkStub,
         AdminAccessKeysSettings: true,
         Select: SelectStub,
         Toggle: ToggleStub,
@@ -1301,6 +1305,37 @@ describe("admin SettingsView payment visible method controls", () => {
     }
   });
 
+  it('focuses the requested field after loading and when only the field changes', async () => {
+    settingsRoute.query = { tab: 'email', field: 'smtp.port' }
+    settingsRoute.hash = '#settings-section-smtp'
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, email_verify_enabled: true, email_provider: 'smtp' })
+    const wrapper = mountView()
+    document.body.appendChild(wrapper.element)
+    await flushPromises()
+    expect(document.activeElement).toBe(wrapper.get('[data-settings-field="smtp.port"]').element)
+    settingsRoute.query.field = 'smtp.fromEmail'
+    await flushPromises()
+    expect(document.activeElement).toBe(wrapper.get('[data-settings-field="smtp.fromEmail"]').element)
+    await wrapper.get('#settings-tab-general').trigger('click')
+    await flushPromises()
+    expect(settingsRoute.query.field).toBeUndefined()
+    expect(updateSettings).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('leaves hidden settings disabled and focuses their section', async () => {
+    settingsRoute.query = { tab: 'features', field: 'features.affiliate.rebateRate' }
+    settingsRoute.hash = '#settings-section-features-affiliate'
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, affiliate_enabled: false })
+    const wrapper = mountView()
+    document.body.appendChild(wrapper.element)
+    await flushPromises()
+    expect(wrapper.find('[data-settings-field="features.affiliate.rebateRate"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.get(settingsRoute.hash).element)
+    expect(updateSettings).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it("opens the risk settings from a deep link after loading without changing switches", async () => {
     settingsRoute.query = { tab: 'features' };
     settingsRoute.hash = '#settings-section-features-risk-control';
@@ -1344,7 +1379,7 @@ describe("admin SettingsView payment visible method controls", () => {
     const wrapper = mountView();
     await flushPromises();
     const card = wrapper.get('[data-testid="pelican-showcase-moved"]');
-    expect(card.get("router-link").attributes("to")).toBe("/admin/pelican-tests");
+    expect(card.getComponent(RouterLinkStub).props("to")).toBe("/admin/pelican-tests");
 
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
@@ -1675,6 +1710,72 @@ describe("admin SettingsView payment visible method controls", () => {
     loaded.unmount();
   });
 
+  it.each([undefined, true, false])("Issue1445 loads, saves and reloads group failover %s", async enabled => {
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, api_key_multi_group_enabled: true, ...(enabled === undefined ? {} : { api_key_group_failover_enabled: enabled }) });
+    const wrapper = mountView();
+    await flushPromises();
+    const input = wrapper.get<HTMLInputElement>('#group-failover');
+    expect(input.element.checked).toBe(enabled === true);
+    const next = enabled !== true;
+    await input.setValue(next);
+    await wrapper.find('form').trigger('submit.prevent');
+    await flushPromises();
+    expect(updateSettings.mock.calls[0]?.[0]).toMatchObject({ api_key_group_failover_enabled: next });
+    wrapper.unmount();
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, api_key_multi_group_enabled: true, api_key_group_failover_enabled: next });
+    const loaded = mountView();
+    await flushPromises();
+    expect(loaded.get<HTMLInputElement>('#group-failover').element.checked).toBe(next);
+    loaded.unmount();
+  });
+
+  it("Issue1445 retains saved failover preference when multi-group is disabled", async () => {
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, api_key_multi_group_enabled: false, api_key_group_failover_enabled: true });
+    const wrapper = mountView();
+    await flushPromises();
+    const input = wrapper.get<HTMLInputElement>('#group-failover');
+    expect(input.element.checked).toBe(true);
+    expect(input.element.disabled).toBe(true);
+    await wrapper.find('form').trigger('submit.prevent');
+    await flushPromises();
+    expect(updateSettings.mock.calls[0]?.[0]).toMatchObject({ api_key_multi_group_enabled: false, api_key_group_failover_enabled: true });
+    wrapper.unmount();
+  });
+
+  it.each([0, 1])("Issue1445 dismisses both failover entries persistently without reviving A or hiding C (%s)", async index => {
+    const previous = NEW_FEATURE_NOTICES.apiKeyMultiGroupPolicy;
+    const notice = NEW_FEATURE_NOTICES.groupFailover;
+    const unrelated = NEW_FEATURE_NOTICES.groupQualityRouting;
+    localStorage.setItem('sub2api:new-feature-notices:v1:41', JSON.stringify([previous]));
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.get('#settings-tab-features').trigger('click');
+    const badges = (view: typeof wrapper, id: string) => view.findAllComponents(NewFeatureBadge)
+      .filter(b => b.props('noticeId') === id)
+      .flatMap(b => b.findAll('[data-testid="new-feature-badge"]'));
+    expect(badges(wrapper, previous)).toHaveLength(0);
+    expect(badges(wrapper, notice)).toHaveLength(2);
+    expect(badges(wrapper, unrelated).length).toBeGreaterThan(0);
+    await badges(wrapper, notice)[index]!.trigger('click');
+    expect(badges(wrapper, notice)).toHaveLength(0);
+    expect(badges(wrapper, previous)).toHaveLength(0);
+    expect(badges(wrapper, unrelated).length).toBeGreaterThan(0);
+    wrapper.unmount();
+    const reloaded = mountView(); // a fresh Pinia store loads this administrator's localStorage
+    await flushPromises();
+    await reloaded.get('#settings-tab-features').trigger('click');
+    expect(badges(reloaded, notice)).toHaveLength(0);
+    expect(badges(reloaded, previous)).toHaveLength(0);
+    expect(badges(reloaded, unrelated).length).toBeGreaterThan(0);
+    const future = mount(NewFeatureBadge, {
+      props: { noticeId: 'fixture-group-routing-next-announcement', userId: 41 },
+      global: { plugins: [createPinia()] },
+    });
+    expect(future.find('[data-testid="new-feature-badge"]').exists()).toBe(true);
+    future.unmount();
+    reloaded.unmount();
+  });
+
   it.each([0, 1])("Issue1081 dismisses either real settings badge entry %s persistently", async index => {
     localStorage.setItem('sub2api:new-feature-notices:v1:41', JSON.stringify([NEW_FEATURE_NOTICES.protocolFeatureSwitches]));
     const wrapper = mountView();
@@ -1914,7 +2015,20 @@ describe("admin SettingsView payment visible method controls", () => {
     wrapper.unmount();
   });
 
-  it("loads and saves the open button visibility for each custom menu", async () => {
+  it.each([0, 1])("dismisses the sidebar visibility notice from either settings section (%s)", async (index) => {
+    const wrapper = mountView();
+    await flushPromises();
+    const badges = () => wrapper.findAllComponents(NewFeatureBadge)
+      .filter(badge => badge.props('noticeId') === NEW_FEATURE_NOTICES.sidebarVisibility)
+      .flatMap(badge => badge.findAll('[data-testid="new-feature-badge"]'));
+    expect(badges()).toHaveLength(2);
+    await badges()[index]!.trigger('click');
+    expect(badges()).toHaveLength(0);
+    expect(updateSettings).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it("loads and saves sidebar and open button visibility for each custom menu", async () => {
     const menuItems = [
       { id: "docs", label: "Docs", url: "https://example.com/docs", icon_svg: "", visibility: "user", sort_order: 0 },
       { id: "help", label: "Help", url: "https://example.com/help", icon_svg: "", visibility: "user", sort_order: 1, hide_open_button: true },
@@ -1925,6 +2039,9 @@ describe("admin SettingsView payment visible method controls", () => {
 
     const toggles = wrapper.findAll<HTMLInputElement>('[data-testid="custom-menu-hide-open-button"]');
     expect(toggles.map(toggle => toggle.element.checked)).toEqual([false, true]);
+    const visibility = wrapper.findAll<HTMLInputElement>('[data-testid="custom-menu-hide-in-sidebar"]');
+    expect(visibility.map(toggle => toggle.element.checked)).toEqual([false, false]);
+    await visibility[1].setValue(true);
     await toggles[0].setValue(true);
     await toggles[1].setValue(false);
     await wrapper.find("form").trigger("submit.prevent");
@@ -1933,7 +2050,7 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
       custom_menu_items: [
         { ...menuItems[0], hide_open_button: true },
-        { ...menuItems[1], hide_open_button: false },
+        { ...menuItems[1], hide_open_button: false, hide_in_sidebar: true },
       ],
     }));
     wrapper.unmount();

@@ -132,6 +132,11 @@ func (r *InflightReservation) HoldUntilExpiry() {
 	}
 }
 
+// Uncertain reports metering uncertainty that must retain its funding fence.
+func (r *InflightReservation) Uncertain() bool {
+	return r != nil && r.holdUntilExpiry.Load()
+}
+
 // Release 立即释放预留（幂等），不论引用计数。
 func (r *InflightReservation) Release() {
 	if r == nil {

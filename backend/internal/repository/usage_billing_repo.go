@@ -13,6 +13,7 @@ import (
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/shopspring/decimal"
 )
 
 type usageBillingRepository struct {
@@ -118,7 +119,7 @@ func (r *usageBillingRepository) applyWithUsage(ctx context.Context, cmd *servic
 	if err := r.applyUsageBillingEffects(ctx, tx, cmd, result); err != nil {
 		return nil, nil, err
 	}
-	if err := writeUsageBillingQuote(ctx, tx, cmd, result.BalanceQueued); err != nil {
+	if err := writeUsageBillingQuote(ctx, tx, cmd, result.BalanceQueued, decimal.Zero); err != nil {
 		return nil, nil, err
 	}
 	if usage != nil {
@@ -149,11 +150,11 @@ func (r *usageBillingRepository) applyWithUsage(ctx context.Context, cmd *servic
 }
 
 func insertUsageBillingQuote(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand) error {
-	return writeUsageBillingQuote(ctx, tx, cmd, false)
+	return writeUsageBillingQuote(ctx, tx, cmd, false, decimal.Zero)
 }
 
-func writeUsageBillingQuote(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand, queued bool) error {
-	if err := insertAgentSettlement(ctx, tx, cmd); err != nil {
+func writeUsageBillingQuote(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand, queued bool, laterDebits decimal.Decimal) error {
+	if err := insertAgentSettlement(ctx, tx, cmd, laterDebits); err != nil {
 		return err
 	}
 	if cmd.QuotedActualCost == nil {

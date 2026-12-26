@@ -223,13 +223,31 @@ const routes: RouteRecordRaw[] = [
       descriptionKey: 'dashboard.welcomeMessage'
     }
   },
+  { path: '/supplier/:section?', name: 'SupplierPortal', component: () => import('@/views/supplier/SupplierView.vue'), meta: { requiresAuth: true, title: 'Supplier portal', titleKey: 'supplierPortal.title' } },
   {
     path: '/connect',
     name: 'ConnectHub',
     component: () => import('@/views/user/ConnectHubView.vue'),
     meta: { requiresAuth: true, requiresAdmin: false, title: 'Connection Hub', titleKey: 'connectHub.title' }
   },
-  {path:'/my-sites',name:'SubsiteConsole',component:()=>import('@/views/user/SubsiteConsoleView.vue'),meta:{requiresAuth:true,title:'Subsites',titleKey:'companySites.title'}},
+  {
+    path: '/my-sites',
+    name: 'SubsiteConsole',
+    component: () => import('@/views/user/SubsiteConsoleView.vue'),
+    meta: { requiresAuth: true, title: 'Subsites', titleKey: 'companySites.settings' }
+  },
+  {
+    path: '/my-sites/pricing',
+    name: 'SubsitePricing',
+    component: () => import('@/views/user/SubsitePricingView.vue'),
+    meta: { requiresAuth: true, title: 'Channel pricing', titleKey: 'companySites.groups' }
+  },
+  {
+    path: '/my-sites/customers',
+    name: 'SubsiteCustomers',
+    component: () => import('@/views/user/SubsiteCustomersView.vue'),
+    meta: { requiresAuth: true, title: 'Customers and settlements', titleKey: 'companySites.customerLedger' }
+  },
   {path:'/teams',name:'Teams',component:()=>import('@/views/user/TeamsView.vue'),meta:{requiresAuth:true,title:'Teams',titleKey:'teams.title'}},
   {path:'/teams/invite/:token',name:'TeamInviteAccept',component:()=>import('@/views/user/TeamInviteAcceptView.vue'),meta:{requiresAuth:false,title:'Team invitation',titleKey:'teams.invitePage.title'}},
   {path:'/teams/:id',name:'TeamWorkspace',component:()=>import('@/views/user/TeamWorkspaceView.vue'),meta:{requiresAuth:true,title:'Team',titleKey:'teams.workspace.title'}},
@@ -746,6 +764,7 @@ const routes: RouteRecordRaw[] = [
       descriptionKey: 'admin.accounts.description'
     }
   },
+  { path: '/admin/suppliers', name: 'AdminSuppliers', component: () => import('@/views/admin/SuppliersView.vue'), meta: { requiresAuth: true, requiresAdmin: true, title: 'Suppliers', titleKey: 'supplierPortal.adminTitle' } },
   {
     path: '/admin/plugins',
     name: 'AdminPlugins',
@@ -1120,6 +1139,7 @@ router.beforeEach(async (to, _from, next) => {
   if (!requiresAuth) {
     // If already authenticated and trying to access login/register, redirect to appropriate dashboard
     if (authStore.isAuthenticated && (to.path === '/login' || to.path === '/register')) {
+      if (authStore.user?.supplier_id) { next('/supplier'); return }
       // In backend mode, non-admin users should NOT be redirected away from login
       // (they are blocked from all protected routes, so redirecting would cause a loop)
       if (appStore.backendModeEnabled && !authStore.isAdmin) {
@@ -1201,6 +1221,15 @@ router.beforeEach(async (to, _from, next) => {
       path: '/login',
       query: { redirect: to.fullPath } // Save intended destination
     })
+    return
+  }
+
+  if (authStore.user?.supplier_id && !to.path.startsWith('/supplier')) {
+    next('/supplier')
+    return
+  }
+  if (!authStore.user?.supplier_id && to.path.startsWith('/supplier')) {
+    next('/dashboard')
     return
   }
 

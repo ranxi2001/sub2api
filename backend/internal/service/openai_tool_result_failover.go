@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
@@ -87,16 +88,21 @@ func openAIToolResultHTTPDecision(ctx context.Context, c *gin.Context, account *
 		GetOpenAIClientTransport(c) != OpenAIClientTransportHTTP || isControlledExperiment(ctx) {
 		return ""
 	}
-	if r.disallowLearning || r.nativeCompaction || r.omittedHistory || r.omitted400History || r.delivery == nil {
-		return ""
-	}
 	switch resp.StatusCode {
 	case http.StatusBadRequest, http.StatusBadGateway, http.StatusServiceUnavailable:
 	default:
 		return ""
 	}
+	// Native compaction and other protected requests without a usable
+	// receipt can report a terminal 502, never authorize another send.
+	canRestore := !r.disallowLearning && !r.nativeCompaction && !r.omittedHistory && !r.omitted400History && r.delivery != nil
+	if !canRestore && (resp.StatusCode != http.StatusBadGateway || !OpenAIAgentToolResultContinuation(ctx) ||
+		isOpenAIRequestScopedCapacityResponse(resp.StatusCode, resp.Header, body) ||
+		isOpenAIHTTPUpstreamAccessStateError(resp.StatusCode, "", body)) {
+		return ""
+	}
 	if complete && (resp.ContentLength <= 0 || resp.ContentLength == int64(len(body))) && openAIToolResultPoolRefusal(body) {
-		if attempts == 1 && r.disableOwnerBinding && r.previousResponseID == "" && ctx.Err() == nil &&
+		if canRestore && attempts == 1 && r.disableOwnerBinding && r.previousResponseID == "" && ctx.Err() == nil &&
 			!c.Writer.Written() && !IsResponseCommitted(c) && openAIToolResultHistoryPortable(r.replaySource) {
 			return OpenAIToolResultPoolRejected
 		}
@@ -106,4 +112,27 @@ func openAIToolResultHTTPDecision(ctx context.Context, c *gin.Context, account *
 		return OpenAIToolResultDeliveryUnknown
 	}
 	return ""
+}
+
+// Called only for a real HTTP response from the native Responses endpoint.
+// Never infer anything about delivery from a transport or SSE failure.
+func (s *OpenAIGatewayService) applyOpenAIToolResultHTTPDecision(ctx context.Context, c *gin.Context, account *Account, model string, failure *UpstreamFailoverError, decision GatewayFailureReason) {
+	// The pool fast path skipped model backoff to preserve same-account
+	// retries. A protected tool result cannot spend that budget. Count the
+	// terminal failure once, without making it an account-wide health strike.
+	if decision == OpenAIToolResultDeliveryUnknown && failure.StatusCode == http.StatusBadGateway &&
+		failure.RetryableOnSameAccount && !failure.RequestScopedTransient && failure.Reason == "" &&
+		account.IsPoolMode() && account.IsPoolModeRetryableStatus(failure.StatusCode) {
+		failure.Scope = GatewayFailureScopeRequest
+		if ctx.Err() == nil && !c.Writer.Written() && !IsResponseCommitted(c) {
+			s.recordOpenAIAccountModelTransientFailure(account, model, time.Now())
+		}
+	}
+	failure.Reason = decision
+	failure.RetryableOnSameAccount = false
+	failure.NextAccountAction = NextAccountStop
+	if decision == OpenAIToolResultPoolRejected {
+		failure.NextAccountAction = NextAccountRetry
+		failure.Scope = GatewayFailureScopeAccount
+	}
 }

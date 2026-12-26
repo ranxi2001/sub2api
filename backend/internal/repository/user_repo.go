@@ -176,6 +176,7 @@ WHERE registration_ip_quotas.account_count < 2`, key)
 		SetPasswordHash(userIn.PasswordHash).
 		SetRole(userIn.Role).
 		SetNillableSubsiteID(service.SubsiteIDFromContext(ctx)).
+		SetNillableSupplierID(userIn.SupplierID).
 		SetBalance(userIn.Balance).
 		SetConcurrency(userIn.Concurrency).
 		SetStatus(userIn.Status).

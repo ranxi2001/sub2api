@@ -36,6 +36,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if before.ErrorRequestsBalanceMode != after.ErrorRequestsBalanceMode {
 		changed = append(changed, service.SettingKeyErrorRequestsBalanceMode)
 	}
+	if !reflect.DeepEqual(before.SidebarHiddenMenuItems, after.SidebarHiddenMenuItems) {
+		changed = append(changed, service.SettingKeySidebarHiddenMenuItems)
+	}
 	if !reflect.DeepEqual(before.SmartOpsHiddenMenuItems, after.SmartOpsHiddenMenuItems) {
 		changed = append(changed, "smart_ops_hidden_menu_items")
 	}
@@ -546,6 +549,12 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	}
 	if before.AntigravityUserAgentVersion != after.AntigravityUserAgentVersion {
 		changed = append(changed, "antigravity_user_agent_version")
+	}
+	if before.ReasoningEffortFallbackEnabled != after.ReasoningEffortFallbackEnabled {
+		changed = append(changed, "reasoning_effort_fallback_enabled")
+	}
+	if before.ReasoningEffortFallbackDefault != after.ReasoningEffortFallbackDefault {
+		changed = append(changed, "reasoning_effort_fallback_default")
 	}
 	if before.OpenAIRequestTimezoneEnabled != after.OpenAIRequestTimezoneEnabled {
 		changed = append(changed, "openai_request_timezone_enabled")

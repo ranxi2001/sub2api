@@ -178,6 +178,20 @@ func (_c *UserCreate) SetNillableSubsiteID(v *int64) *UserCreate {
 	return _c
 }
 
+// SetSupplierID sets the "supplier_id" field.
+func (_c *UserCreate) SetSupplierID(v int64) *UserCreate {
+	_c.mutation.SetSupplierID(v)
+	return _c
+}
+
+// SetNillableSupplierID sets the "supplier_id" field if the given value is not nil.
+func (_c *UserCreate) SetNillableSupplierID(v *int64) *UserCreate {
+	if v != nil {
+		_c.SetSupplierID(*v)
+	}
+	return _c
+}
+
 // SetUsername sets the "username" field.
 func (_c *UserCreate) SetUsername(v string) *UserCreate {
 	_c.mutation.SetUsername(v)
@@ -924,6 +938,10 @@ func (_c *UserCreate) createSpec() (*User, *sqlgraph.CreateSpec) {
 		_spec.SetField(user.FieldSubsiteID, field.TypeInt64, value)
 		_node.SubsiteID = &value
 	}
+	if value, ok := _c.mutation.SupplierID(); ok {
+		_spec.SetField(user.FieldSupplierID, field.TypeInt64, value)
+		_node.SupplierID = &value
+	}
 	if value, ok := _c.mutation.Username(); ok {
 		_spec.SetField(user.FieldUsername, field.TypeString, value)
 		_node.Username = value
@@ -1425,6 +1443,30 @@ func (u *UserUpsert) AddSubsiteID(v int64) *UserUpsert {
 // ClearSubsiteID clears the value of the "subsite_id" field.
 func (u *UserUpsert) ClearSubsiteID() *UserUpsert {
 	u.SetNull(user.FieldSubsiteID)
+	return u
+}
+
+// SetSupplierID sets the "supplier_id" field.
+func (u *UserUpsert) SetSupplierID(v int64) *UserUpsert {
+	u.Set(user.FieldSupplierID, v)
+	return u
+}
+
+// UpdateSupplierID sets the "supplier_id" field to the value that was provided on create.
+func (u *UserUpsert) UpdateSupplierID() *UserUpsert {
+	u.SetExcluded(user.FieldSupplierID)
+	return u
+}
+
+// AddSupplierID adds v to the "supplier_id" field.
+func (u *UserUpsert) AddSupplierID(v int64) *UserUpsert {
+	u.Add(user.FieldSupplierID, v)
+	return u
+}
+
+// ClearSupplierID clears the value of the "supplier_id" field.
+func (u *UserUpsert) ClearSupplierID() *UserUpsert {
+	u.SetNull(user.FieldSupplierID)
 	return u
 }
 
@@ -1942,6 +1984,34 @@ func (u *UserUpsertOne) UpdateSubsiteID() *UserUpsertOne {
 func (u *UserUpsertOne) ClearSubsiteID() *UserUpsertOne {
 	return u.Update(func(s *UserUpsert) {
 		s.ClearSubsiteID()
+	})
+}
+
+// SetSupplierID sets the "supplier_id" field.
+func (u *UserUpsertOne) SetSupplierID(v int64) *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.SetSupplierID(v)
+	})
+}
+
+// AddSupplierID adds v to the "supplier_id" field.
+func (u *UserUpsertOne) AddSupplierID(v int64) *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.AddSupplierID(v)
+	})
+}
+
+// UpdateSupplierID sets the "supplier_id" field to the value that was provided on create.
+func (u *UserUpsertOne) UpdateSupplierID() *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateSupplierID()
+	})
+}
+
+// ClearSupplierID clears the value of the "supplier_id" field.
+func (u *UserUpsertOne) ClearSupplierID() *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.ClearSupplierID()
 	})
 }
 
@@ -2671,6 +2741,34 @@ func (u *UserUpsertBulk) UpdateSubsiteID() *UserUpsertBulk {
 func (u *UserUpsertBulk) ClearSubsiteID() *UserUpsertBulk {
 	return u.Update(func(s *UserUpsert) {
 		s.ClearSubsiteID()
+	})
+}
+
+// SetSupplierID sets the "supplier_id" field.
+func (u *UserUpsertBulk) SetSupplierID(v int64) *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.SetSupplierID(v)
+	})
+}
+
+// AddSupplierID adds v to the "supplier_id" field.
+func (u *UserUpsertBulk) AddSupplierID(v int64) *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.AddSupplierID(v)
+	})
+}
+
+// UpdateSupplierID sets the "supplier_id" field to the value that was provided on create.
+func (u *UserUpsertBulk) UpdateSupplierID() *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateSupplierID()
+	})
+}
+
+// ClearSupplierID clears the value of the "supplier_id" field.
+func (u *UserUpsertBulk) ClearSupplierID() *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.ClearSupplierID()
 	})
 }
 
