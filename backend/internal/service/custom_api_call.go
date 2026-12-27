@@ -337,6 +337,9 @@ func customAPICost(ctx context.Context, billing *BillingService, resolver *Model
 		if cost, err = billing.CalculateCostUnified(in); err == nil {
 			return cost, in.Model, nil
 		}
+		if errors.Is(err, errUnbillableCatalogTariff) {
+			return nil, "", err // Another name without a price must not hide this.
+		}
 	}
 	return nil, "", err
 }

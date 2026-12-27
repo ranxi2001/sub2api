@@ -333,6 +333,12 @@ func TestCustomAPICost(t *testing.T) {
 	require.NoError(t, err)
 	require.InDelta(t, 2, cost.TotalCost, 1e-9)
 
+	broken := price(&CatalogTariff{Mode: "expression", Timezone: "UTC", Expression: "choose(units > 5, -1, units)"})
+	for _, models := range [][]string{{"vendor-video"}, {"vendor-video", "unknown-model"}} {
+		_, err = broken.customAPICost(context.Background(), key, models, CustomAPIMeter{Kind: "units", Units: 6}, UsageTokens{}, 1, time.Now())
+		require.ErrorIs(t, err, errUnbillableCatalogTariff, "the task stays open instead of being free")
+	}
+
 	byResolution := price(&CatalogTariff{Mode: "rules", Timezone: "UTC", Rules: &CatalogRules{Adjustments: []CatalogAdjustment{
 		{Name: "1080p", When: []CatalogCondition{{Field: "param", Key: "resolution", Op: "is", Values: []string{"1080p"}}}, Multiplier: catalogUSD(3)}}}, PerRequest: catalogUSD(0.1)})
 	ctx := WithPricingTask(context.Background(), &PricingTask{Request: &PricingRequest{Params: map[string][]string{"resolution": {"1080p"}}}, CreatedAt: time.Now()})
