@@ -35,6 +35,27 @@ func newGeminiCacheBillingGatewayForTest(t *testing.T) (*GatewayService, *openAI
 	return svc, usageRepo
 }
 
+func TestGeminiCachedContentQuoteRejectsFailedTariff(t *testing.T) {
+	edit := testCatalogEdit(&CatalogTariff{Mode: "expression", Timezone: "UTC",
+		Expression: "choose(p>2,-1,0)", Storage: catalogUSD(0.5)})
+	edit.Input = catalogUSD(0)
+	_, billing := catalogBilling(t, edit)
+	svc := &GatewayService{billingService: billing}
+	input := &RecordUsageInput{
+		Result: &ForwardResult{Model: edit.Model, Usage: ClaudeUsage{InputTokens: 3}, CacheStorageTokenHours: 1000},
+		APIKey: &APIKey{User: &User{ID: 1}},
+	}
+	require.True(t, svc.CacheStoragePriced(t.Context(), input))
+	_, err := svc.QuoteUsageCost(t.Context(), input)
+	require.ErrorIs(t, err, errUnbillableCatalogTariff)
+
+	// An intentional free input still incurs the storage charge.
+	input.Result.Usage.InputTokens = 1
+	quote, err := svc.QuoteUsageCost(t.Context(), input)
+	require.NoError(t, err)
+	require.InDelta(t, 1000*0.5/1e6, quote, 1e-12)
+}
+
 func TestGeminiCachedContentStoragePriceFollowsBillingModel(t *testing.T) {
 	ctx := context.Background()
 	svc, usageRepo := newGeminiCacheBillingGatewayForTest(t)
@@ -50,7 +71,9 @@ func TestGeminiCachedContentStoragePriceFollowsBillingModel(t *testing.T) {
 	}
 	require.True(t, svc.CacheStoragePriced(ctx, mapped))
 	want := (1000*0.00000125 + tokenHours*0.0000045) * 2
-	require.InDelta(t, want, svc.QuoteUsageCost(ctx, mapped), 1e-12, "存储与 token 同按计费模型（请求模型）定价")
+	quote, err := svc.QuoteUsageCost(ctx, mapped)
+	require.NoError(t, err)
+	require.InDelta(t, want, quote, 1e-12, "存储与 token 同按计费模型（请求模型）定价")
 	require.NoError(t, svc.RecordUsage(ctx, mapped))
 	require.InDelta(t, want, usageRepo.lastLog.ActualCost, 1e-12, "报价与实际计费同口径")
 
@@ -59,7 +82,9 @@ func TestGeminiCachedContentStoragePriceFollowsBillingModel(t *testing.T) {
 		APIKey: apiKey,
 	}
 	require.True(t, svc.CacheStoragePriced(ctx, alias))
-	require.InDelta(t, tokenHours*0.0000005*2, svc.QuoteUsageCost(ctx, alias), 1e-12, "计费模型无存储价时回退到实际转发模型")
+	quote, err = svc.QuoteUsageCost(ctx, alias)
+	require.NoError(t, err)
+	require.InDelta(t, tokenHours*0.0000005*2, quote, 1e-12, "计费模型无存储价时回退到实际转发模型")
 
 	unpriced := &RecordUsageInput{
 		Result: &ForwardResult{Model: "customer-alias", UpstreamModel: "unknown-upstream", CacheStorageTokenHours: tokenHours},

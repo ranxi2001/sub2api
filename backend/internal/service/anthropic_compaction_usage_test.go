@@ -90,7 +90,9 @@ func TestAnthropicCompactionMessagesBilling(t *testing.T) {
 			svc.usageBillingRepo = ledger
 			billing := &RecordUsageInput{Result: result, APIKey: key, User: &User{ID: 1}, Account: account, APIKeyService: apiKeyQuotaUpdaterStub{}, QuotaPlatform: PlatformAnthropic}
 			expected := float64(input)*4e-6 + float64(output)*20e-6
-			require.InDelta(t, expected, svc.QuoteUsageCost(ctx, billing), 1e-12)
+			quote, err := svc.QuoteUsageCost(ctx, billing)
+			require.NoError(t, err)
+			require.InDelta(t, expected, quote, 1e-12)
 			require.NoError(t, svc.RecordUsage(ctx, billing))
 			require.NotNil(t, repo.lastLog)
 			require.Equal(t, input, repo.lastLog.InputTokens)
