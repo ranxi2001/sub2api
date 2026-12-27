@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"hash/fnv"
 	"math/rand"
@@ -164,6 +165,11 @@ func buildToolNameRewriteFromBody(body []byte) *ToolNameRewrite {
 	})
 
 	return rw
+}
+
+type toolNameSpan struct {
+	start, end int
+	value      []byte
 }
 
 // applyToolNameRewriteToBody 把已构造的 ToolNameRewrite 应用到 body 上：

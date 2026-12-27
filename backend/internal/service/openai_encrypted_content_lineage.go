@@ -574,3 +574,83 @@ func (s *OpenAIGatewayService) stripSessionInvalidEncryptedContentLogged(
 	}
 	return strippedPayload, strippedCount
 }
+func openAIWSSessionInvalidEncryptedLineageKey(sessionHash string, accountID int64) string {
+	sessionHash = strings.TrimSpace(sessionHash)
+	if sessionHash == "" {
+		return ""
+	}
+	if accountID > 0 {
+		return fmt.Sprintf("sess:%d:%s", accountID, sessionHash)
+	}
+	return sessionHash
+}
+
+func openAIWSAccountInvalidEncryptedLineageKey(apiKeyID, accountID int64) string {
+	if apiKeyID <= 0 || accountID <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("acct:%d:%d", apiKeyID, accountID)
+}
+
+func collectOpenAIEncryptedContentDigestsForErrorRaw(payload []byte, errMessage string) ([]string, bool) {
+	if len(payload) == 0 {
+		return nil, false
+	}
+	raw := openAIWSPayloadStringView(payload)
+	input := gjson.Get(raw, "input")
+	if !input.Exists() {
+		return nil, false
+	}
+	candidateIDs := extractOpenAIInvalidEncryptedItemIDs(errMessage)
+	var targetItemIDs map[string]struct{}
+	if len(candidateIDs) > 0 {
+		targetItemIDs = make(map[string]struct{}, len(candidateIDs))
+		for _, id := range candidateIDs {
+			targetItemIDs[id] = struct{}{}
+		}
+	}
+
+	var allDigests []string
+	var matchedDigests []string
+	seenAll := make(map[string]struct{})
+	seenMatched := make(map[string]struct{})
+	appendItem := func(item gjson.Result) {
+		if !openAIEncryptedLineageItemType(item.Get("type").String()) {
+			return
+		}
+		encrypted := item.Get("encrypted_content")
+		if encrypted.Type != gjson.String || encrypted.String() == "" {
+			return
+		}
+		digest := openAIEncryptedContentDigest(encrypted.String())
+		if _, dup := seenAll[digest]; !dup {
+			seenAll[digest] = struct{}{}
+			allDigests = append(allDigests, digest)
+		}
+		if len(targetItemIDs) > 0 {
+			if _, ok := targetItemIDs[strings.TrimSpace(item.Get("id").String())]; ok {
+				if _, dup := seenMatched[digest]; !dup {
+					seenMatched[digest] = struct{}{}
+					matchedDigests = append(matchedDigests, digest)
+				}
+			}
+		}
+	}
+	if input.IsArray() {
+		input.ForEach(func(_, item gjson.Result) bool {
+			appendItem(item)
+			return true
+		})
+	} else if input.IsObject() {
+		appendItem(input)
+	}
+	if len(matchedDigests) > 0 {
+		return matchedDigests, true
+	}
+	if len(allDigests) == 0 {
+		return nil, false
+	}
+	hasPreviousResponseID := strings.TrimSpace(gjson.Get(raw, "previous_response_id").String()) != ""
+	unambiguousSingle := len(allDigests) == 1 && len(targetItemIDs) == 0 && !hasPreviousResponseID
+	return allDigests, unambiguousSingle
+}
