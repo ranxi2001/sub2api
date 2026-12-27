@@ -601,6 +601,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 					c, account, requestedModel, body, handleErr, compactModelFallbackRetried, resp,
 				); retry {
 					body = retryBody
+					upstreamPassthroughModel = fallbackModel
 					compactModelFallbackRetried = true
 					continue
 				}
