@@ -3129,3 +3129,28 @@ func TestGetServerShutdownHardTimeout(t *testing.T) {
 		require.Equal(t, 60*time.Second, GetServerShutdownHardTimeout())
 	})
 }
+
+func TestResponsesForwardMemoryBudget(t *testing.T) {
+	const env = "GATEWAY_RESPONSES_FORWARD_MEMORY_BUDGET_BYTES"
+	resetViperWithJWTSecret(t)
+	t.Setenv(env, "")
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.Zero(t, cfg.Gateway.ResponsesForwardMemoryBudgetBytes)
+
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("gateway:\n  responses_forward_memory_budget_bytes: 536870912\n"), 0o600))
+	t.Setenv("CONFIG_FILE", path)
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.Equal(t, int64(512<<20), cfg.Gateway.ResponsesForwardMemoryBudgetBytes)
+
+	t.Setenv(env, "0")
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.Zero(t, cfg.Gateway.ResponsesForwardMemoryBudgetBytes)
+
+	t.Setenv(env, "-1")
+	_, err = Load()
+	require.ErrorContains(t, err, "responses_forward_memory_budget_bytes")
+}
