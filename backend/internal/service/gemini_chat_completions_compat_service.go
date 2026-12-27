@@ -30,6 +30,7 @@ func (s *GeminiMessagesCompatService) ForwardAsChatCompletions(
 	account *Account,
 	body []byte,
 ) (*ForwardResult, error) {
+	account = account.withUpstreamRoute(ctx, APIProtocolChatCompletions, gjson.GetBytes(body, "model").String(), false)
 	if account.UsesGeminiUpstreamBridge() {
 		return s.forwardGeminiCompatible(ctx, c, account, body, APIProtocolChatCompletions)
 	}
@@ -193,7 +194,7 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsOpenAI(
 		if err := checkAPIKeyLongContextRequestBeforeForward(ctx, c, upstreamReq, originalModel, mappedModel); err != nil {
 			return nil, err
 		}
-		resp, err = s.httpUpstream.Do(upstreamReq, proxyURL, account.ID, account.Concurrency)
+		resp, err = s.doGeminiUpstream(ctx, c, account, upstreamReq, mappedModel, proxyURL)
 		s.rateLimitService.observeQualityResponse(upstreamReq.Context(), account, resp, err)
 		if err != nil {
 			return nil, s.handleUpstreamTransportError(ctx, c, account, err)

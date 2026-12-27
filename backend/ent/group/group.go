@@ -66,6 +66,8 @@ const (
 	FieldAllowBatchImageGeneration = "allow_batch_image_generation"
 	// FieldImageCountBilling holds the string denoting the image_count_billing field in the database.
 	FieldImageCountBilling = "image_count_billing"
+	// FieldAPIFormats holds the string denoting the api_formats field in the database.
+	FieldAPIFormats = "api_formats"
 	// FieldImageRateIndependent holds the string denoting the image_rate_independent field in the database.
 	FieldImageRateIndependent = "image_rate_independent"
 	// FieldImageRateMultiplier holds the string denoting the image_rate_multiplier field in the database.
@@ -272,6 +274,7 @@ var Columns = []string{
 	FieldAllowImageGeneration,
 	FieldAllowBatchImageGeneration,
 	FieldImageCountBilling,
+	FieldAPIFormats,
 	FieldImageRateIndependent,
 	FieldImageRateMultiplier,
 	FieldImagePrice1k,
@@ -404,6 +407,8 @@ var (
 	DefaultAllowBatchImageGeneration bool
 	// DefaultImageCountBilling holds the default value on creation for the "image_count_billing" field.
 	DefaultImageCountBilling bool
+	// DefaultAPIFormats holds the default value on creation for the "api_formats" field.
+	DefaultAPIFormats []string
 	// DefaultImageRateIndependent holds the default value on creation for the "image_rate_independent" field.
 	DefaultImageRateIndependent bool
 	// DefaultImageRateMultiplier holds the default value on creation for the "image_rate_multiplier" field.

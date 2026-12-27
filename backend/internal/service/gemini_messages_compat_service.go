@@ -589,6 +589,7 @@ func (s *GeminiMessagesCompatService) HasAntigravityAccounts(ctx context.Context
 }
 
 func (s *GeminiMessagesCompatService) Forward(ctx context.Context, c *gin.Context, account *Account, body []byte) (*ForwardResult, error) {
+	account = account.withUpstreamRoute(ctx, APIProtocolAnthropic, gjson.GetBytes(body, "model").String(), false)
 	if account.UsesGeminiUpstreamBridge() {
 		return s.forwardGeminiCompatible(ctx, c, account, body, APIProtocolAnthropic)
 	}
@@ -833,7 +834,7 @@ func (s *GeminiMessagesCompatService) Forward(ctx context.Context, c *gin.Contex
 				return nil, ErrGatewayAccountIdentity
 			}
 		}
-		resp, err = s.httpUpstream.Do(upstreamReq, proxyURL, account.ID, account.Concurrency)
+		resp, err = s.doGeminiUpstream(ctx, c, account, upstreamReq, mappedModel, proxyURL)
 		s.rateLimitService.observeQualityResponse(upstreamReq.Context(), account, resp, err)
 		if err != nil {
 			return nil, s.handleUpstreamTransportError(ctx, c, account, err)
@@ -1196,6 +1197,7 @@ func isGeminiSignatureRelatedError(respBody []byte) bool {
 }
 
 func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.Context, account *Account, originalModel string, action string, stream bool, body []byte) (*ForwardResult, error) {
+	account = account.withUpstreamRoute(ctx, APIProtocolGemini, originalModel, isBridgeableGeminiImageRequest(body, originalModel, account.GetMappedModel(originalModel)))
 	if account.UsesGeminiUpstreamBridge() {
 		return s.forwardGeminiNativeViaCompatible(ctx, c, account, originalModel, action, stream, body)
 	}
@@ -1430,7 +1432,7 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 				return nil, ErrGatewayAccountIdentity
 			}
 		}
-		resp, err = s.httpUpstream.Do(upstreamReq, proxyURL, account.ID, account.Concurrency)
+		resp, err = s.doGeminiUpstream(ctx, c, account, upstreamReq, mappedModel, proxyURL)
 		s.rateLimitService.observeQualityResponse(upstreamReq.Context(), account, resp, err)
 		if err != nil {
 			transportErr := s.handleUpstreamTransportError(ctx, c, account, err)

@@ -275,6 +275,7 @@ type CreateGroupInput struct {
 	AllowImageGenerationExplicit *bool
 	AllowBatchImageGeneration    bool
 	ImageCountBilling            bool
+	APIFormats                   []string
 	ImageRateIndependent         bool
 	ImageRateMultiplier          *float64
 	BatchImageDiscountMultiplier *float64
@@ -366,6 +367,7 @@ type UpdateGroupInput struct {
 	AllowImageGeneration         *bool
 	AllowBatchImageGeneration    *bool
 	ImageCountBilling            *bool
+	APIFormats                   *[]string
 	ImageRateIndependent         *bool
 	ImageRateMultiplier          *float64
 	BatchImageDiscountMultiplier *float64

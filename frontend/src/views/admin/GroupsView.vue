@@ -698,6 +698,7 @@
             v-model="createForm.stream_only"
           />
         </div>
+        <GroupAPIFormatsField v-model="createForm.api_formats" :user-id="authStore.user?.id" />
         <ReasoningEffortPolicyFields
           v-if="supportsReasoningEffortPolicyPlatform(createForm.platform)"
           ref="createReasoningEffortPolicyRef"
@@ -2313,6 +2314,7 @@
             v-model="editForm.stream_only"
           />
         </div>
+        <GroupAPIFormatsField v-model="editForm.api_formats" :user-id="authStore.user?.id" />
         <ReasoningEffortPolicyFields
           v-if="supportsReasoningEffortPolicyPlatform(editForm.platform)"
           ref="editReasoningEffortPolicyRef"
@@ -4319,6 +4321,7 @@ import {
 } from "@/components/admin/group/deepseekToolPricing";
 import GroupRateMultipliersModal from "@/components/admin/group/GroupRateMultipliersModal.vue";
 import GroupRPMOverridesModal from "@/components/admin/group/GroupRPMOverridesModal.vue";
+import GroupAPIFormatsField from "@/components/admin/group/GroupAPIFormatsField.vue";
 import GroupAntiDistillationSettings from "@/components/admin/group/GroupAntiDistillationSettings.vue";
 import NewFeatureBadge from "@/components/common/NewFeatureBadge.vue";
 import { NEW_FEATURE_NOTICES } from "@/constants/newFeatureNotices";
@@ -5050,6 +5053,7 @@ const createForm = reactive({
   require_privacy_set: false,
   // 仅允许流式请求
   stream_only: false,
+  api_formats: [] as string[],
   codex_cli_only: false,
   block_subagents: false,
   // 模型路由开关
@@ -5429,6 +5433,7 @@ const editForm = reactive({
   require_privacy_set: false,
   // 仅允许流式请求
   stream_only: false,
+  api_formats: [] as string[],
   codex_cli_only: false,
   block_subagents: false,
   // 模型路由开关
@@ -5917,6 +5922,7 @@ const closeCreateModal = () => {
   createForm.require_oauth_only = false;
   createForm.require_privacy_set = false;
   createForm.stream_only = false;
+  createForm.api_formats = [];
   createForm.codex_cli_only = false;
   createForm.block_subagents = false;
   createForm.supported_model_scopes = ["claude", "gemini_text", "gemini_image"];
@@ -6255,6 +6261,7 @@ const handleEdit = async (group: AdminGroup) => {
   editForm.require_oauth_only = group.require_oauth_only ?? false;
   editForm.require_privacy_set = group.require_privacy_set ?? false;
   editForm.stream_only = group.stream_only ?? false;
+  editForm.api_formats = [...(group.api_formats ?? [])];
   editForm.codex_cli_only = group.codex_cli_only ?? false;
   editForm.block_subagents = group.block_subagents ?? false;
   editForm.model_routing_enabled = group.model_routing_enabled || false;

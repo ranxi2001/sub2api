@@ -37,6 +37,7 @@ type OpenAIGatewayDependencies struct {
 	Quotas            UserPlatformQuotaRepository
 	RPMCache          RPMCache
 	Harvest           *CodexHarvestService
+	Messages          *GatewayService
 
 	SafetyPromptStore *SafetyPromptStore
 }
@@ -57,5 +58,8 @@ func ProvideOpenAIGatewayService(d OpenAIGatewayDependencies) *OpenAIGatewayServ
 			s.codexHarvest = d.Harvest
 			s.requestTimezoneProber = d.TimezoneProber
 			s.safetyPromptStore = d.SafetyPromptStore
+			if d.Messages != nil {
+				d.Messages.upstreamBridge = s
+			}
 		})
 }

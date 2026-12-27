@@ -86,7 +86,7 @@ func (s *OpenAIGatewayService) CanBridgeOpenAIWSIngressViaHTTP(account *Account,
 	if shouldForwardOpenAIResponsesViaRawChatCompletions(account) {
 		return false
 	}
-	if model != "" && openAIModelProtocolOverride(openAIAccountForModelProtocol(account, model)) == "chat_completions" {
+	if model != "" && !speaksResponses(openAIModelProtocolOverride(openAIAccountForResponsesWS(account, model))) {
 		return false
 	}
 	return true

@@ -46,6 +46,7 @@ func (s *GeminiMessagesCompatService) ForwardAsResponses(
 	if !geminiResponsesAccountAllowed(ctx, account) {
 		return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "previous_response_not_found", "previous_response_id", "Previous response owner is unavailable")
 	}
+	account = account.withUpstreamRoute(ctx, APIProtocolResponses, gjson.GetBytes(body, "model").String(), false)
 	if account.UsesGeminiUpstreamBridge() {
 		return s.forwardGeminiCompatible(ctx, c, account, body, APIProtocolResponses)
 	}

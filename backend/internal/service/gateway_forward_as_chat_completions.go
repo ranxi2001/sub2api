@@ -35,6 +35,9 @@ func (s *GatewayService) ForwardAsChatCompletions(
 	if !accountAllowedByAPIKeyGroup(ctx, account) {
 		return nil, ErrAPIKeyPrimaryGroupRequired
 	}
+	if account = account.withUpstreamRoute(ctx, APIProtocolChatCompletions, gjson.GetBytes(body, "model").String(), false); account.usesAnthropicUpstreamBridge() {
+		return s.forwardAnthropicCompatible(ctx, c, account, body, APIProtocolChatCompletions)
+	}
 	if err := CheckUpstreamModeration(ctx, c, account); err != nil {
 		return nil, err
 	}
@@ -162,7 +165,7 @@ func (s *GatewayService) ForwardAsChatCompletions(
 		if err != nil {
 			return nil, fmt.Errorf("build upstream request: %w", err)
 		}
-		resp, err = s.httpUpstream.DoWithTLS(upstreamReq, proxyURL, account.ID, account.Concurrency, s.tlsFPProfileService.ResolveTLSProfile(account))
+		resp, err = s.doAnthropicUpstream(upstreamReq, proxyURL, account, s.tlsFPProfileService.ResolveTLSProfile(account))
 		s.rateLimitService.observeQualityResponse(upstreamReq.Context(), account, resp, err)
 		if err != nil {
 			if resp != nil && resp.Body != nil {

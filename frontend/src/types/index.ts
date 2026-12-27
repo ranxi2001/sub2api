@@ -712,6 +712,8 @@ export interface AdminGroup extends Group {
   free_openai_ultrafast: boolean
   // 仅允许流式请求（管理端请求策略，用户侧分组不返回）
   stream_only: boolean
+  // 对客户开放的接口；空 = 全部
+  api_formats?: string[]
   codex_cli_only?: boolean
   block_subagents?: boolean
   model_pricing: import('@/api/admin/channels').ChannelModelPricing[]
@@ -922,6 +924,7 @@ export interface CreateGroupRequest {
   free_openai_fast?: boolean
   free_openai_ultrafast?: boolean
   stream_only?: boolean
+  api_formats?: string[]
   codex_cli_only?: boolean
   block_subagents?: boolean
   model_pricing?: import('@/api/admin/channels').ChannelModelPricing[]
@@ -998,6 +1001,7 @@ export interface UpdateGroupRequest {
   free_openai_fast?: boolean
   free_openai_ultrafast?: boolean
   stream_only?: boolean
+  api_formats?: string[]
   codex_cli_only?: boolean
   block_subagents?: boolean
   model_pricing?: import('@/api/admin/channels').ChannelModelPricing[]

@@ -536,6 +536,9 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 	if err := validateOpenAINativeHTTPOptions(input.Platform, input.Type, accountExtra); err != nil {
 		return nil, err
 	}
+	if err := NormalizeUpstreamRoutes(input.Platform, input.Type, input.Credentials, accountExtra); err != nil {
+		return nil, err
+	}
 	if err := ValidateOpenAIRequestTimezoneExtra(input.Platform, accountExtra); err != nil {
 		return nil, err
 	}
@@ -1104,6 +1107,9 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 		}
 		normalizedExtra = MergeOpenAICodexTicketExtra(normalizedExtra, account.Extra)
 		normalizedExtra = prepareCodexFingerprintExtraForUpdate(account, normalizedExtra)
+		if err := NormalizeUpstreamRoutes(account.Platform, account.Type, account.Credentials, normalizedExtra); err != nil {
+			return nil, err
+		}
 		account.Extra = normalizedExtra
 		if account.Platform == PlatformAntigravity && wasOveragesEnabled && !account.IsOveragesEnabled() {
 			delete(account.Extra, "antigravity_credits_overages") // 清理旧版 overages 运行态
@@ -1498,6 +1504,15 @@ func (s *adminServiceImpl) UpdateAccountExtra(ctx context.Context, id int64, upd
 			}
 		}
 	}
+	if _, exists := updates[AccountExtraUpstreamRoutes]; exists {
+		account, err := loadAccount()
+		if err != nil {
+			return err
+		}
+		if err := NormalizeUpstreamRoutes(account.Platform, account.Type, account.Credentials, updates); err != nil {
+			return err
+		}
+	}
 	if _, exists := updates[OllamaCloudAllowedModelsExtraKey]; exists {
 		account, err := loadAccount()
 		if err != nil {
@@ -1645,6 +1660,16 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 		}
 		if input.GroupIDs != nil {
 			if err := validateGatewayAccountGroups(ctx, account, s.groupRepo, *input.GroupIDs); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if _, exists := input.Extra[AccountExtraUpstreamRoutes]; exists {
+		for _, account := range cachedTargets {
+			if account == nil {
+				continue
+			}
+			if err := NormalizeUpstreamRoutes(account.Platform, account.Type, mergeMap(account.Credentials, input.Credentials), input.Extra); err != nil {
 				return nil, err
 			}
 		}

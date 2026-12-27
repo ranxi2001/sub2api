@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest'
+import {
+  API_FORMATS,
+  UPSTREAM_ROUTE_TEMPLATES,
+  buildUpstreamRoutes,
+  emptyUpstreamRoute,
+  findUpstreamRouteProblem,
+  readUpstreamRoutes,
+  resolveUpstreamFormat,
+  supportsUpstreamRoutes
+} from '../upstreamRoutes'
+
+describe('upstream routes', () => {
+  it('reads and writes the stored form without empty fields', () => {
+    const stored = [
+      { from: ['anthropic', 'gemini'], models: ['gpt-*', 'o3'], to: 'responses', url: '/custom', auth: 'api-key' },
+      { to: 'same' }
+    ]
+    const rows = readUpstreamRoutes({ upstream_routes: stored })
+    expect(rows[0].models).toBe('gpt-*, o3')
+    expect(buildUpstreamRoutes(rows)).toEqual(stored)
+    expect(readUpstreamRoutes(undefined)).toEqual([])
+    expect(readUpstreamRoutes({ upstream_routes: 'broken' })).toEqual([])
+  })
+
+  it('accepts every separator between models and drops repeats', () => {
+    expect(buildUpstreamRoutes([emptyUpstreamRoute({ models: ' a，b, a\nc ; ', url: '  ' })])).toEqual([{ models: ['a', 'b', 'c'], to: 'chat_completions' }])
+  })
+
+  it('reports conversions and addresses the server rejects', () => {
+    expect(findUpstreamRouteProblem([emptyUpstreamRoute(), emptyUpstreamRoute({ from: ['anthropic'], to: 'openai_images' })])).toEqual({ index: 1, problem: 'conversion' })
+    expect(findUpstreamRouteProblem([emptyUpstreamRoute({ from: ['gemini'], to: 'openai_images' })])).toBeNull()
+    for (const url of ['v1/messages', '//host/path', 'ftp://host/a', 'https://user@host/a', 'https://{model}.host/a']) {
+      expect(findUpstreamRouteProblem([emptyUpstreamRoute({ url })]), url).toEqual({ index: 0, problem: 'address' })
+    }
+    for (const url of ['/v1/chat', 'https://host/a?x={model}', 'http://10.0.0.1:8080/v1/messages', 'https://host']) {
+      expect(findUpstreamRouteProblem([emptyUpstreamRoute({ url })]), url).toBeNull()
+    }
+  })
+
+  it('shows the first general rule that can serve a format', () => {
+    const rows = [
+      emptyUpstreamRoute({ models: 'gpt-*', to: 'responses' }),
+      emptyUpstreamRoute({ from: ['anthropic'], to: 'same' }),
+      emptyUpstreamRoute({ to: 'chat_completions' })
+    ]
+    expect(API_FORMATS.map(format => resolveUpstreamFormat(rows, format))).toEqual(['chat_completions', 'chat_completions', 'anthropic', 'chat_completions', null])
+  })
+
+  it('ships templates the server accepts', () => {
+    for (const [name, build] of Object.entries(UPSTREAM_ROUTE_TEMPLATES)) {
+      expect(findUpstreamRouteProblem(build()), name).toBeNull()
+      expect(build()[0], 'rows are never shared').not.toBe(build()[0])
+    }
+  })
+
+  it('applies to API key accounts of three platforms', () => {
+    expect(supportsUpstreamRoutes('openai', 'apikey')).toBe(true)
+    expect(supportsUpstreamRoutes('openai', 'oauth')).toBe(false)
+    expect(supportsUpstreamRoutes('grok', 'apikey')).toBe(false)
+  })
+})

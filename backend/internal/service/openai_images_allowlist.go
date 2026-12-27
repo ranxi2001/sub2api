@@ -51,9 +51,16 @@ func (a *Account) AllowsExtraImageModel(model string) bool {
 
 // OpenAIImagesModelError distinguishes local model rejection from upstream
 // failure, including a mapping rejected after account selection.
-type OpenAIImagesModelError struct{ Model string }
+type OpenAIImagesModelError struct {
+	Model string
+	// Reason explains a request that the model's upstream cannot express.
+	Reason string
+}
 
 func (e *OpenAIImagesModelError) Error() string {
+	if e.Reason != "" {
+		return e.Reason
+	}
 	if e.Model == "" {
 		return "images endpoint requires an image model"
 	}
@@ -85,6 +92,9 @@ func (r *OpenAIImagesRequest) ValidateAccountModels(account *Account, channelMod
 		if r.Endpoint == openAIImagesGenerationsEndpoint && account.AllowsExtraImageModel(model) {
 			continue
 		}
+		if account.routesImageModel(model) {
+			continue
+		}
 		return &OpenAIImagesModelError{Model: model}
 	}
 	return nil
@@ -103,7 +113,7 @@ func (s *OpenAIGatewayService) ValidateImagesRouting(c *gin.Context, r *OpenAIIm
 		invalidModel = channelModel
 	}
 	rejected := &OpenAIImagesModelError{Model: invalidModel}
-	if r.Endpoint != openAIImagesGenerationsEndpoint || s.accountRepo == nil {
+	if s.accountRepo == nil {
 		return rejected
 	}
 	if !r.authorizationLoaded {

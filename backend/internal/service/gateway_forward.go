@@ -158,6 +158,11 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		}
 		account = view
 	}
+	if parsed != nil {
+		if account = account.withUpstreamRoute(ctx, APIProtocolAnthropic, parsed.Model, false); account.usesAnthropicUpstreamBridge() {
+			return s.forwardAnthropicCompatible(ctx, c, account, parsed.Body.Bytes(), APIProtocolAnthropic)
+		}
+	}
 	if err := CheckUpstreamModeration(ctx, c, account); err != nil {
 		return nil, err
 	}
@@ -512,7 +517,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 			defer release()
 			req = req.WithContext(upstreamCtx)
 		}
-		return s.httpUpstream.DoWithTLS(req, proxyURL, account.ID, account.Concurrency, tlsProfile)
+		return s.doAnthropicUpstream(req, proxyURL, account, tlsProfile)
 	}
 	var resp *http.Response
 	var recoveryRequest *http.Request

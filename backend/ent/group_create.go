@@ -364,6 +364,12 @@ func (_c *GroupCreate) SetNillableImageCountBilling(v *bool) *GroupCreate {
 	return _c
 }
 
+// SetAPIFormats sets the "api_formats" field.
+func (_c *GroupCreate) SetAPIFormats(v []string) *GroupCreate {
+	_c.mutation.SetAPIFormats(v)
+	return _c
+}
+
 // SetImageRateIndependent sets the "image_rate_independent" field.
 func (_c *GroupCreate) SetImageRateIndependent(v bool) *GroupCreate {
 	_c.mutation.SetImageRateIndependent(v)
@@ -1267,6 +1273,10 @@ func (_c *GroupCreate) defaults() error {
 		v := group.DefaultImageCountBilling
 		_c.mutation.SetImageCountBilling(v)
 	}
+	if _, ok := _c.mutation.APIFormats(); !ok {
+		v := group.DefaultAPIFormats
+		_c.mutation.SetAPIFormats(v)
+	}
 	if _, ok := _c.mutation.ImageRateIndependent(); !ok {
 		v := group.DefaultImageRateIndependent
 		_c.mutation.SetImageRateIndependent(v)
@@ -1504,6 +1514,9 @@ func (_c *GroupCreate) check() error {
 	}
 	if _, ok := _c.mutation.ImageCountBilling(); !ok {
 		return &ValidationError{Name: "image_count_billing", err: errors.New(`ent: missing required field "Group.image_count_billing"`)}
+	}
+	if _, ok := _c.mutation.APIFormats(); !ok {
+		return &ValidationError{Name: "api_formats", err: errors.New(`ent: missing required field "Group.api_formats"`)}
 	}
 	if _, ok := _c.mutation.ImageRateIndependent(); !ok {
 		return &ValidationError{Name: "image_rate_independent", err: errors.New(`ent: missing required field "Group.image_rate_independent"`)}
@@ -1774,6 +1787,10 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.ImageCountBilling(); ok {
 		_spec.SetField(group.FieldImageCountBilling, field.TypeBool, value)
 		_node.ImageCountBilling = value
+	}
+	if value, ok := _c.mutation.APIFormats(); ok {
+		_spec.SetField(group.FieldAPIFormats, field.TypeJSON, value)
+		_node.APIFormats = value
 	}
 	if value, ok := _c.mutation.ImageRateIndependent(); ok {
 		_spec.SetField(group.FieldImageRateIndependent, field.TypeBool, value)
@@ -2494,6 +2511,18 @@ func (u *GroupUpsert) SetImageCountBilling(v bool) *GroupUpsert {
 // UpdateImageCountBilling sets the "image_count_billing" field to the value that was provided on create.
 func (u *GroupUpsert) UpdateImageCountBilling() *GroupUpsert {
 	u.SetExcluded(group.FieldImageCountBilling)
+	return u
+}
+
+// SetAPIFormats sets the "api_formats" field.
+func (u *GroupUpsert) SetAPIFormats(v []string) *GroupUpsert {
+	u.Set(group.FieldAPIFormats, v)
+	return u
+}
+
+// UpdateAPIFormats sets the "api_formats" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateAPIFormats() *GroupUpsert {
+	u.SetExcluded(group.FieldAPIFormats)
 	return u
 }
 
@@ -3825,6 +3854,20 @@ func (u *GroupUpsertOne) SetImageCountBilling(v bool) *GroupUpsertOne {
 func (u *GroupUpsertOne) UpdateImageCountBilling() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateImageCountBilling()
+	})
+}
+
+// SetAPIFormats sets the "api_formats" field.
+func (u *GroupUpsertOne) SetAPIFormats(v []string) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetAPIFormats(v)
+	})
+}
+
+// UpdateAPIFormats sets the "api_formats" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateAPIFormats() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateAPIFormats()
 	})
 }
 
@@ -5467,6 +5510,20 @@ func (u *GroupUpsertBulk) SetImageCountBilling(v bool) *GroupUpsertBulk {
 func (u *GroupUpsertBulk) UpdateImageCountBilling() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateImageCountBilling()
+	})
+}
+
+// SetAPIFormats sets the "api_formats" field.
+func (u *GroupUpsertBulk) SetAPIFormats(v []string) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetAPIFormats(v)
+	})
+}
+
+// UpdateAPIFormats sets the "api_formats" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateAPIFormats() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateAPIFormats()
 	})
 }
 

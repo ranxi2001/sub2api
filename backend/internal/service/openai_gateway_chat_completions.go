@@ -151,7 +151,7 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 		}
 		return nil, admissionErr
 	}
-	account = openAIAccountForModelProtocol(latest, gjson.GetBytes(body, "model").String())
+	account = openAIAccountForRequest(ctx, latest, account, APIProtocolChatCompletions, gjson.GetBytes(body, "model").String())
 	// Alias normalization must follow the payload shape: Responses-shaped
 	// Chat requests may bypass the typed converter and go straight upstream.
 	isResponsesShape := chatUsesResponsesShape(body)
