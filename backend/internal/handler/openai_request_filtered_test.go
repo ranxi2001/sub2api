@@ -270,7 +270,7 @@ func newRequestFilteredHandler(t *testing.T, accounts []service.Account, upstrea
 	repo := &grokCredentialHandlerRepo{accounts: accounts}
 	billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
 	t.Cleanup(billing.Stop)
-	gateway := service.NewOpenAIGatewayService(repo, &f.logs, nil, nil, nil, nil, f.cache, cfg, f.snapshot, f.slots,
+	gateway := service.NewOpenAIGatewayService(repo, nil, &f.logs, nil, nil, nil, nil, f.cache, cfg, f.snapshot, f.slots,
 		service.NewBillingService(cfg, nil), nil, billing, upstream, &service.DeferredService{}, nil, nil, nil, nil, nil, nil, nil)
 	return NewOpenAIGatewayHandler(gateway, service.NewConcurrencyService(nil), billing,
 		service.NewAPIKeyService(nil, nil, nil, nil, nil, nil, cfg), nil, nil, nil, nil, cfg), repo

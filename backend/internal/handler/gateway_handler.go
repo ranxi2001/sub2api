@@ -975,7 +975,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				streamAwareWrite := func(cc *gin.Context, status int, code, message string) {
 					h.handleStreamingAwareError(cc, status, code, message, streamStarted)
 				}
-				cappedBody, changed, policyErr := applyCompositePoolAnthropicReasoningEffortPolicy(schedAPIKey, account, attemptParsedReq.Body.Bytes())
+				cappedBody, changed, policyErr := applyCompositePoolMessagesReasoningEffortPolicy(c, schedAPIKey, account, attemptParsedReq.Body.Bytes())
 				if policyErr != nil {
 					releaseCompositePoolSelection(selection)
 					h.gatewayService.ReleaseAccountSession(context.Background(), account, sessionKey)
@@ -1212,11 +1212,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			if selection.ProfitGateActive() {
 				attemptedAccountIDs = append(attemptedAccountIDs, account.ID)
 			}
-			// 池请求的 attempt 局部 ctx 携带选中平台（不写回 c.Request）：forward 内的
-			// 渠道定价作用域与计费 QuotaPlatform 跟随实际平台，对齐 OpenAI 池 attempt 语义。
-			if isPoolRequest {
-				requestCtx = compositePoolAttemptContext(requestCtx, account)
-			}
+			requestCtx = compositePoolReasoningEffortContext(requestCtx, c, schedAPIKey, account, body, true)
 			canCrossFamilyDispatch := compositeOrPoolDispatchActive(isPoolRequest, schedAPIKey)
 			// 记录 Forward 前已写入字节数，Forward 后若增加则说明 SSE 内容已发，禁止 failover
 			if truePassthrough && c.Writer.Written() {
@@ -1268,6 +1264,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				} else {
 					result, err = h.geminiCompatService.Forward(requestCtx, c, account, attemptBody)
 				}
+			} else if canCrossFamilyDispatch && compositePoolAccountDelegatesToOpenAI(account) {
 				// promptCacheKey 传 ""（内部按 cache_control / metadata 会话种子兜底）；
 				// defaultMappedModel 与 OpenAI handler Messages 路径同源。
 				openAIResult, delegateErr := h.openAIGatewayService.ForwardAsAnthropic(

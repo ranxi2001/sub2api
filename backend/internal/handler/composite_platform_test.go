@@ -406,7 +406,7 @@ func TestOpenAIResponsesHTTPPassthrough_CompositeRouteRecordsUpstreamModelAndMap
 			billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
 			t.Cleanup(billing.Stop)
 			gateway := service.NewOpenAIGatewayService(
-				&openAIWSUsageHandlerAccountRepoStub{account: account}, usageRepo, nil, nil, nil, nil, nil, cfg,
+				&openAIWSUsageHandlerAccountRepoStub{account: account}, nil, usageRepo, nil, nil, nil, nil, nil, cfg,
 				nil, nil, service.NewBillingService(cfg, nil), nil, billing, upstream, &service.DeferredService{},
 				nil, nil, nil, nil, nil, nil, nil,
 			)
@@ -496,7 +496,9 @@ func TestCompositeCNReasoningEffortPolicies(testContext *testing.T) {
 				require.Equal(testContext, service.IsCNProvider(platform), changed)
 				require.Equal(testContext, wantEffort, gjson.GetBytes(got, "output_config.effort").String())
 			}
-			bindOpenAIReasoningEffortPolicyForMessagesRequest(ginContext, apiKey, body)
+			prepared, err := prepareOpenAIReasoningEffortPolicyForMessagesRequest(ginContext, apiKey, body)
+			require.NoError(testContext, err)
+			require.Equal(testContext, body, prepared)
 			got, _, err := service.ApplyOpenAIReasoningEffortPolicyFromContext(ginContext.Request.Context(), body)
 			require.NoError(testContext, err)
 			require.Equal(testContext, wantEffort, gjson.GetBytes(got, "output_config.effort").String())
@@ -508,7 +510,9 @@ func TestCompositeCNReasoningEffortPolicies(testContext *testing.T) {
 			openAIBody, _, err := applyOpenAIReasoningEffortPolicyForRequest(ginContext, apiKey, []byte(`{"model":"deepseek-flash","reasoning_effort":"low"}`))
 			require.NoError(testContext, err)
 			require.Equal(testContext, "minimal", gjson.GetBytes(openAIBody, "reasoning_effort").String())
-			bindOpenAIReasoningEffortPolicyForMessagesRequest(ginContext, apiKey, body)
+			prepared, err = prepareOpenAIReasoningEffortPolicyForMessagesRequest(ginContext, apiKey, body)
+			require.NoError(testContext, err)
+			require.Equal(testContext, body, prepared)
 			got, _, err = service.ApplyOpenAIReasoningEffortPolicyFromContext(ginContext.Request.Context(), body)
 			require.NoError(testContext, err)
 			require.Equal(testContext, "low", gjson.GetBytes(got, "output_config.effort").String())
@@ -518,7 +522,9 @@ func TestCompositeCNReasoningEffortPolicies(testContext *testing.T) {
 			require.True(testContext, ok)
 			require.Equal(testContext, "low", maxEffort)
 			ceilingBody := []byte(`{"model":"deepseek-flash","output_config":{"effort":"max"}}`)
-			bindOpenAIReasoningEffortPolicyForMessagesRequest(ginContext, apiKey, ceilingBody)
+			prepared, err = prepareOpenAIReasoningEffortPolicyForMessagesRequest(ginContext, apiKey, ceilingBody)
+			require.NoError(testContext, err)
+			require.Equal(testContext, ceilingBody, prepared)
 			got, _, err = service.ApplyOpenAIReasoningEffortPolicyFromContext(ginContext.Request.Context(), ceilingBody)
 			require.NoError(testContext, err)
 			require.Equal(testContext, "minimal", gjson.GetBytes(got, "output_config.effort").String())
@@ -526,7 +532,9 @@ func TestCompositeCNReasoningEffortPolicies(testContext *testing.T) {
 			fresh.Request = httptest.NewRequest("POST", "/v1/messages", nil)
 			fresh.Request = fresh.Request.WithContext(service.WithResolvedTargetPlatform(fresh.Request.Context(), platform))
 			omitted := []byte(`{"model":"deepseek-flash","thinking":{"type":"enabled"}}`)
-			bindOpenAIReasoningEffortPolicyForMessagesRequest(fresh, apiKey, omitted)
+			prepared, err = prepareOpenAIReasoningEffortPolicyForMessagesRequest(fresh, apiKey, omitted)
+			require.NoError(testContext, err)
+			require.Equal(testContext, omitted, prepared)
 			got, changed, err := service.ApplyOpenAIReasoningEffortPolicyFromContext(fresh.Request.Context(), omitted)
 			require.NoError(testContext, err)
 			require.False(testContext, changed)

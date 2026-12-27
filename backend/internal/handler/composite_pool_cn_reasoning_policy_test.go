@@ -186,7 +186,7 @@ func configureCNPoolPolicyServices(t *testing.T, h *compositePoolMessagesHarness
 	billing := service.NewBillingService(cfg, nil)
 	concurrency := service.NewConcurrencyService(&fakeConcurrencyCache{})
 	openAI := service.NewOpenAIGatewayService(
-		nil, h.usageRepo, nil, nil, nil, nil, nil, cfg, snapshot, nil, billing, nil, nil,
+		nil, nil, h.usageRepo, nil, nil, nil, nil, nil, cfg, snapshot, nil, billing, nil, nil,
 		h.openAIUpstream, service.NewDeferredService(nil, nil, 0), nil, nil, nil, channel, nil, nil, nil,
 	)
 	h.handler.openAIGatewayService = openAI

@@ -13,6 +13,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type scopedStatisticsAccounts struct {
+	service.AdminService
+	accounts map[int64]*service.Account
+}
+
+func (s *scopedStatisticsAccounts) GetAccount(_ context.Context, id int64) (*service.Account, error) {
+	return s.accounts[id], nil
+}
+
 type scopedClaudeResetStub struct{ queries, redeems int }
 
 func (s *scopedClaudeResetStub) Query(context.Context, int64) (*service.ClaudeResetCredits, error) {

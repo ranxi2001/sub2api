@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -397,14 +398,56 @@ func applyCompositePoolReasoningEffortPolicyForSelectedAccount(c *gin.Context, a
 	if _, isPool := compositeAccountPoolCandidates(c); !isPool {
 		return body, false, nil
 	}
-	if account.Platform != service.PlatformOpenAI && account.Platform != service.PlatformAnthropic {
+	if account.Platform != service.PlatformOpenAI && account.Platform != service.PlatformAnthropic && !service.IsCNProvider(account.Platform) {
 		return body, false, nil
 	}
 	maxEffort, mappings := apiKey.Group.MaxReasoningEffort, apiKey.Group.ReasoningEffortMappings
 	if account.Platform == service.PlatformAnthropic {
 		maxEffort, mappings = anthropicCompatibleReasoningEffortPolicy(maxEffort, mappings)
 	}
+	if service.IsCNProvider(account.Platform) {
+		model := clientRequestedModel(c, gjson.GetBytes(body, "model").String())
+		ctx := service.WithOpenAIReasoningEffortPolicyForModel(c.Request.Context(), maxEffort, mappings, apiKey.Group.MaxReasoningEffortOverLimit, model)
+		return service.ApplyOpenAIReasoningEffortPolicyFromContext(ctx, body)
+	}
 	return service.ApplyOpenAIReasoningEffortPolicy(body, maxEffort, mappings, apiKey.Group.MaxReasoningEffortOverLimit)
+}
+
+func compositePoolReasoningEffortContext(ctx context.Context, c *gin.Context, apiKey *service.APIKey, account *service.Account, body []byte, messages bool) context.Context {
+	if !compositePoolAttemptPolicyApplies(c, apiKey) || account == nil {
+		return ctx
+	}
+	group := apiKey.Group
+	if service.IsCNProvider(account.Platform) {
+		if messages {
+			effort := gjson.GetBytes(body, "output_config.effort")
+			if effort.Type != gjson.String || strings.TrimSpace(effort.String()) == "" {
+				return ctx
+			}
+		}
+		return service.WithOpenAIReasoningEffortPolicyForModel(ctx, group.MaxReasoningEffort, nil, group.MaxReasoningEffortOverLimit, clientRequestedModel(c, gjson.GetBytes(body, "model").String()))
+	}
+	if messages && account.Platform == service.PlatformOpenAI {
+		return service.WithOpenAIReasoningEffortPolicyForMessages(ctx, body, group.MaxReasoningEffort, group.ReasoningEffortMappings, group.MaxReasoningEffortOverLimit)
+	}
+	return ctx
+}
+
+func applyCompositePoolMessagesReasoningEffortPolicy(c *gin.Context, apiKey *service.APIKey, account *service.Account, body []byte) ([]byte, bool, error) {
+	if !compositePoolAttemptPolicyApplies(c, apiKey) || account == nil {
+		return body, false, nil
+	}
+	if !service.IsCNProvider(account.Platform) {
+		return applyCompositePoolAnthropicReasoningEffortPolicy(apiKey, account, body)
+	}
+	effort := gjson.GetBytes(body, "output_config.effort")
+	if effort.Type != gjson.String || strings.TrimSpace(effort.String()) == "" {
+		return body, false, nil
+	}
+	group := apiKey.Group
+	_, mappings := anthropicCompatibleReasoningEffortPolicy(group.MaxReasoningEffort, group.ReasoningEffortMappings)
+	ctx := service.WithOpenAIReasoningEffortPolicyForModel(c.Request.Context(), group.MaxReasoningEffort, mappings, group.MaxReasoningEffortOverLimit, clientRequestedModel(c, gjson.GetBytes(body, "model").String()))
+	return service.ApplyOpenAIReasoningEffortPolicyFromContext(ctx, body)
 }
 
 func openAIWSReasoningEffortPolicyForAccount(c *gin.Context, apiKey *service.APIKey, account *service.Account) (string, []service.ReasoningEffortMapping, string, bool) {

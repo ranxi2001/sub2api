@@ -136,7 +136,7 @@ func TestChatCompletionsReasoningPolicyForwardedBoundary(t *testing.T) {
 				require.True(t, openAICompatibleTextTargetAllowed(ginContext, apiKey, model))
 				upstream := &chatReasoningPolicyUpstream{}
 				cfg := &config.Config{Security: config.SecurityConfig{URLAllowlist: config.URLAllowlistConfig{AllowInsecureHTTP: true}}}
-				gateway := service.NewOpenAIGatewayService(nil, nil, nil, nil, nil, nil, nil, cfg, nil, nil, nil, nil, nil, upstream, nil, nil, nil, nil, nil, nil, nil, nil)
+				gateway := service.NewOpenAIGatewayService(nil, nil, nil, nil, nil, nil, nil, nil, cfg, nil, nil, nil, nil, nil, upstream, nil, nil, nil, nil, nil, nil, nil, nil)
 				account := &service.Account{ID: 101, Platform: platform, Type: service.AccountTypeAPIKey, Credentials: map[string]any{
 					"api_key": "sk-test", "base_url": "http://upstream.example", "api_protocol": service.APIProtocolChatCompletions,
 					"model_mapping": map[string]any{model: finalModel},
@@ -206,7 +206,8 @@ func TestCNReasoningPolicyOriginalModelRewrites(t *testing.T) {
 					body, err := sjson.SetBytes(body, field, "low")
 					require.NoError(t, err)
 					if endpoint == "messages" {
-						bindOpenAIReasoningEffortPolicyForMessagesRequest(c, apiKey, body)
+						body, err = prepareOpenAIReasoningEffortPolicyForMessagesRequest(c, apiKey, body)
+						require.NoError(t, err)
 					} else {
 						apply := applyOpenAIReasoningEffortPolicyForRequest
 						if endpoint == "chat" {
@@ -233,7 +234,7 @@ func TestCNReasoningPolicyOriginalModelRewrites(t *testing.T) {
 						if endpoint == "chat" {
 							upstream := &chatReasoningPolicyUpstream{}
 							cfg := &config.Config{Security: config.SecurityConfig{URLAllowlist: config.URLAllowlistConfig{AllowInsecureHTTP: true}}}
-							gateway := service.NewOpenAIGatewayService(nil, nil, nil, nil, nil, nil, nil, cfg, nil, nil, nil, nil, nil, upstream, nil, nil, nil, nil, nil, nil, nil, nil)
+							gateway := service.NewOpenAIGatewayService(nil, nil, nil, nil, nil, nil, nil, nil, cfg, nil, nil, nil, nil, nil, upstream, nil, nil, nil, nil, nil, nil, nil, nil)
 							account := &service.Account{ID: 101, Platform: service.PlatformDeepseek, Type: service.AccountTypeAPIKey, Credentials: map[string]any{
 								"api_key": "sk-test", "base_url": "http://upstream.example", "api_protocol": service.APIProtocolChatCompletions,
 							}}
@@ -293,7 +294,8 @@ func TestCNMessagesOmittedEffortDoesNotBindSynthesizedDefault(t *testing.T) {
 				Platform: service.PlatformComposite, MaxReasoningEffort: "low", MaxReasoningEffortOverLimit: "deny",
 				ReasoningEffortMappings: []service.ReasoningEffortMapping{{From: "medium", To: "deny"}},
 			}}
-			bindOpenAIReasoningEffortPolicyForMessagesRequest(ginContext, apiKey, []byte(`{"model":"public-alias","thinking":{"type":"enabled"}}`))
+			_, err := prepareOpenAIReasoningEffortPolicyForMessagesRequest(ginContext, apiKey, []byte(`{"model":"public-alias","thinking":{"type":"enabled"}}`))
+			require.NoError(t, err)
 			converted := []byte(`{"model":"glm-5.3","reasoning":{"effort":"medium"}}`)
 			got, changed, err := service.ApplyOpenAIReasoningEffortPolicyFromContext(ginContext.Request.Context(), converted)
 			require.NoError(t, err)
@@ -326,7 +328,7 @@ func TestResponsesParsedFieldsReasoningPolicy(t *testing.T) {
 				}}
 				fields := parseOpenAIResponsesIngressFields(body)
 				forwardBody, changed, err := applyOpenAIReasoningEffortPolicyForRequestWithFields(c, apiKey, body,
-					fields.Model, fields.ReasoningEffort, fields.ReasoningEffortTop, fields.OutputConfigEffort)
+					fields.Model, fields.ReasoningEffort, fields.ReasoningEffortTop, fields.OutputConfigEffort, fields.HasExperimentalPersistent)
 				if target == "deny" {
 					var denial *service.ReasoningEffortMappingDeniedError
 					require.ErrorAs(t, err, &denial)
@@ -365,7 +367,7 @@ func TestResponsesParsedFieldsReasoningPolicyOmittedEffort(t *testing.T) {
 			}}
 			fields := parseOpenAIResponsesIngressFields(body)
 			got, changed, err := applyOpenAIReasoningEffortPolicyForRequestWithFields(c, apiKey, body,
-				fields.Model, fields.ReasoningEffort, fields.ReasoningEffortTop, fields.OutputConfigEffort)
+				fields.Model, fields.ReasoningEffort, fields.ReasoningEffortTop, fields.OutputConfigEffort, fields.HasExperimentalPersistent)
 			require.NoError(t, err)
 			require.False(t, changed)
 			require.Equal(t, string(body), string(got))
@@ -399,7 +401,7 @@ func TestCNReasoningDiagnosticPreservesIngressToken(t *testing.T) {
 						apply = func(c *gin.Context, apiKey *service.APIKey, body []byte) ([]byte, bool, error) {
 							fields := parseOpenAIResponsesIngressFields(body)
 							return applyOpenAIReasoningEffortPolicyForRequestWithFields(c, apiKey, body,
-								fields.Model, fields.ReasoningEffort, fields.ReasoningEffortTop, fields.OutputConfigEffort)
+								fields.Model, fields.ReasoningEffort, fields.ReasoningEffortTop, fields.OutputConfigEffort, fields.HasExperimentalPersistent)
 						}
 					}
 					forwardBody, changed, err := apply(ginContext, apiKey, body)
@@ -409,7 +411,7 @@ func TestCNReasoningDiagnosticPreservesIngressToken(t *testing.T) {
 					require.Equal(t, service.CanonicalRequestedReasoningEffort(body), service.RequestedReasoningEffortFromContext(ginContext.Request.Context()))
 					upstream := &chatReasoningPolicyUpstream{}
 					cfg := &config.Config{Security: config.SecurityConfig{URLAllowlist: config.URLAllowlistConfig{AllowInsecureHTTP: true}}}
-					gateway := service.NewOpenAIGatewayService(nil, nil, nil, nil, nil, nil, nil, cfg, nil, nil, nil, nil, nil, upstream, nil, nil, nil, nil, nil, nil, nil, nil)
+					gateway := service.NewOpenAIGatewayService(nil, nil, nil, nil, nil, nil, nil, nil, cfg, nil, nil, nil, nil, nil, upstream, nil, nil, nil, nil, nil, nil, nil, nil)
 					account := &service.Account{ID: 101, Platform: service.PlatformZhipu, Type: service.AccountTypeAPIKey, Credentials: map[string]any{
 						"api_key": "sk-test", "base_url": "http://upstream.example", "api_protocol": protocol,
 					}}
