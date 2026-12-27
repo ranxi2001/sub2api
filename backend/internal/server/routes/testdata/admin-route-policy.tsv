@@ -365,6 +365,8 @@ GET	/api/v1/admin/groups/capacity-summary	read	admin	none	false	true	-
 GET	/api/v1/admin/groups/live-capability	read	admin	none	false	true	-
 PUT	/api/v1/admin/groups/sort-order	write	admin	none	false	true	-
 GET	/api/v1/admin/groups/usage-summary	read	admin	none	false	true	-
+POST	/api/v1/admin/liandong/probe	write	admin	none	false	true	-
+POST	/api/v1/admin/liandong/sync-pricing	write	admin	none	false	true	-
 GET	/api/v1/admin/lottery/invitations	read	admin	none	false	true	-
 GET	/api/v1/admin/lottery/ledger	read	admin	none	false	true	lottery.read
 GET	/api/v1/admin/lottery/pools	read	admin	none	false	true	lottery.read

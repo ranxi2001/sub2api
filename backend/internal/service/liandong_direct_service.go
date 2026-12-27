@@ -509,11 +509,9 @@ func (s *CatfkService) LiandongOrderWithCoupon(ctx context.Context, uid int64, f
 	if hasActive {
 		err = rows.Scan(&exID, &exShop, &exGoods, &exFace, &cancelling, &exPhase, &exTrade, &exQR, &exPayFen, &exCouponID)
 	}
-	if err != nil || rows.Err() != nil {
-		rows.Close()
+	if closeErr := rows.Close(); err != nil || rows.Err() != nil || closeErr != nil {
 		return nil, errLDOffline
 	}
-	_ = rows.Close()
 
 	if hasActive {
 		if cancelling || exFace != face || exShop != cfg.ShopURL || exGoods != goods || exPayFen != expectedFen || exCouponID != couponID {
@@ -726,7 +724,9 @@ func (s *CatfkService) bindLiandongTaskTrade(ctx context.Context, taskID string,
 		}
 		var owner string
 		ok := rows.Next() && rows.Scan(&owner) == nil && owner == "ld:"+taskID
-		rows.Close()
+		if closeErr := rows.Close(); closeErr != nil || rows.Err() != nil {
+			return errLDOffline
+		}
 		if !ok {
 			return errLDInvalid
 		}
@@ -1030,9 +1030,12 @@ func (s *CatfkService) creditLiandongTask(ctx context.Context, task *liandongTas
 		if e != nil {
 			return errLDOffline
 		}
-		defer rows.Close()
 		var phase string
-		if rows.Next() && rows.Scan(&phase) == nil && phase == "redeemed" {
+		redeemed := rows.Next() && rows.Scan(&phase) == nil && phase == "redeemed"
+		if closeErr := rows.Close(); closeErr != nil || rows.Err() != nil {
+			return errLDOffline
+		}
+		if redeemed {
 			return nil
 		}
 		return errLDInvalid
