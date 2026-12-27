@@ -294,7 +294,8 @@ func (s *OpenAIGatewayService) ForwardCountTokensAsAnthropic(
 	// /v1/responses/input_tokens），转发同样只会得到 404。
 	// Grok 无 input_tokens 端点且 GetOpenAIBaseURL 为空：composite 兼容族账号池
 	// 可选中 grok 账号，若放行会把 xAI 凭据发往 api.openai.com。
-	if account.IsMultiProtocolAPIKey() || account.IsGrok() || account.IsSIWCEnabled() {
+	routed := account.withUpstreamRoute(ctx, APIProtocolAnthropic, gjson.GetBytes(body, "model").String(), false)
+	if account.IsMultiProtocolAPIKey() || account.IsGrok() || account.IsSIWCEnabled() || (routed != nil && routed.upstreamRoute != nil) {
 		estimated, err := estimateAnthropicCountTokensLocally(body)
 		if err != nil {
 			writeAnthropicCountTokensError(c, http.StatusBadRequest, "invalid_request_error", "Failed to parse request body")

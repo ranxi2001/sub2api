@@ -2161,6 +2161,13 @@
         <ProxySelector v-else v-model="form.proxy_id" :proxies="proxyOptions" :native-ipv6="nativeIpv6" />
       </div>
 
+      <UpstreamRoutesEditor
+        v-if="supportsUpstreamRoutes(editingAccount.platform, editingAccount.type)"
+        v-model="upstreamRoutes"
+        class="border-t border-gray-200 pt-4 dark:border-dark-600"
+        :user-id="authStore.user?.id"
+      />
+
       <UpstreamRequestIdHeaderField
         v-model="upstreamRequestIdHeader"
         :platform="editingAccount.platform"
@@ -4128,6 +4135,8 @@ import CodexVideoReadSettings from '@/components/account/CodexVideoReadSettings.
 import { type VideoAudioMode, videoAudioSetting, videoAudioMode, type VideoReadMode, accountVideoReadMode, isVideoOAuthIdentity, writeVideoReadMode } from '@/utils/codexVideoRead'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import UpstreamRequestIdHeaderField from '@/components/account/UpstreamRequestIdHeaderField.vue'
+import UpstreamRoutesEditor from '@/components/account/UpstreamRoutesEditor.vue'
+import { UPSTREAM_ROUTES_EXTRA_KEY, buildUpstreamRoutes, findUpstreamRouteProblem, readUpstreamRoutes, supportsUpstreamRoutes, type UpstreamRouteRow } from '@/utils/upstreamRoutes'
 import UpstreamGroupSyncButton from '@/components/account/UpstreamGroupSyncButton.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import AccountAntiDistillationSettings from '@/components/account/AccountAntiDistillationSettings.vue'
@@ -4946,6 +4955,7 @@ const upstreamBillingRateSyncEnabled = ref(false)
 const isNewAPIUpstream = computed(() => editingAccount.value?.extra?.upstream_billing_provider === 'new_api')
 const mixedScheduling = ref(false) // For antigravity accounts: enable mixed scheduling
 // 上游ID：直接上游声明请求标识的响应头名，留空不记录。
+const upstreamRoutes = ref<UpstreamRouteRow[]>([])
 const upstreamRequestIdHeader = ref('')
 const readUpstreamRequestIdHeader = (extra: unknown): string => {
   const value = (extra as Record<string, unknown> | undefined)?.upstream_request_id_header
@@ -5640,6 +5650,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
 	mixedScheduling.value = extra?.mixed_scheduling === true
 	allowOverages.value = extra?.allow_overages === true
 	upstreamRequestIdHeader.value = readUpstreamRequestIdHeader(extra)
+	upstreamRoutes.value = readUpstreamRoutes(extra)
 	openAIImagesUrlToB64JsonEnabled.value = extra?.images_url_to_b64_json === true
 	autoPause5hThreshold.value = typeof extra?.auto_pause_5h_threshold === 'number' ? extra.auto_pause_5h_threshold * 100 : null
 	autoPause7dThreshold.value = typeof extra?.auto_pause_7d_threshold === 'number' ? extra.auto_pause_7d_threshold * 100 : null
@@ -7949,6 +7960,20 @@ const handleSubmit = async () => {
         delete newExtra.upstream_request_id_header
       }
       updatePayload.extra = newExtra
+    }
+
+    if (supportsUpstreamRoutes(editingAccount.value.platform, editingAccount.value.type)) {
+      const nextRoutes = buildUpstreamRoutes(upstreamRoutes.value)
+      if (JSON.stringify(nextRoutes) !== JSON.stringify(buildUpstreamRoutes(readUpstreamRoutes(editingAccount.value.extra)))) {
+        if (findUpstreamRouteProblem(upstreamRoutes.value)) {
+          appStore.showError(t('admin.accounts.upstreamRoutes.fixProblems'))
+          return
+        }
+        const newExtra = { ...((updatePayload.extra as Record<string, unknown>) || (editingAccount.value.extra as Record<string, unknown>) || {}) }
+        if (nextRoutes.length) newExtra[UPSTREAM_ROUTES_EXTRA_KEY] = nextRoutes
+        else delete newExtra[UPSTREAM_ROUTES_EXTRA_KEY]
+        updatePayload.extra = newExtra
+      }
     }
 
     if (!isValidAccountCostMultiplier(costMultiplier.value)) {

@@ -1135,6 +1135,10 @@ export default {
         validityHint: 'Number of days the subscription is valid when assigned to a user',
         noLimit: 'No limit'
       },
+      apiFormats: {
+        title: 'APIs offered to customers',
+        hint: 'Customers who call an unchecked API with this group get a clear error. For APIs the upstream lacks, set up format conversion in the account.'
+      },
       imagePricing: {
         title: 'Image Generation Pricing',
         description: 'Configure image generation access and base image prices. Leave empty to use default prices.',

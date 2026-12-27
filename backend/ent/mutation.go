@@ -22965,6 +22965,8 @@ type GroupMutation struct {
 	allow_image_generation                  *bool
 	allow_batch_image_generation            *bool
 	image_count_billing                     *bool
+	api_formats                             *[]string
+	appendapi_formats                       []string
 	image_rate_independent                  *bool
 	image_rate_multiplier                   *float64
 	addimage_rate_multiplier                *float64
@@ -24298,6 +24300,57 @@ func (m *GroupMutation) OldImageCountBilling(ctx context.Context) (v bool, err e
 // ResetImageCountBilling resets all changes to the "image_count_billing" field.
 func (m *GroupMutation) ResetImageCountBilling() {
 	m.image_count_billing = nil
+}
+
+// SetAPIFormats sets the "api_formats" field.
+func (m *GroupMutation) SetAPIFormats(s []string) {
+	m.api_formats = &s
+	m.appendapi_formats = nil
+}
+
+// APIFormats returns the value of the "api_formats" field in the mutation.
+func (m *GroupMutation) APIFormats() (r []string, exists bool) {
+	v := m.api_formats
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAPIFormats returns the old "api_formats" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldAPIFormats(ctx context.Context) (v []string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAPIFormats is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAPIFormats requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAPIFormats: %w", err)
+	}
+	return oldValue.APIFormats, nil
+}
+
+// AppendAPIFormats adds s to the "api_formats" field.
+func (m *GroupMutation) AppendAPIFormats(s []string) {
+	m.appendapi_formats = append(m.appendapi_formats, s...)
+}
+
+// AppendedAPIFormats returns the list of values that were appended to the "api_formats" field in this mutation.
+func (m *GroupMutation) AppendedAPIFormats() ([]string, bool) {
+	if len(m.appendapi_formats) == 0 {
+		return nil, false
+	}
+	return m.appendapi_formats, true
+}
+
+// ResetAPIFormats resets all changes to the "api_formats" field.
+func (m *GroupMutation) ResetAPIFormats() {
+	m.api_formats = nil
+	m.appendapi_formats = nil
 }
 
 // SetImageRateIndependent sets the "image_rate_independent" field.
@@ -27287,7 +27340,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 78)
+	fields := make([]string, 0, 79)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -27362,6 +27415,9 @@ func (m *GroupMutation) Fields() []string {
 	}
 	if m.image_count_billing != nil {
 		fields = append(fields, group.FieldImageCountBilling)
+	}
+	if m.api_formats != nil {
+		fields = append(fields, group.FieldAPIFormats)
 	}
 	if m.image_rate_independent != nil {
 		fields = append(fields, group.FieldImageRateIndependent)
@@ -27580,6 +27636,8 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.AllowBatchImageGeneration()
 	case group.FieldImageCountBilling:
 		return m.ImageCountBilling()
+	case group.FieldAPIFormats:
+		return m.APIFormats()
 	case group.FieldImageRateIndependent:
 		return m.ImageRateIndependent()
 	case group.FieldImageRateMultiplier:
@@ -27745,6 +27803,8 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldAllowBatchImageGeneration(ctx)
 	case group.FieldImageCountBilling:
 		return m.OldImageCountBilling(ctx)
+	case group.FieldAPIFormats:
+		return m.OldAPIFormats(ctx)
 	case group.FieldImageRateIndependent:
 		return m.OldImageRateIndependent(ctx)
 	case group.FieldImageRateMultiplier:
@@ -28034,6 +28094,13 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetImageCountBilling(v)
+		return nil
+	case group.FieldAPIFormats:
+		v, ok := value.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAPIFormats(v)
 		return nil
 	case group.FieldImageRateIndependent:
 		v, ok := value.(bool)
@@ -29027,6 +29094,9 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldImageCountBilling:
 		m.ResetImageCountBilling()
+		return nil
+	case group.FieldAPIFormats:
+		m.ResetAPIFormats()
 		return nil
 	case group.FieldImageRateIndependent:
 		m.ResetImageRateIndependent()

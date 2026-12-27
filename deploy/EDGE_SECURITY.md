@@ -282,3 +282,18 @@ metrics or per-request database security logs during rejection storms.
 Read chunks, assembly, decompression, Zstd workspace and JSON normalization reserve capacity before allocation. Temporary intermediates are released after their phase; final bodies remain charged until handler return, including long SSE responses. Preread borrowed buffers stay charged to their original owner. Accepted asynchronous image tasks take over their body reservation and release it on completion/cancellation. Exhaustion returns 503 with Retry-After: 1; per-request limits remain 413. This admission budget does not bound total heap/RSS: leave headroom for stream frames, conversion state, caches, connections and GC. For example 200 streams retaining 4 MiB use about 800 MiB, before concurrent decoder workspace.
 
 Compressed output is limited to 64 MiB by default; fork callers specifying a different decoded cap retain that cap. Oversize decompression is rejected rather than truncated. Zstd has one decoder worker and an 8 MiB window cap. Cgroup files are opened through os.Root to prevent mount escape, including symlinks.
+
+### Large HTTP Responses forwarding
+
+Set `gateway.responses_forward_memory_budget_bytes` or `GATEWAY_RESPONSES_FORWARD_MEMORY_BUDGET_BYTES` to a positive byte count and restart each instance. The default `0` disables this independent limit. It covers HTTP requests served by the OpenAI Responses handler, including its aliases, compact requests and streaming responses. WebSocket ingress and other handlers are outside this budget.
+
+The handler uses the prepared JSON size after optional history image reduction and initial model mapping, before acquiring user or account slots. Below 8 MiB there is no charge. Each larger request, including exactly 8 MiB, reserves four times its size for the decoded representation, rewrite, compressed output and scratch space. This is a scheduling estimate. Actual heap and RSS can be higher or lower, especially for structured data, per-account transforms and retries. Ingress, image reduction, caches and other processes need separate headroom. Reservations remain held across account retries and SSE until the handler returns.
+
+For example, a budget of `536870912` (512 MiB) admits one 66 MiB body (264 MiB charge) but cannot admit a second simultaneous one. A body over 128 MiB cannot fit even on an idle instance. A positive budget below 32 MiB excludes every body at or above the threshold. Test with representative traffic and monitor RSS before expanding rollout.
+
+| Condition | Before headers | Error code |
+| --- | --- | --- |
+| Single charge exceeds budget | HTTP 413 with `X-Should-Retry: false` | `responses_forward_too_large` |
+| Other requests occupy needed capacity | HTTP 503 with `Retry-After: 1` | `responses_forward_busy` |
+
+Neither rejection queues a request or contacts an upstream model. If a keepalive already committed the stream, the handler sends a terminal `response.failed` event instead of changing HTTP status. To roll back, set the limit to zero and restart.

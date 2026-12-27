@@ -548,6 +548,11 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 		return nil
 	}
 
+	if normalizeAccountTestMode(mode) == AccountTestModeDefault {
+		if view, model, inbound := accountForTest(ctx, account, modelID); view != nil {
+			return s.testRoutedAccountConnection(c, view, model, inbound, prompt)
+		}
+	}
 	if account.UsesGeminiUpstreamBridge() {
 		if err := ValidateGeminiUpstreamProtocol(account.Platform, account.Type, account.Credentials); err != nil {
 			return s.sendErrorAndEnd(c, err.Error())

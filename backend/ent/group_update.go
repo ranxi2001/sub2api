@@ -428,6 +428,18 @@ func (_u *GroupUpdate) SetNillableImageCountBilling(v *bool) *GroupUpdate {
 	return _u
 }
 
+// SetAPIFormats sets the "api_formats" field.
+func (_u *GroupUpdate) SetAPIFormats(v []string) *GroupUpdate {
+	_u.mutation.SetAPIFormats(v)
+	return _u
+}
+
+// AppendAPIFormats appends value to the "api_formats" field.
+func (_u *GroupUpdate) AppendAPIFormats(v []string) *GroupUpdate {
+	_u.mutation.AppendAPIFormats(v)
+	return _u
+}
+
 // SetImageRateIndependent sets the "image_rate_independent" field.
 func (_u *GroupUpdate) SetImageRateIndependent(v bool) *GroupUpdate {
 	_u.mutation.SetImageRateIndependent(v)
@@ -1860,6 +1872,14 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.ImageCountBilling(); ok {
 		_spec.SetField(group.FieldImageCountBilling, field.TypeBool, value)
 	}
+	if value, ok := _u.mutation.APIFormats(); ok {
+		_spec.SetField(group.FieldAPIFormats, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedAPIFormats(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, group.FieldAPIFormats, value)
+		})
+	}
 	if value, ok := _u.mutation.ImageRateIndependent(); ok {
 		_spec.SetField(group.FieldImageRateIndependent, field.TypeBool, value)
 	}
@@ -2853,6 +2873,18 @@ func (_u *GroupUpdateOne) SetNillableImageCountBilling(v *bool) *GroupUpdateOne 
 	if v != nil {
 		_u.SetImageCountBilling(*v)
 	}
+	return _u
+}
+
+// SetAPIFormats sets the "api_formats" field.
+func (_u *GroupUpdateOne) SetAPIFormats(v []string) *GroupUpdateOne {
+	_u.mutation.SetAPIFormats(v)
+	return _u
+}
+
+// AppendAPIFormats appends value to the "api_formats" field.
+func (_u *GroupUpdateOne) AppendAPIFormats(v []string) *GroupUpdateOne {
+	_u.mutation.AppendAPIFormats(v)
 	return _u
 }
 
@@ -4317,6 +4349,14 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if value, ok := _u.mutation.ImageCountBilling(); ok {
 		_spec.SetField(group.FieldImageCountBilling, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.APIFormats(); ok {
+		_spec.SetField(group.FieldAPIFormats, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedAPIFormats(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, group.FieldAPIFormats, value)
+		})
 	}
 	if value, ok := _u.mutation.ImageRateIndependent(); ok {
 		_spec.SetField(group.FieldImageRateIndependent, field.TypeBool, value)

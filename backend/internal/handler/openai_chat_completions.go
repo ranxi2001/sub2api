@@ -610,6 +610,9 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 // The account-based derivation remains as a fallback for existing callers and
 // forwarding paths that do not report their endpoint yet.
 func resolveOpenAIUpstreamEndpoint(c *gin.Context, account *service.Account, result *service.OpenAIForwardResult) string {
+	if endpoint := service.RoutedUpstreamEndpoint(c); endpoint != "" {
+		return endpoint
+	}
 	if result != nil {
 		if endpoint := strings.TrimSpace(result.UpstreamEndpoint); endpoint != "" {
 			return endpoint

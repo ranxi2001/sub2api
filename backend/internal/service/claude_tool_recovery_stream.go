@@ -390,7 +390,7 @@ func (s *GatewayService) resendClaudeRecovery(request *http.Request, account *Ac
 		}
 		retry.Body = body
 		defer func() { _ = body.Close() }()
-		response, err := s.httpUpstream.DoWithTLS(retry, proxy, account.ID, account.Concurrency, s.tlsFPProfileService.ResolveTLSProfile(account))
+		response, err := s.doAnthropicUpstream(retry, proxy, account, s.tlsFPProfileService.ResolveTLSProfile(account))
 		s.rateLimitService.observeQualityResponse(ctx, account, response, err)
 		return response, err
 	}

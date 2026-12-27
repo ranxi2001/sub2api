@@ -26,9 +26,9 @@ func TestGatewayRoutesGroupStreamOnlyMountedOnEveryGatewayChain(t *testing.T) {
 		{group: "antigravityV1", next: "antigravityV1.Use(requireGroupAnthropic)"},
 		{group: "antigravityV1Beta", next: "antigravityV1Beta.Use(requireGroupGoogle)"},
 	} {
-		allowlistChain := chain.group + ".Use(groupModelAllowlist)\n\t" + chain.group + ".Use(rejectConflictingFields)"
+		allowlistChain := chain.group + ".Use(groupAPIFormats, groupModelAllowlist)\n\t" + chain.group + ".Use(rejectConflictingFields)"
 		if chain.group == "gateway" || chain.group == "antigravityV1" {
-			allowlistChain = chain.group + ".Use(groupModelAllowlist, rejectConflictingFields, apiKeyModelPolicy)"
+			allowlistChain = chain.group + ".Use(groupAPIFormats, groupModelAllowlist, rejectConflictingFields, apiKeyModelPolicy)"
 		}
 		streamOnlyChain := chain.group + ".Use(groupStreamOnly)"
 		if chain.group == "gateway" {

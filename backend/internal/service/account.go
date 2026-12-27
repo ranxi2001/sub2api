@@ -89,6 +89,7 @@ type Account struct {
 	// Request-local transport binding only; never persisted or exported. Final
 	// admission compares the neutral gateway identity before rebuilding a view.
 	upstreamModelProtocolSource *Account
+	upstreamRoute               *UpstreamRoute
 	gatewayProtocolSource       *Account
 	gatewayProtocolModel        string
 	gatewayBindingModel         string
@@ -1954,6 +1955,9 @@ func (a *Account) IsCodingPlan() bool {
 // （按入站协议选择供应商原生端点）。responses 协议仅 deepseek / kimi / minimax 支持
 // （官方原生 Responses 端点，适配 Codex）；zhipu 无此端点。
 func (a *Account) GetAPIProtocol() string {
+	if protocol := a.routedProtocol(); protocol != "" {
+		return protocol
+	}
 	if a != nil && a.Platform == PlatformGemini {
 		return a.GeminiUpstreamProtocol()
 	}
@@ -2018,6 +2022,9 @@ func (a *Account) IsAdaptiveAPIProtocol() bool {
 func (a *Account) GetCNProtocolBaseURL(protocol string) string {
 	if a.UsesGeminiUpstreamBridge() {
 		return a.geminiProtocolBaseURL(protocol)
+	}
+	if a.routedProtocol() != "" {
+		return strings.TrimSpace(a.GetCredential("base_url"))
 	}
 	if a == nil || !a.IsMultiProtocolAPIKey() {
 		return ""

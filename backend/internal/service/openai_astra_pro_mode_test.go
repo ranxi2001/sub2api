@@ -39,7 +39,7 @@ type astraForwardSetup struct {
 // newAstraOAuthSetup builds an OpenAI OAuth account using the minimal
 // svc+account harness pattern (mirrors openai_oauth_passthrough_test.go). When
 // passthrough is true the account routes through forwardOpenAIPassthrough.
-func newAstraOAuthSetup(t *testing.T, passthrough bool) *astraForwardSetup {
+func newAstraOAuthSetup(t testing.TB, passthrough bool) *astraForwardSetup {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	rec := httptest.NewRecorder()

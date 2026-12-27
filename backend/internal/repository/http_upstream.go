@@ -440,7 +440,12 @@ func (s *httpUpstreamService) DoWithTLS(req *http.Request, proxyURL string, acco
 		}
 		atomic.AddInt64(&entry.inFlight, -1)
 		atomic.StoreInt64(&entry.lastUsed, time.Now().UnixNano())
-		slog.Debug("tls_fingerprint_request_failed", "account_id", accountID, "error", err)
+		cause := err
+		var failed *url.Error
+		if errors.As(err, &failed) {
+			cause = failed.Err // The address may carry the account's key.
+		}
+		slog.Debug("tls_fingerprint_request_failed", "account_id", accountID, "error", cause)
 		return nil, err
 	}
 

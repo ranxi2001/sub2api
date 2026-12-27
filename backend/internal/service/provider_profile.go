@@ -324,7 +324,7 @@ func (a *Account) routesByModel() bool {
 // 原生端点"的转发、Responses 能力标记与本地 token 估算逻辑；按模型分流的聚合
 // 平台由 protocol_rules 决定协议，走 routesByModel 分支。
 func (a *Account) RoutesProtocolByInbound() bool {
-	if a.UsesGeminiUpstreamBridge() {
+	if a.UsesGeminiUpstreamBridge() || a.usesAnthropicUpstreamBridge() {
 		return true
 	}
 	profile := a.providerProfile()

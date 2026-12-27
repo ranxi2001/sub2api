@@ -27,6 +27,16 @@ const (
 	PlazaClientCodex      = "codex"
 )
 
+// plazaAPIFormats maps the APIs that a group can close to its api_formats setting.
+var plazaAPIFormats = map[string]string{
+	PlazaAPIChat:       APIProtocolChatCompletions,
+	PlazaAPIResponses:  APIProtocolResponses,
+	PlazaAPIMessages:   APIProtocolAnthropic,
+	PlazaAPIGemini:     APIProtocolGemini,
+	PlazaAPIImages:     APIFormatOpenAIImages,
+	PlazaAPIImageEdits: APIFormatOpenAIImages,
+}
+
 func plazaGroupClient(g *Group) string {
 	switch {
 	case g.CodexCLIOnly:
@@ -44,7 +54,10 @@ func plazaGroupClient(g *Group) string {
 // them: an API that is missing here only loses its sample, but one listed by
 // mistake sends visitors to an error.
 func plazaModelAPIs(g *Group, m *PlazaModel, facts ModelFacts) []string {
-	apis := plazaPlatformAPIs(g, m, facts)
+	apis := slices.DeleteFunc(plazaPlatformAPIs(g, m, facts), func(api string) bool {
+		format, restricted := plazaAPIFormats[api]
+		return restricted && !g.AcceptsAPIFormat(format)
+	})
 	client := plazaGroupClient(g)
 	if client == "" {
 		return apis
@@ -65,6 +78,12 @@ func plazaPlatformAPIs(g *Group, m *PlazaModel, facts ModelFacts) []string {
 	billing := BillingMode("")
 	if m.Pricing != nil {
 		billing = m.Pricing.BillingMode
+	}
+	// The gateway converts between the Images API and Gemini. Composite groups
+	// route the Gemini API only to accounts that speak it.
+	images := []string{PlazaAPIImages, PlazaAPIImageEdits, PlazaAPIGemini}
+	if composite {
+		images = images[:2]
 	}
 	media := func(apis ...string) []string {
 		if !g.AllowImageGeneration {
@@ -94,15 +113,15 @@ func plazaPlatformAPIs(g *Group, m *PlazaModel, facts ModelFacts) []string {
 		return nil
 	case isGeminiCompatibleImageModel(name):
 		if platform == PlatformGemini || platform == PlatformAntigravity {
-			return media(PlazaAPIGemini)
+			return media(PlazaAPIGemini, PlazaAPIImages, PlazaAPIImageEdits)
 		}
 		if platform == PlatformOpenAI {
-			return media(PlazaAPIImages, PlazaAPIImageEdits)
+			return media(images...)
 		}
 		return nil
 	case isOpenAIImageGenerationModel(name):
 		if platform == PlatformOpenAI || platform == PlatformGrok {
-			return media(PlazaAPIImages, PlazaAPIImageEdits)
+			return media(images...)
 		}
 		return nil
 	case facts.kind == "embedding", strings.Contains(name, "embedding"):
@@ -116,7 +135,6 @@ func plazaPlatformAPIs(g *Group, m *PlazaModel, facts ModelFacts) []string {
 	}
 
 	messages := multiProtocol || platform != PlatformOpenAI || g.AllowMessagesDispatch
-	// Composite groups route the Gemini API only to accounts that speak it.
 	gemini := platform == PlatformGemini || platform == PlatformAntigravity ||
 		!composite && PlatformAcceptsGeminiInboundBridge(platform)
 	order := []string{PlazaAPIChat, PlazaAPIResponses, PlazaAPIMessages, PlazaAPIGemini}

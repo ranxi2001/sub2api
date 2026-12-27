@@ -1,18 +1,34 @@
 <template>
-  <ul class="grid grid-cols-2 gap-3 sm:grid-cols-4" data-testid="connect-agent-grid">
-    <li v-for="item in items" :key="item.id" class="min-w-0">
-      <button type="button"
+  <ul class="grid grid-cols-2 gap-3 sm:grid-cols-3" data-testid="connect-agent-grid">
+    <li
+      v-for="(item, index) in items"
+      :key="item.id"
+      class="min-w-0"
+      :class="index === 0 ? 'col-span-2 sm:col-span-1' : ''"
+    >
+      <button
+        type="button"
         :aria-pressed="modelValue === item.id"
         @click="emit('update:modelValue', item.id)"
         :data-testid="`connect-agent-card-${item.id}`"
         class="connect-agent-card group flex h-full w-full flex-col justify-between rounded-xl border p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
-        :class="modelValue === item.id ? 'border-primary-500 bg-primary-50 text-primary-800 dark:bg-primary-900/20 dark:text-primary-200' : 'border-gray-200 bg-white dark:border-dark-600 dark:bg-dark-800'"
+        :class="
+          modelValue === item.id
+            ? 'border-primary-500 bg-primary-50 text-primary-800 dark:bg-primary-900/20 dark:text-primary-200'
+            : 'border-gray-200 bg-white dark:border-dark-600 dark:bg-dark-800'
+        "
       >
         <div>
-          <h3 class="text-sm font-semibold">
-            {{ item.name }}
+          <h3 class="flex items-center gap-1.5 text-sm font-semibold">
+            <span>{{ item.name }}</span>
+            <span
+              v-if="item.badge"
+              class="rounded-full bg-primary-500/15 px-1.5 py-0.5 text-[10px] font-medium leading-none text-primary-700 dark:bg-primary-400/20 dark:text-primary-200"
+            >
+              {{ item.badge }}
+            </span>
           </h3>
-          <p class="mt-1.5 text-xs leading-5">
+          <p class="mt-1.5 text-xs leading-5 opacity-85">
             {{ item.summary }}
           </p>
         </div>
@@ -22,11 +38,12 @@
 </template>
 
 <script setup lang="ts">
-// Adapted from kiss-kedaya/sub2api 7c17e8a01fcdd2cb2afcc2137269a91f6e57133d.
-// Keep the real card structure and reduced-motion behavior, replacing Nuxt UI
-// and nested agent routes with this fork's native controls and in-page selection.
 import type { ConnectClient } from '@/data/connectHub'
-defineProps<{ items: { id: ConnectClient; name: string; summary: string }[]; modelValue: ConnectClient }>()
+
+defineProps<{
+  items: { id: ConnectClient; name: string; summary: string; badge?: string }[]
+  modelValue: ConnectClient
+}>()
 const emit = defineEmits<{ (event: 'update:modelValue', client: ConnectClient): void }>()
 </script>
 

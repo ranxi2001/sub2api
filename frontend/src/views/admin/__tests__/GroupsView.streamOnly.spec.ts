@@ -148,6 +148,18 @@ describe('GroupsView stream-only switch', () => {
     expect(mocks.updateGroup).toHaveBeenCalledWith(42, expect.objectContaining({ stream_only: false }))
     wrapper.unmount()
   })
+  it('loads and saves the APIs offered to customers', async () => {
+    mocks.listGroups.mockResolvedValue({ items: [{ ...baseGroup, api_formats: ['anthropic', 'gemini'] }], total: 1, page: 1, page_size: 20, pages: 1 })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="group-row-42"]').findAll('button').find((b) => b.text() === 'common.edit')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="group-api-format-gemini"]').trigger('change')
+    await wrapper.get('#edit-group-form').trigger('submit')
+    await flushPromises()
+    expect(mocks.updateGroup).toHaveBeenCalledWith(42, expect.objectContaining({ api_formats: ['anthropic'] }))
+    wrapper.unmount()
+  })
   it.each(['anthropic', 'openai'])('opens and independently saves protection for %s', async (platform) => {
     mocks.listGroups.mockResolvedValue({ items: [{...baseGroup, platform}], total: 1, page: 1, page_size: 20, pages: 1 })
     const wrapper = mountView()

@@ -199,6 +199,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 		Quotas:            serviceUserPlatformQuotaRepository,
 		RPMCache:          rpmCache,
 		Harvest:           codexHarvestService,
+		Messages:          gatewayService,
 		SafetyPromptStore: safetyPromptStore,
 	}
 	openAIGatewayService := service.ProvideOpenAIGatewayService(openAIGatewayDependencies)

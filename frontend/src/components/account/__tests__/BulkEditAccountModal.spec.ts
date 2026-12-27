@@ -913,6 +913,20 @@ describe('BulkEditAccountModal', () => {
     })
   })
 
+  it('批量设置上游接口规则，规则留空则清除', async () => {
+    const wrapper = mountModal({ selectedPlatforms: ['openai', 'anthropic'], selectedTypes: ['apikey'] })
+    await wrapper.get('[data-testid="bulk-edit-upstream-routes-enabled"]').setValue(true)
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenLastCalledWith([1, 2], { extra: { upstream_routes: [] } })
+    await wrapper.get('[data-testid="upstream-routes-template"]').setValue('allNative')
+    await wrapper.get('[data-testid="upstream-routes-replace"]').trigger('click')
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenLastCalledWith([1, 2], { extra: { upstream_routes: [{ to: 'same' }] } })
+    expect(mountModal({ selectedPlatforms: ['openai', 'grok'], selectedTypes: ['apikey'] }).find('[data-testid="bulk-edit-upstream-routes-enabled"]').exists()).toBe(false)
+  })
+
   it('Responses 路由独立启用，auto 提交 null，强制模式提交明确值', async () => {
     const autoWrapper = mountModal({
       selectedPlatforms: ['openai'],

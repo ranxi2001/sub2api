@@ -22,6 +22,7 @@
 | OpenAI 分组 | Responses、Chat Completions、Gemini；开启 Messages 调度后加上 Claude Messages |
 | Claude、Gemini、国内多协议平台分组 | 四种文本接口都展示，原生接口排在最前 |
 | 聚合分组 | 只有 Gemini 类模型展示 Gemini 接口 |
+| 分组关闭了部分接口 | 只展示[对客户开放的接口](api-format-conversion.md) |
 | 图片、视频模型 | 分组允许图片生成才展示；MiniMax H3 看分组是否设置了 H3 价格 |
 | 仅限 Claude Code 或 Codex 的分组 | 不给代码示例，改为提示用对应客户端 |
 | 仅流式分组 | 流式输出固定开启 |

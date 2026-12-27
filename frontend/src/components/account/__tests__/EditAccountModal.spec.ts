@@ -2428,6 +2428,36 @@ describe('EditAccountModal', () => {
     })
   })
 
+  it('writes upstream routes only when they change and removes an emptied list', async () => {
+    const stored = [{ from: ['anthropic'], to: 'chat_completions' }]
+    const account = buildAccount()
+    account.type = 'apikey'
+    account.extra = { openai_compact_mode: 'force_on', upstream_routes: stored }
+    checkMixedChannelRiskMock.mockReset()
+    checkMixedChannelRiskMock.mockResolvedValue({ has_risk: false })
+    const save = async (edit: (wrapper: ReturnType<typeof mountModal>) => Promise<void>) => {
+      updateAccountMock.mockReset()
+      updateAccountMock.mockResolvedValue(account)
+      const wrapper = mountModal(account)
+      await edit(wrapper)
+      await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+      return updateAccountMock.mock.calls[0]?.[1]?.extra
+    }
+
+    expect((await save(async () => {}))?.upstream_routes ?? stored).toEqual(stored)
+    expect(await save(async wrapper => {
+      await wrapper.get('[data-testid="upstream-route-0-to"]').setValue('responses')
+      await wrapper.get('[data-testid="upstream-route-0-models"]').setValue('claude-*, sonnet')
+    })).toMatchObject({ openai_compact_mode: 'force_on', upstream_routes: [{ from: ['anthropic'], models: ['claude-*', 'sonnet'], to: 'responses' }] })
+    const cleared = await save(async wrapper => {
+      await wrapper.get('[data-testid="upstream-route-0"] button[title="admin.accounts.upstreamRoutes.remove"]').trigger('click')
+    })
+    expect(cleared).toBeDefined()
+    expect(cleared).not.toHaveProperty('upstream_routes')
+    await save(async wrapper => { await wrapper.get('[data-testid="upstream-route-0-to"]').setValue('openai_images') })
+    expect(updateAccountMock).not.toHaveBeenCalled()
+  })
+
   it('removes the upstream request id header from extra when cleared', async () => {
     const account = buildAccount()
     account.extra = { upstream_request_id_header: 'X-Request-ID' }

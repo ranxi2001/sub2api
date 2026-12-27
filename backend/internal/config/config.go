@@ -1436,6 +1436,9 @@ type GatewayConfig struct {
 	// RequestBodyMemoryBudgetBytes bounds buffered ingress allocations per instance; 0 disables it.
 	// When unset in config and env it defaults to 1/4 of the memory limit (at least 1 GiB).
 	RequestBodyMemoryBudgetBytes int64 `mapstructure:"request_body_memory_budget_bytes"`
+	// ResponsesForwardMemoryBudgetBytes limits estimated large HTTP Responses
+	// forwarding buffers independently of ingress. Zero preserves existing behavior.
+	ResponsesForwardMemoryBudgetBytes int64 `mapstructure:"responses_forward_memory_budget_bytes"`
 	// TextMaxBodySize limits endpoints that cannot carry inline image/video payloads.
 	TextMaxBodySize int64 `mapstructure:"text_max_body_size"`
 	// ResponsesHistoryImages is disabled by default and never applies to unlisted API keys.
@@ -3180,6 +3183,7 @@ func setDefaults() {
 	// Without explicit config or env, load() replaces this with a size derived
 	// from the memory limit (see autoRequestBodyMemoryBudget).
 	viper.SetDefault("gateway.request_body_memory_budget_bytes", defaultRequestBodyMemoryBudgetBytes)
+	viper.SetDefault("gateway.responses_forward_memory_budget_bytes", int64(0))
 	viper.SetDefault("gateway.text_max_body_size", int64(32*1024*1024))
 	viper.SetDefault("gateway.responses_history_images.mode", ResponsesHistoryImagesModeOff)
 	viper.SetDefault("gateway.responses_history_images.enable_deepseek", false)
@@ -4058,6 +4062,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Gateway.RequestBodyMemoryBudgetBytes < 0 {
 		return fmt.Errorf("gateway.request_body_memory_budget_bytes must not be negative")
+	}
+	if c.Gateway.ResponsesForwardMemoryBudgetBytes < 0 {
+		return fmt.Errorf("gateway.responses_forward_memory_budget_bytes must not be negative")
 	}
 
 	if c.Gateway.MaxBodySize <= 0 {
