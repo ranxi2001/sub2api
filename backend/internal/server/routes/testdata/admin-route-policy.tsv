@@ -58,6 +58,8 @@ GET	/api/v1/admin/accounts	read	admin	none	true	true	accounts.read
 POST	/api/v1/admin/accounts	write	admin	none	true	true	accounts.create
 DELETE	/api/v1/admin/accounts/:id	dangerous	admin	none	true	true	accounts.delete
 GET	/api/v1/admin/accounts/:id	read	admin	none	true	true	accounts.read
+GET	/api/v1/admin/accounts/:id/claude/reset-credits	read	admin	none	false	true	claude.resets.read
+POST	/api/v1/admin/accounts/:id/claude/reset-credits/redeem	write	admin	none	false	true	-
 PUT	/api/v1/admin/accounts/:id	write	admin	none	true	true	accounts.credentials,accounts.groups,accounts.models.write,accounts.network,accounts.schedule,accounts.status,accounts.update
 GET	/api/v1/admin/accounts/:id/anti-distillation	read	admin	none	false	true	-
 PUT	/api/v1/admin/accounts/:id/anti-distillation	write	admin	none	false	true	-
@@ -362,7 +364,7 @@ GET	/api/v1/admin/groups/:id/subscriptions	read	admin	none	false	true	subscripti
 DELETE	/api/v1/admin/groups/:id/user-denied-models	dangerous	admin	none	false	true	-
 PUT	/api/v1/admin/groups/:id/user-denied-models	write	admin	none	false	true	-
 GET	/api/v1/admin/groups/all	read	admin	none	true	true	groups.models.read,groups.read
-GET	/api/v1/admin/groups/capacity-summary	read	admin	none	false	true	-
+GET	/api/v1/admin/groups/capacity-summary	read	admin	none	false	true	groups.capacity.read
 GET	/api/v1/admin/groups/live-capability	read	admin	none	false	true	-
 PUT	/api/v1/admin/groups/sort-order	write	admin	none	false	true	-
 GET	/api/v1/admin/groups/usage-summary	read	admin	none	false	true	-
@@ -380,8 +382,8 @@ PUT	/api/v1/admin/lottery/pools/:id/prizes/:prize_id	write	admin	none	false	true
 GET	/api/v1/admin/lottery/records	read	admin	none	false	true	lottery.read
 GET	/api/v1/admin/lottery/settings	read	admin	none	false	true	lottery.read
 PUT	/api/v1/admin/lottery/settings	write	admin	none	false	true	lottery.write
-GET	/api/v1/admin/openai/accounts/:id/quota	read	admin	none	true	true	-
-POST	/api/v1/admin/openai/accounts/:id/quota/refresh	write	admin	none	true	true	-
+GET	/api/v1/admin/openai/accounts/:id/quota	read	admin	none	true	true	openai.quota.read
+POST	/api/v1/admin/openai/accounts/:id/quota/refresh	write	admin	none	true	true	openai.quota.read
 POST	/api/v1/admin/openai/accounts/:id/referrals/invite	write	admin	none	true	true	-
 POST	/api/v1/admin/openai/accounts/:id/referrals/refresh	write	admin	none	true	true	-
 POST	/api/v1/admin/openai/accounts/:id/refresh	write	admin	none	true	true	-
