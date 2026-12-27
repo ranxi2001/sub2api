@@ -1014,6 +1014,9 @@ func (s *OpenAIGatewayService) newOpenAICompatBufferedReadFailoverError(
 	if !isOpenAIUpstreamStreamReadFailure(readErr.cause, requestContext) {
 		return err
 	}
+	if resetErr, handled := handleOpenAIHTTP2PeerReset(c, account, requestID, readErr.cause); handled {
+		return resetErr
+	}
 	var responseHeaders http.Header
 	if resp != nil {
 		responseHeaders = resp.Header
@@ -1021,14 +1024,6 @@ func (s *OpenAIGatewayService) newOpenAICompatBufferedReadFailoverError(
 	return s.newOpenAIStreamReadFailoverError(c, account, responseHeaders, requestID, readErr.cause)
 }
 
-	if resetErr, handled := handleOpenAIHTTP2PeerReset(c, account, requestID, readErr.cause); handled {
-		return resetErr
-	}
-	classifiedErr := newOpenAIUpstreamStreamReadError(readErr.cause)
-	code, message, ok := OpenAIUpstreamStreamReadErrorDetails(classifiedErr)
-	if !ok {
-		return err
-	}
 // newOpenAIStreamReadFailoverError converts a pre-output upstream read failure
 // into a failover error that keeps the stable client code for exhaustion.
 func (s *OpenAIGatewayService) newOpenAIStreamReadFailoverError(
