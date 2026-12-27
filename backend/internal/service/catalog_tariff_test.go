@@ -138,6 +138,38 @@ func TestCatalogExpressionRestricted(t *testing.T) {
 	require.InDelta(t, 6e-6, bd.ActualCost, 1e-15)
 }
 
+func TestCatalogExpressionRequiresUsableFallbackOnEvaluationError(t *testing.T) {
+	overflow := "p" + strings.Repeat("*1e12", 26)
+	for _, tc := range []struct{ name, invalid string }{
+		{"negative", "-1"},
+		{"excessive", "1e10"},
+		{"infinite", overflow},
+		{"not a number", overflow + "+1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			edit := testCatalogEdit(&CatalogTariff{Mode: "expression", Timezone: "UTC",
+				Expression: "choose(p>2," + tc.invalid + ",p-1)"})
+			edit.Input, edit.Output, edit.Read, edit.Write = catalogUSD(0), catalogUSD(0), catalogUSD(0), catalogUSD(0)
+			_, billing := catalogBilling(t, edit)
+			_, err := QuoteCatalogPrice(CatalogQuoteInput{CatalogEdit: edit, Usage: map[string]int64{"p": 3}})
+			require.Error(t, err)
+			for _, resolver := range []*ModelPricingResolver{nil, NewModelPricingResolver(nil, billing)} {
+				in := CostInput{Ctx: t.Context(), Model: edit.Model, Resolver: resolver, RateMultiplier: 2}
+				for _, tokens := range []int{1, 2} {
+					in.Tokens.InputTokens = tokens
+					cost, err := billing.CalculateCostUnified(in)
+					require.NoError(t, err)
+					require.Equal(t, float64((tokens-1)*2), cost.ActualCost, "an explicit zero is a valid price")
+				}
+				in.Tokens.InputTokens = 3
+				cost, err := billing.CalculateCostUnified(in)
+				require.ErrorIs(t, err, errUnbillableCatalogTariff)
+				require.Nil(t, cost)
+			}
+		})
+	}
+}
+
 func TestCatalogTariffMediaClampAndFallback(t *testing.T) {
 	v := catalogUsage(UsageTokens{InputTokens: 8, ImageInputTokens: 5, AudioInputTokens: 8, CacheReadTokens: 10, AudioCacheReadTokens: 20, CacheCreationTokens: 7, CacheCreation1hTokens: 4, CacheCreation12hTokens: 8}, 0)
 	require.Equal(t, 0.0, v["p"])

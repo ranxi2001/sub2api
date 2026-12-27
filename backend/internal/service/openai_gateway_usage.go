@@ -840,6 +840,10 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 				tokenCost = cost
 				break
 			}
+			// A broken explicit tariff must not be replaced by an alias price.
+			if errors.Is(err, errUnbillableCatalogTariff) {
+				return nil, err
+			}
 			lastErr = err
 		}
 	}

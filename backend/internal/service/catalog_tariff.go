@@ -11,6 +11,7 @@ import (
 	_ "time/tzdata" // consistent IANA rules on minimal gateway images
 	"unicode"
 
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 )
 
@@ -563,6 +564,8 @@ func (r *catalogRule) compareContexts(p *ModelPricing, usage catalogVariables, s
 	return rows, nil
 }
 
+var errUnbillableCatalogTariff = infraerrors.InternalServer("CATALOG_TARIFF_UNBILLABLE", "The catalog tariff failed and no valid positive base charge is available.")
+
 // All billing entry points use the same evaluation as the administrator quote.
 // Explicit tariffs own their cache split, media rates and context thresholds.
 // Vendor presets remain the default for cards without an operator tariff.
@@ -587,11 +590,11 @@ func (s *BillingService) priceUsage(p *ModelPricing, in CostInput, longContext b
 	}
 	bd, err := rule.cost(p, scope, at)
 	if err != nil {
-		// The upstream call has been made. Charge the card's own prices rather
-		// than nothing, and leave the reason in the log.
+		// A successful rule may intentionally charge zero. A failed rule needs
+		// a positive fallback for this request's actual mix of usage.
 		bd = subtotal(rule.tariff.unitPrices(p, nil), scope.numbers)
-		if !validCatalogAmount(bd.TotalCost) || bd.TotalCost == 0 && rule.err != nil {
-			return nil, err
+		if !validCatalogAmount(bd.TotalCost) || bd.TotalCost == 0 {
+			return nil, errUnbillableCatalogTariff.WithCause(err)
 		}
 		logger.LegacyPrintf("service.pricing", "[Pricing] %s charged at its base prices: %v", in.Model, err)
 	}

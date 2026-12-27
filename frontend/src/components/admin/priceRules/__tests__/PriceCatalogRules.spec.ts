@@ -3,6 +3,7 @@ import { createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import en from '@/i18n/locales/en/priceCatalog'
+import common from '@/i18n/locales/en/common'
 import dashboard from '@/i18n/locales/en/dashboard'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import PriceCatalogEditor from '@/components/admin/PriceCatalogEditor.vue'
@@ -29,7 +30,7 @@ function open(row: object, rows: object[] = []) {
     attachTo: document.body,
     props: { row, rows, error: '', busy: false } as never,
     global: {
-      plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { ...dashboard, priceCatalog: en } } })],
+      plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { ...common, ...dashboard, priceCatalog: en } } })],
       stubs: { NewFeatureBadge: true, BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' } }
     }
   })
@@ -222,7 +223,7 @@ describe('price rules in the catalog editor', () => {
     const show = async () => {
       const wrapper = mount(PriceCatalogView, {
         global: {
-          plugins: [createPinia(), createI18n({ legacy: false, locale: 'en', messages: { en: { ...dashboard, priceCatalog: en } } })],
+          plugins: [createPinia(), createI18n({ legacy: false, locale: 'en', messages: { en: { ...common, ...dashboard, priceCatalog: en } } })],
           stubs: { BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' } }
         }
       })
