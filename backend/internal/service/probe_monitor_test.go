@@ -122,6 +122,7 @@ func (repo *probeTestRepo) ListProbePlans(context.Context, *time.Time, int) ([]*
 
 func TestProbeSync(t *testing.T) {
 	ctx := context.Background()
+	require.NoError(t, (*ScheduledTestService)(nil).SyncProbeMonitor(ctx))
 	repo := &probeTestRepo{patrolPlanRepo: newPatrolPlanRepo()}
 	groups := &patrolTemplateRepo{byGroup: map[int64][]QualityTemplateAccount{1: {{ID: 11}, {ID: 22}}, 2: {{ID: 11}}}}
 	svc := patrolService(t, repo.patrolPlanRepo, groups, nil)

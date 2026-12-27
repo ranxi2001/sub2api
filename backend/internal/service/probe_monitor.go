@@ -205,8 +205,11 @@ func firstProbeRun(accountID int64, interval int, now time.Time) time.Time {
 }
 
 func (s *ScheduledTestService) SyncProbeMonitor(ctx context.Context) error {
+	if s == nil || s.settings == nil || s.templateRepo == nil {
+		return nil
+	}
 	repo, ok := s.planRepo.(ProbeRepository)
-	if !ok || s.settings == nil || s.templateRepo == nil {
+	if !ok {
 		return nil
 	}
 	cfg, err := s.GetProbeMonitor(ctx)
