@@ -19,8 +19,16 @@
             :user-id="userId"
           />
         </div>
-        <p class="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">
-          {{ t(prefix + (apiKey ? 'codexVideoReadBridgeApiKeyDesc' : scope === 'channel' ? 'codexVideoReadBridgeHint' : 'codexVideoReadBridgeDesc')) }}
+        <p v-if="apiKey" class="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">
+          {{ t(prefix + (auto ? 'videoProbeHint' : 'codexVideoReadBridgeApiKeyDesc')) }}
+          <NewFeatureBadge
+            v-if="userId != null"
+            :notice-id="NEW_FEATURE_NOTICES.apiKeyVideoReadProbe"
+            :user-id="userId"
+          />
+        </p>
+        <p v-else class="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">
+          {{ t(prefix + (scope === 'channel' ? 'codexVideoReadBridgeHint' : 'codexVideoReadBridgeDesc')) }}
         </p>
       </div>
       <div class="w-44 shrink-0">
@@ -76,14 +84,45 @@
         </div>
       </div>
     </template>
-    <p v-if="scope !== 'channel'" class="text-xs font-medium text-gray-600 dark:text-gray-300" role="status">
+    <div
+      v-if="auto && (scope !== 'bulk' || applyBridge)"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-gray-50 px-3 py-2.5 text-xs dark:bg-dark-800"
+    >
+      <div class="min-w-0 flex-1 basis-52" role="status">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span class="inline-flex items-center gap-1.5 font-medium" :class="statusColor">
+            <span class="h-1.5 w-1.5 rounded-full bg-current"></span>
+            {{ statusLabel }}
+          </span>
+          <span v-if="probe?.checked_at" class="text-gray-500 dark:text-gray-400">
+            {{ t(prefix + 'videoProbeChecked', { time: formatDateTimeToMinute(new Date(probe.checked_at * 1000)) }) }}
+          </span>
+        </div>
+        <p v-if="message" class="mt-1 leading-5 text-gray-500 dark:text-gray-400">{{ message }}</p>
+      </div>
+      <button
+        v-if="account && scope === 'edit' && !connectionChanged"
+        type="button"
+        class="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 font-medium text-primary-700 hover:bg-primary-50 disabled:opacity-60 dark:text-primary-400 dark:hover:bg-primary-900/20"
+        :disabled="checking"
+        @click="checkNow"
+      >
+        <Icon name="refresh" size="xs" :class="{ 'animate-spin': checking }" />
+        {{ t(prefix + (checking ? 'videoProbeRunning' : 'videoProbeNow')) }}
+      </button>
+    </div>
+    <p v-else-if="scope !== 'channel'" class="text-xs font-medium text-gray-600 dark:text-gray-300" role="status">
       {{ summary }}
     </p>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { probeVideoRead, type VideoReadProbeResult } from '@/api/admin/accounts'
+import Icon from '@/components/icons/Icon.vue'
+import type { Account } from '@/types'
+import { formatDateTimeToMinute } from '@/utils/format'
 import { useI18n } from 'vue-i18n'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
@@ -94,6 +133,8 @@ const props = defineProps<{
   scope: 'create' | 'edit' | 'bulk' | 'channel'
   userId?: number | null
   apiKey?: boolean
+  account?: Pick<Account, 'id' | 'extra'> | null
+  connectionChanged?: boolean
 }>()
 const mode = defineModel<VideoReadMode>('mode', { required: true })
 const audio = defineModel<VideoAudioMode>('audio', { default: 'frames' })
@@ -101,9 +142,53 @@ const applyBridge = defineModel<boolean>('applyBridge', { default: false })
 const applyAudio = defineModel<boolean>('applyAudio', { default: false })
 const { t } = useI18n()
 const prefix = computed(() => props.scope === 'channel' ? 'admin.channels.form.' : 'admin.accounts.openai.')
+const auto = computed(() => props.apiKey && mode.value === 'auto')
+const checking = ref(false)
+const checkFailed = ref(false)
+const latest = ref<VideoReadProbeResult>()
+const savedAuto = computed(() => !props.connectionChanged && props.account?.extra?.codex_video_read_bridge === 'auto')
+const probe = computed(() => props.connectionChanged ? undefined
+  : latest.value ?? (props.account?.extra?.codex_video_read_probe as VideoReadProbeResult | undefined))
+const statusColor = computed(() => {
+  if (probe.value?.error || checkFailed.value) return 'text-amber-700 dark:text-amber-400'
+  if (probe.value?.supported) return 'text-emerald-700 dark:text-emerald-400'
+  return 'text-gray-600 dark:text-gray-300'
+})
+const statusLabel = computed(() => {
+  if (props.connectionChanged) return t(prefix.value + 'videoProbeOnSave')
+  if (!checkFailed.value && probe.value?.error === 'network') return t(prefix.value + 'videoProbeNetwork')
+  if (checkFailed.value || probe.value?.error) return t(prefix.value + 'videoProbeUnknown')
+  if (!probe.value) return t(prefix.value + (savedAuto.value ? 'videoProbePending' : 'videoProbeOnSave'))
+  return t(prefix.value + (probe.value.supported ? 'videoProbeAvailable' : 'videoProbeUnavailable'))
+})
+const message = computed(() => {
+  if (props.connectionChanged) return ''
+  if (checkFailed.value) return t(prefix.value + 'videoProbeFailed')
+  if (probe.value?.error === 'configuration') return t(prefix.value + 'videoProbeConfig')
+  if (latest.value && !savedAuto.value) return t(prefix.value + 'videoProbePreview')
+  if (!probe.value?.error) return ''
+  const last = probe.value.supported
+  const reason = probe.value.error === 'unexpected' ? `HTTP ${probe.value.http_status} · ` : ''
+  return reason + t(prefix.value + (last === undefined ? 'videoProbeRetry' : last ? 'videoProbeKeepOn' : 'videoProbeKeepOff'))
+})
+
+async function checkNow() {
+  if (!props.account || checking.value || props.connectionChanged) return
+  checking.value = true
+  checkFailed.value = false
+  try {
+    latest.value = await probeVideoRead(props.account.id)
+  } catch {
+    checkFailed.value = true
+  } finally {
+    checking.value = false
+  }
+}
+
 const options = computed(() => props.apiKey
   ? [
       { value: 'disabled', label: t(prefix.value + 'codexVideoReadBridgeDisabled') },
+      { value: 'auto', label: t(prefix.value + 'videoProbeAuto') },
       { value: 'enabled', label: t(prefix.value + 'codexVideoReadBridgeEnabled') },
     ]
   : [

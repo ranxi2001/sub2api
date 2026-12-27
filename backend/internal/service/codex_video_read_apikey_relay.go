@@ -185,6 +185,10 @@ func (s *OpenAIGatewayService) applyOpenAIAPIKeyVideoFileHeaders(
 		}
 	}
 	req.Header.Set("Accept", "application/json")
+	if account.AutoProbeCodexVideoRead() && req.Method == http.MethodPost {
+		// Use the same staging route that accepted the empty probe, even in mixed groups.
+		req.Header.Set("X-Sub2API-Video-Backend", "codex")
+	}
 	if customUA := account.GetOpenAIUserAgent(); customUA != "" {
 		req.Header.Set("User-Agent", customUA)
 	}

@@ -34,3 +34,11 @@ func (h *OpenAIGatewayHandler) handleAnthropicAPIKeyLongContextError(c *gin.Cont
 	}
 	return true
 }
+
+// WithPricingRequest copies the request fields that price rules read.
+func (h *GatewayHandler) WithPricingRequest(ctx context.Context, header http.Header, body []byte) context.Context {
+	if h == nil {
+		return ctx
+	}
+	return h.gatewayService.WithPricingRequest(ctx, header, body)
+}

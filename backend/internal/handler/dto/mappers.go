@@ -744,6 +744,14 @@ func AccountSummaryFromService(a *service.Account) *AccountSummary {
 	}
 }
 
+// publicPriceRules leaves out the tier labels of channels, which only administrators see.
+func publicPriceRules(l *service.UsageLog) string {
+	if l.BillingTier == nil || l.BillingMode == nil || *l.BillingMode != string(service.BillingModeToken) {
+		return ""
+	}
+	return *l.BillingTier
+}
+
 func usageLogFromServiceUser(l *service.UsageLog) UsageLog {
 	// 普通用户 DTO：严禁包含管理员字段（例如 account_rate_multiplier、account、upstream_model）。
 	requestType := l.EffectiveRequestType()
@@ -761,6 +769,7 @@ func usageLogFromServiceUser(l *service.UsageLog) UsageLog {
 		RequestID:                 l.RequestID,
 		Model:                     requestedModel,
 		ServiceTier:               l.ServiceTier,
+		PriceRules:                publicPriceRules(l),
 		ReasoningEffort:           userFacingReasoningEffort(l),
 		InboundEndpoint:           l.InboundEndpoint,
 		GroupID:                   l.GroupID,

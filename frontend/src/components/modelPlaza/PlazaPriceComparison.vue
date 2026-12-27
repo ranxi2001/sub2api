@@ -1,7 +1,7 @@
 <template>
   <div class="comparison h-full min-h-0 text-sm text-gray-900 dark:text-dark-50" :class="{ tiered }">
     <PlazaScrollArea :label="t('modelPlaza.catalog.modelPrices')">
-      <div class="z-10 flow-root bg-white dark:bg-dark-800" :class="{ pinned: !base?.expanded }">
+      <div class="z-10 flow-root bg-white dark:bg-dark-800" :class="{ pinned: !base?.expanded && !rules }">
         <section data-plaza-default :class="{ 'has-base': base }" class="my-4 rounded-xl border border-primary-200 bg-primary-50/60 px-4 py-3 dark:border-primary-400/25 dark:bg-primary-400/[0.07]">
           <div class="base-title flex flex-wrap items-center gap-x-2 gap-y-1">
             <h4 class="font-semibold text-primary-800 dark:text-primary-300">{{ t('modelPlaza.catalog.defaultPrice') }}</h4>
@@ -25,6 +25,7 @@
             </dl>
           </div>
         </section>
+        <PlazaPriceRules v-if="rules" :rules="rules" :price-display="priceDisplay" :scale="scale" />
         <div aria-hidden="true" class="heading offer muted rounded-lg bg-gray-100 py-2 font-medium dark:bg-dark-900/60">
           <span>{{ t('modelPlaza.filters.groupLabel') }}</span>
           <div class="quote">
@@ -50,6 +51,7 @@
           </div>
           <p v-if="row.group.description" class="muted col-span-full mt-1">{{ row.group.description }}</p>
           <p v-if="row.zone" class="muted col-span-full mt-1">{{ row.zone }}</p>
+          <PlazaRuleBadges v-if="rules" class="mt-1" :rules="row.rules" :price-display="priceDisplay" />
           <p v-for="note in row.notes" :key="note" class="mt-1 text-xs text-amber-700 dark:text-amber-300">{{ note }}</p>
           <span v-for="[effort, multiplier] in row.efforts" :key="effort"
             class="mr-1 text-xs text-amber-700 dark:text-amber-300"
@@ -91,8 +93,10 @@ import type { PlazaModel } from '@/api/modelPlaza'
 import { useAppStore } from '@/stores/app'
 import { formatPeakRateWindow, hasPeakRate, serverTimezoneLabel } from '@/utils/peak-rate'
 import { formatPlazaPrice, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
+import PlazaRuleBadges from './PlazaRuleBadges.vue'
 import PlazaScrollArea from './PlazaScrollArea.vue'
 import PlazaPriceLines from './PlazaPriceLines.vue'
+import PlazaPriceRules from './PlazaPriceRules.vue'
 import {
   offerMode, offerRate, plazaClock, summarizePricing, tierLabel,
   tokenIntervals, tokenPriceColumns, type CatalogPrice, type PlazaOffer
@@ -141,6 +145,8 @@ const base = computed(() => {
   return prices.length ? { tiers, prices, expanded, marginal: model.default_long_context_basis === 'marginal' } : null
 })
 
+// The rules belong to the model's price card, so every group that has them shows the same ones.
+const rules = computed(() => props.offers.find(offer => offer.model.price_rules)?.model.price_rules)
 const hasTokens = computed(() => props.offers.some(o => offerMode(o) === 'token' || o.model.default_pricing?.billing_mode === 'token'))
 const tiered = computed(() => props.offers.some(o => offerMode(o) === 'token' && o.model.pricing?.intervals?.length))
 const rows = computed(() => props.offers.map(offer => {
@@ -176,7 +182,7 @@ const rows = computed(() => props.offers.map(offer => {
     (mode === 'video' && group.video_rate_independent)
   const marginal = model.long_context_basis === 'marginal'
   return {
-    group, periods, notes, marginal, expression: mode === 'expression',
+    group, periods, notes, marginal, expression: mode === 'expression', rules: model.price_rules,
     oldRate: !independent && hasRateDiscount(group.rate_multiplier, rate) ? group.rate_multiplier : null,
     zone: schedule?.weekdays_only ? t('modelPlaza.table.timePricingWeekdays') + ' · ' + schedule.timezone : schedule?.timezone,
     hint: t(marginal ? 'modelPlaza.table.tierHintMarginal' : 'modelPlaza.table.tierHint'),

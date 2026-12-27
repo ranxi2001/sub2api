@@ -174,8 +174,11 @@ func (s *ModelPlazaService) publicDefaultPricing(key plazaModelKey, resolver *Mo
 	}
 	catalog := s.pricingService.GetIdentifiedModelPricing(name)
 	if catalog != nil && catalog.operatorRule != nil {
-		if catalog.operatorRule.tariff.Mode == "expression" {
+		switch catalog.operatorRule.tariff.Mode {
+		case "expression":
 			return nil, ""
+		case "rules":
+			return catalog.operatorRule.displayPrices(catalog.basePricing())
 		}
 		return catalogDisplayCard(catalog), ""
 	}
@@ -228,6 +231,7 @@ func (s *ModelPlazaService) publicDefaultPricing(key plazaModelKey, resolver *Mo
 
 // Catalog expressions are private. The public mode indicates a variable
 // amount, with no fabricated per-token rate or formula in the response.
+// Visual rules are public, because they are a price list.
 func catalogDisplayCard(p *LiteLLMModelPricing) *ChannelModelPricing {
 	if p == nil || p.operatorRule == nil || p.operatorRule.err != nil {
 		return nil
@@ -238,6 +242,10 @@ func catalogDisplayCard(p *LiteLLMModelPricing) *ChannelModelPricing {
 	}
 	if t.Mode == "expression" {
 		return &ChannelModelPricing{BillingMode: BillingModeToken}
+	}
+	if t.Mode == "rules" {
+		card, _ := p.operatorRule.displayPrices(p.basePricing())
+		return card
 	}
 	in, out := p.InputCostPerToken, p.OutputCostPerToken
 	read, write := p.CacheReadInputTokenCost, p.CacheCreationInputTokenCost
@@ -275,10 +283,27 @@ func explicitTokenUnit(price *float64) *float64 {
 }
 
 func publicTokenRates(card *LiteLLMModelPricing) *PlazaTokenRates {
-	if card == nil || card.operatorRule == nil || card.operatorRule.err != nil || card.operatorRule.tariff.Mode != "token" {
+	if card == nil || card.operatorRule == nil || card.operatorRule.err != nil {
 		return nil
 	}
-	t := card.operatorRule.tariff
+	switch card.operatorRule.tariff.Mode {
+	case "rules":
+		return card.operatorRule.displayRates()
+	case "token":
+		return card.operatorRule.tariff.publicRates()
+	}
+	return nil
+}
+
+// basePricing is the card's own price without any rule.
+func (p *LiteLLMModelPricing) basePricing() *ModelPricing {
+	return &ModelPricing{
+		InputPricePerToken: p.InputCostPerToken, OutputPricePerToken: p.OutputCostPerToken,
+		CacheReadPricePerToken: p.CacheReadInputTokenCost, CacheCreationPricePerToken: p.CacheCreationInputTokenCost,
+	}
+}
+
+func (t *CatalogTariff) publicRates() *PlazaTokenRates {
 	return &PlazaTokenRates{
 		Write5m: explicitTokenUnit(t.Write5m), Write30m: explicitTokenUnit(t.Write30m),
 		Write1h: explicitTokenUnit(t.Write1h), Write12h: explicitTokenUnit(t.Write12h),

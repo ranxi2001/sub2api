@@ -1830,7 +1830,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     await selectButtonByText(apiKeyWrapper, 'API Key')
     const apiKeySelect = apiKeyWrapper.findComponent('[data-testid="create-codex-video-read-bridge-select"]')
     expect(apiKeySelect.exists()).toBe(true)
-    expect((apiKeySelect.props('options') as Array<{ value: string }>).map(o => o.value)).toEqual(['disabled', 'enabled'])
+    expect((apiKeySelect.props('options') as Array<{ value: string }>).map(o => o.value)).toEqual(['disabled', 'auto', 'enabled'])
     await apiKeySelect.vm.$emit('update:modelValue', 'enabled')
     await apiKeyWrapper.get('form#create-account-form input[type="text"]').setValue('Codex Video Relay APIKey')
     await apiKeyWrapper.get('form#create-account-form input[type="password"]').setValue('sk-relay-video')

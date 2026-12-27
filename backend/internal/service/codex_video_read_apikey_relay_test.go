@@ -80,6 +80,7 @@ func TestForwardOpenAIAPIKeyVideoReadRelayEndToEnd(t *testing.T) {
 		wantUpstreamModel string
 		wantResponseModel string
 		wantCustomHeader  string
+		autoProbe         bool
 	}{
 		{
 			name:              "standard api key relay maps model, uploads multipart, forwards responses, and cleans up file",
@@ -88,6 +89,14 @@ func TestForwardOpenAIAPIKeyVideoReadRelayEndToEnd(t *testing.T) {
 			modelMapping:      map[string]any{"public-video-model": "gpt-5.4"},
 			wantUpstreamModel: "gpt-5.4",
 			wantResponseModel: "public-video-model",
+			wantCustomHeader:  "relay-v1",
+		},
+		{
+			name:              "auto-detected api key uses the probed staging route",
+			autoProbe:         true,
+			requestModel:      "gpt-5.4",
+			wantUpstreamModel: "gpt-5.4",
+			wantResponseModel: "gpt-5.4",
 			wantCustomHeader:  "relay-v1",
 		},
 		{
@@ -214,6 +223,10 @@ func TestForwardOpenAIAPIKeyVideoReadRelayEndToEnd(t *testing.T) {
 			extra := map[string]any{
 				CodexVideoReadBridgeExtraKey: true,
 			}
+			if tc.autoProbe {
+				extra[CodexVideoReadBridgeExtraKey] = "auto"
+				extra[CodexVideoReadProbeKey] = map[string]any{"supported": true}
+			}
 			if tc.passthrough {
 				extra["openai_passthrough"] = true
 			}
@@ -279,6 +292,8 @@ func TestForwardOpenAIAPIKeyVideoReadRelayEndToEnd(t *testing.T) {
 
 			calls := upstream.snapshot()
 			require.Len(t, calls, 3, "expected upload -> responses -> delete")
+			require.Equal(t, tc.autoProbe, calls[0].headers.Get("X-Sub2API-Video-Backend") == "codex")
+			require.Empty(t, calls[1].headers.Get("X-Sub2API-Video-Backend"))
 			require.Equal(t, http.MethodPost, calls[0].method)
 			require.True(t, calls[0].redirectsDisabled)
 			require.Equal(t, http.MethodPost, calls[1].method)

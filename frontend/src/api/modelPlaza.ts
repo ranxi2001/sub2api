@@ -4,6 +4,7 @@
  * 带 token 请求时后端会额外返回专属分组与用户专属倍率。
  */
 
+import type { PriceAdjustment, PriceRules } from '@/utils/priceRules'
 import { apiClient } from './client'
 import type { ModelPlazaMode } from '@/types'
 import type { UserPricingInterval, UserSupportedModelPricing } from './channels'
@@ -93,6 +94,19 @@ export interface ModelScoreSource {
   updated: string
 }
 
+/** Price rules as customers see them. Prices are per token, before any group rate. */
+export interface PlazaPriceRules extends PriceRules {
+  timezone: string
+  /** Prices of a request that no tier matches. */
+  base: Record<string, number>
+  adjustments?: (PriceAdjustment & {
+    /** Set for rules about the clock only. */
+    active?: boolean
+    /** The listed prices already contain it. */
+    included?: boolean
+  })[]
+}
+
 export interface PlazaModel {
   /** Preferred API first. Missing on an older backend. */
   apis?: PlazaAPI[]
@@ -102,7 +116,8 @@ export interface PlazaModel {
   default_token_rates?: PlazaTokenRates
   profile?: { provider?: string; display_name?: string; icon?: string; tags?: string[]; endpoints?: string[]; status?: 'active'|'preview'|'hidden'; description?: string }
   provider?: string
-  tariff_mode?: 'token'|'expression'|'per_request'
+  tariff_mode?: 'token'|'expression'|'per_request'|'rules'
+  price_rules?: PlazaPriceRules
   name: string
   platform: string
   /** 实收口径的展示定价：档位可提供绝对单价或相对基础价倍率；均为标准时段价。 */

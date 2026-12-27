@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	middleware "github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -332,6 +333,12 @@ func newCachedBillingEnv(t *testing.T, balance float64, accountIDs ...int64) *ca
 	cfg.Default.RateMultiplier = 1
 	pricing := service.NewPricingService(cfg, nil)
 	require.NoError(t, pricing.Initialize())
+	return newCachedBillingEnvWithPrices(t, cfg, pricing, balance, accountIDs...)
+}
+
+func newCachedBillingEnvWithPrices(t *testing.T, cfg *config.Config, pricing *service.PricingService, balance float64, accountIDs ...int64) *cachedBillingEnv {
+	t.Helper()
+	t.Cleanup(pricing.Stop)
 	billing := service.NewBillingService(cfg, pricing)
 
 	groupID := int64(42)
@@ -509,6 +516,36 @@ func TestGeminiCachedContentsCreate_UnknownAccountTargetUsesDefaultContextLimit(
 	require.Zero(t, env.upstream.methodCalls(http.MethodPost))
 	require.Empty(t, env.repo.records)
 	require.Empty(t, env.usage.totals())
+}
+
+func TestGeminiCachedContentsCreate_FailedTariffDeletesUpstream(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	// An operator-only tariff is loaded from the manual catalog, never from a price feed.
+	manual := `{"gemini-2.5-pro":{"source":"manual","litellm_provider":"gemini","mode":"chat",
+		"tariff":{"mode":"expression","timezone":"UTC","expression":"choose(p>2,-1,0)","storage_per_hour":4.5}}}`
+	mock.ExpectQuery("SELECT revision FROM global_price_catalog").WillReturnRows(sqlmock.NewRows([]string{"revision"}).AddRow(1))
+	mock.ExpectQuery("SELECT revision,source_url").WillReturnRows(sqlmock.NewRows([]string{
+		"revision", "source_url", "check_minutes", "active", "manual", "pending", "active_hash",
+		"pending_hash", "checked_at", "applied_at", "check_result", "review_sources",
+	}).AddRow(1, "", 0, `{"base":{}}`, manual, nil, "", "", nil, nil, "", nil))
+	cfg := &config.Config{}
+	cfg.Pricing.DataDir = t.TempDir()
+	cfg.Pricing.UpdateIntervalHours = 100000
+	cfg.Default.RateMultiplier = 1
+	pricing, err := service.ProvidePricingService(cfg, nil, db)
+	require.NoError(t, err)
+	env := newCachedBillingEnvWithPrices(t, cfg, pricing, 500, 900)
+	env.upstream.createBody = cachedBillingCreateBody(time.Now().Add(24 * time.Hour))
+
+	rec := env.create()
+	require.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
+	require.Contains(t, rec.Body.String(), "Failed to price cached content")
+	require.Equal(t, 1, env.upstream.methodCalls(http.MethodDelete))
+	require.Empty(t, env.repo.records)
+	require.Empty(t, env.usage.totals())
+	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestGeminiCachedContentsCreate_UnaffordableStorageDeletesUpstreamAndBillsInputOnly(t *testing.T) {

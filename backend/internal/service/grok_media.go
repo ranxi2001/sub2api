@@ -395,6 +395,8 @@ type GrokVideoPendingBilling struct {
 	// first official done+video.url observation (status poll or content download),
 	// not the latency of that single discovery request alone.
 	CreatedAt string `json:"created_at,omitempty"`
+	// PricingRequest holds the create request's fields that price rules read.
+	PricingRequest *PricingRequest `json:"pricing_request,omitempty"`
 }
 
 // GrokVideoPendingCreatedAtNow formats a create-accept timestamp for pending billing.

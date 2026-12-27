@@ -228,6 +228,8 @@ type CostBreakdown struct {
 	TotalCost                 float64
 	ActualCost                float64 // 应用倍率后的实际费用
 	BillingMode               string  // 计费模式（"token"/"per_request"/"image"），由 CalculateCostUnified 填充
+	PricingRule               string  // 命中的价格规则名称，写入用量记录
+	minChargeTopUp            float64 // 最低收费补足的部分，多步请求合并时由后续步骤抵扣
 	LongContextBillingApplied bool
 }
 
@@ -243,6 +245,7 @@ func applyCostBreakdownMultiplier(cost *CostBreakdown, multiplier float64) {
 	cost.CacheReadCost *= multiplier
 	cost.TotalCost *= multiplier
 	cost.ActualCost *= multiplier
+	cost.minChargeTopUp *= multiplier
 	for i := range cost.customerCacheCosts {
 		cost.customerCacheCosts[i].UnitPrice *= multiplier
 	}
@@ -2499,7 +2502,7 @@ func (s *BillingService) calculateCostInternalWithPolicy(
 		return nil, err
 	}
 
-	return s.priceUsage(pricing, CostInput{Tokens: tokens, RateMultiplier: rateMultiplier, ServiceTier: serviceTier}, longContextBillingEnabled)
+	return s.priceUsage(pricing, CostInput{Model: model, Tokens: tokens, RateMultiplier: rateMultiplier, ServiceTier: serviceTier}, longContextBillingEnabled)
 }
 
 // applyModelSpecificPricingPolicy 对目录数据做模型特定修正：DeepSeek 官方价

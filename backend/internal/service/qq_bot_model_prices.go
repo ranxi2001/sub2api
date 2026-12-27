@@ -158,6 +158,11 @@ func (p *qqBotModelPrices) quotePriceLines(ctx context.Context, g *Group, model 
 	// Evaluate the billing function at tier boundaries, with one token in each
 	// component. Context size only selects the tier; it never creates a paid call.
 	points := []int{1}
+	if r.BasePricing != nil && r.BasePricing.operatorRule != nil && r.BasePricing.operatorRule.err == nil {
+		for _, size := range r.BasePricing.operatorRule.breakpoints() {
+			points = append(points, size+1)
+		}
+	}
 	if g.LongContextPricingEnabled {
 		for _, iv := range r.Intervals {
 			points = append(points, max(1, iv.MinTokens+1))

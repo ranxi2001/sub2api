@@ -108,6 +108,8 @@
           <div class="ml-auto flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-dark-300">
             <span>{{ p('profileAndPricing') }}</span>
             <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.catalogProfiles" :user-id="auth.user?.id" />
+            <span class="ml-2">{{ p('rules.feature') }}</span>
+            <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.priceRules" :user-id="auth.user?.id" />
           </div>
         </div>
         <div class="card overflow-x-auto">
@@ -132,6 +134,7 @@
                       <span>{{ row.profile?.provider || row.litellm_provider }}</span>
                       <span v-if="row.profile?.status" class="rounded bg-gray-100 px-1.5 dark:bg-dark-700">{{ p(profileLabels[row.profile.status]) }}</span>
                       <span v-if="row.tariff?.mode === 'token'">{{ p('tokenMode') }}</span>
+                      <span v-else-if="row.tariff?.mode === 'rules'" class="max-w-xs truncate rounded bg-primary-50 px-1.5 text-primary-800 dark:bg-primary-500/10 dark:text-primary-200" :title="ruleNames(row)" data-testid="rules-summary">{{ p('rulesMode') }} · {{ ruleNames(row) }}</span>
                       <span>{{ row.domestic ? 'CNY' : 'USD' }}</span>
                     </div>
                   </div>
@@ -350,7 +353,7 @@
       >
     </BaseDialog>
     <PriceCatalogEditor
-      v-if="dialog === 'edit'" :row="editing" :error="error" :busy="busy"
+      v-if="dialog === 'edit'" :row="editing" :rows="catalog?.rows" :error="error" :busy="busy"
       @save="saveModel" @reset="resetModel" @close="close"
     />
   </AppLayout>
@@ -365,6 +368,7 @@ import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAuthStore } from '@/stores/auth'
 import PriceCatalogEditor from '@/components/admin/PriceCatalogEditor.vue'
+import { priceErrorText } from '@/components/admin/priceRules/priceErrors'
 import {
   priceCatalogAPI as api,
   type PriceCatalog,
@@ -543,7 +547,11 @@ function openEdit(row?: PriceRow) {
   dialog.value = 'edit'
 }
 function failure(e: unknown) {
-  return typeof e === 'object' && e && 'message' in e ? String(e.message) : p('failed')
+  return priceErrorText(e, t)
+}
+function ruleNames(row: PriceRow) {
+  const { tiers = [], adjustments = [], min_charge } = row.tariff?.rules ?? {}
+  return [...tiers, ...adjustments].map(rule => rule.name).concat(min_charge == null ? [] : p('rules.minCharge')).join(' · ')
 }
 async function load() {
   const next = await api.get()
