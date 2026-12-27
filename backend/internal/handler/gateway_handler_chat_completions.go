@@ -556,7 +556,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 
 		// 提交 usage 记录。成功路径与"流中断但 Forward 已观测到 usage 的部分结果"
 		// 错误路径共用；failover 错误恒定 result=nil，不会重复计费。
-		submitForwardUsage := func(result *service.ForwardResult) {
+		forwardUsage := func(result *service.ForwardResult) {
 			logNonStreamDisconnectBilling(c, reqLog, nonStreamDrain, account, result)
 			h.apiKeyService.ObserveClaudeGroupAntiDistillationUsage(c.Request.Context(), apiKey, account, result, err, body)
 			userAgent := c.GetHeader("User-Agent")
@@ -743,7 +743,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			submitDelegatedUsage()
 			return
 		}
-		submitForwardUsage(result)
+		forwardUsage(result)
 		return
 	}
 }

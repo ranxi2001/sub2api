@@ -20,13 +20,13 @@ func (s *claudeResetHandlerStub) Query(context.Context, int64) (*service.ClaudeR
 	return &service.ClaudeResetCredits{Credits: []service.ClaudeResetCredit{}}, nil
 }
 
-func (s *claudeResetHandlerStub) Redeem(_ context.Context, _ int64, key string) (*service.ClaudeResetOutcome, error) {
+func (s *claudeResetHandlerStub) Redeem(_ context.Context, _ int64, key string) (*ClaudeResetOutcome, error) {
 	s.calls++
 	s.key = key
 	if key == "" {
 		return nil, service.ErrIdempotencyKeyRequired
 	}
-	return &service.ClaudeResetOutcome{Outcome: "reset", Cleared: []string{"five_hour"}}, nil
+	return &ClaudeResetOutcome{Outcome: "reset", Cleared: []string{"five_hour"}}, nil
 }
 
 func TestClaudeResetHandlerRedeemContract(t *testing.T) {
@@ -52,5 +52,11 @@ func TestClaudeResetHandlerRedeemContract(t *testing.T) {
 	w = httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/accounts/abc/claude/reset-credits/redeem", nil))
 	require.Equal(t, http.StatusBadRequest, w.Code)
+	require.Equal(t, 2, stub.calls)
+
+	h.SetClaudeResetCreditService(struct{ claudeResetReader }{stub})
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusServiceUnavailable, w.Code)
 	require.Equal(t, 2, stub.calls)
 }

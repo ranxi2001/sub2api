@@ -19,9 +19,9 @@ func (s *scopedClaudeResetStub) Query(context.Context, int64) (*service.ClaudeRe
 	s.queries++
 	return &service.ClaudeResetCredits{Eligible: true, AvailableCount: 1, Credits: []service.ClaudeResetCredit{{Label: "reset", ResetsLeft: 1}}}, nil
 }
-func (s *scopedClaudeResetStub) Redeem(context.Context, int64, string) (*service.ClaudeResetOutcome, error) {
+func (s *scopedClaudeResetStub) Redeem(context.Context, int64, string) (*ClaudeResetOutcome, error) {
 	s.redeems++
-	return &service.ClaudeResetOutcome{Outcome: "reset"}, nil
+	return &ClaudeResetOutcome{Outcome: "reset"}, nil
 }
 
 func TestScopedAdminClaudeResetQuery(t *testing.T) {

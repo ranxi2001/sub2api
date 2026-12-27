@@ -11,17 +11,20 @@ import (
 )
 
 type openAIResponsesIngressFields struct {
-	Model              string
-	ModelValid         bool
-	Stream             bool
-	StreamValid        bool
-	ServiceTier        gjson.Result
-	PreviousResponseID string
-	ReasoningEffort    string
-	ReasoningEffortTop string
-	OutputConfigEffort string
+	Model                     string
+	ModelValid                bool
+	Stream                    bool
+	StreamValid               bool
+	ServiceTier               gjson.Result
+	PreviousResponseID        string
+	ReasoningEffort           string
+	ReasoningEffortTop        string
+	OutputConfigEffort        string
+	HasExperimentalPersistent bool
 }
 
+// parseOpenAIResponsesIngressFields 单次只读扫描 /v1/responses 顶层入口字段，
+// 提取出的字符串全部 clone 断开对原始请求体的引用；ServiceTier 仅在本次同步校验期间使用。
 func parseOpenAIResponsesIngressFields(body []byte) openAIResponsesIngressFields {
 	fields := openAIResponsesIngressFields{StreamValid: true}
 	if len(body) == 0 {
@@ -73,6 +76,9 @@ func parseOpenAIResponsesIngressFields(body []byte) openAIResponsesIngressFields
 				fields.PreviousResponseID = strings.Clone(strings.TrimSpace(value.String()))
 			}
 		case "reasoning":
+			if !fields.HasExperimentalPersistent && value.Get("experimental.persistent").IsObject() {
+				fields.HasExperimentalPersistent = true
+			}
 			if seen&seenReasoning == 0 {
 				if effort := value.Get("effort"); effort.Exists() {
 					seen |= seenReasoning

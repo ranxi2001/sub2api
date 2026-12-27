@@ -1231,6 +1231,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				h.handleStreamingAwareError(c, http.StatusBadGateway, "api_error", "Cannot begin Anthropic passthrough after the response has started", true)
 				return
 			}
+			writerSizeBeforeForward := service.OpenAICompactKeepaliveAdjustedWrittenSize(c)
 			var probeResponse *probePenaltyResponse
 			if account.ProbePenaltyMinimum() > 0 {
 				if !h.gatewayService.ProbePenaltySettlementEnabled() {
@@ -1733,7 +1734,7 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 
 	// Use the same platform catalogs as allowlisted and Codex discovery.
 	if platform == service.PlatformOpenCodeGo || platform == service.PlatformOllamaCloud {
-		writeModelsList(c, platform, filter.FilterIDs(defaultModelIDsForPlatform(platform)))
+		writeModelsList(c, platform, filter.FilterIDs(service.DefaultModelIDsForPlatform(platform)))
 		return
 	}
 

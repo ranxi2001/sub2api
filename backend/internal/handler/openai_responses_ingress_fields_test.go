@@ -13,7 +13,7 @@ func TestParseOpenAIResponsesIngressFields(t *testing.T) {
 		"stream": true,
 		"service_tier": "fast",
 		"previous_response_id": " resp_abc ",
-		"reasoning": {"effort": " medium "},
+		"reasoning": {"effort": " medium ", "experimental": {"persistent": {}}},
 		"reasoning_effort": " high ",
 		"output_config": {"effort": " low "}
 	}`)
@@ -24,6 +24,7 @@ func TestParseOpenAIResponsesIngressFields(t *testing.T) {
 	require.True(t, fields.Stream)
 	require.Equal(t, "resp_abc", fields.PreviousResponseID)
 	require.Equal(t, "medium", fields.ReasoningEffort)
+	require.True(t, fields.HasExperimentalPersistent)
 	require.Equal(t, "high", fields.ReasoningEffortTop)
 	require.Equal(t, "low", fields.OutputConfigEffort)
 
@@ -59,6 +60,7 @@ func TestParseOpenAIResponsesIngressFields(t *testing.T) {
 	// Duplicate parent keys keep scanning until nested effort exists.
 	dupParent := parseOpenAIResponsesIngressFields([]byte(`{"model":"gpt-6.2-astra","reasoning":{},"reasoning":{"effort":"xhigh"},"output_config":null,"output_config":{"effort":"low"}}`))
 	require.Equal(t, "xhigh", dupParent.ReasoningEffort)
+	require.False(t, dupParent.HasExperimentalPersistent)
 	require.Equal(t, "low", dupParent.OutputConfigEffort)
 }
 
