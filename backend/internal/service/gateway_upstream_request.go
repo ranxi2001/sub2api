@@ -190,6 +190,27 @@ func (s *GatewayService) buildUpstreamRequest(ctx context.Context, c *gin.Contex
 	// base 取值同源（GetAnthropicProtocolBaseURL / GetBaseURL 协议化解析），仅
 	// 实际上游为 ollama.com 且映射后出站模型为 DeepSeek 系时压到 cap，详见 helper 注释。
 	body = clampOllamaCloudAnthropicMessagesMaxTokens(account, anthropicBase, body)
+	if ctx != nil && IsCNProvider(account.Platform) {
+		if _, bound := ctx.Value(openAIReasoningEffortPolicyContextKey{}).(openAIReasoningEffortPolicy); bound {
+			messages := c != nil && c.Request != nil && strings.HasSuffix(c.Request.URL.Path, "/messages")
+			hasEffort := strings.TrimSpace(gjson.GetBytes(body, "output_config.effort").String()) != ""
+			if messages && hasEffort {
+				if normalized, changed := NormalizeGLM53AnthropicThinking(body, modelID); changed {
+					body = normalized
+				}
+			}
+			capped, _, policyErr := applyFinalOpenAIReasoningEffortCeiling(ctx, account, body, modelID)
+			if policyErr != nil {
+				return nil, nil, policyErr
+			}
+			body = capped
+			if messages && !hasEffort {
+				if normalized, changed := NormalizeGLM53AnthropicThinking(body, modelID); changed {
+					body = normalized
+				}
+			}
+		}
+	}
 
 	setAnthropicToolMarkupScope(c, account, modelID, body)
 	upstreamCtx := withNonStreamUpstreamDrain(ctx, reqStream)
