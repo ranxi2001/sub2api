@@ -58,7 +58,7 @@
           <div>
             <span id="submit-label">{{ e('submit') }}</span>
             <div class="mt-1 flex gap-2">
-              <select v-model="draft.submit.method" class="input !w-24 shrink-0" :aria-label="e('method')"><option v-for="method in submitMethods" :key="method">{{ method }}</option></select>
+              <select v-model="draft.submit.method" class="input !w-28 shrink-0" :aria-label="e('method')"><option v-for="method in submitMethods" :key="method">{{ method }}</option></select>
               <input v-model.trim="draft.submit.path" class="input min-w-0 flex-1 font-mono text-xs" :class="wrong('submit')" aria-labelledby="submit-label" placeholder="/v1/videos" spellcheck="false" data-testid="api-submit" @change="tidyPath(draft.submit)" />
             </div>
             <p class="hint mt-1">{{ e('submitHint') }}</p>
@@ -84,7 +84,7 @@
             <div>
               <span id="query-label">{{ e('query') }}</span>
               <div class="mt-1 flex gap-2">
-                <select v-model="draft.query.method" class="input !w-24 shrink-0" :aria-label="e('method')"><option v-for="method in methods" :key="method">{{ method }}</option></select>
+                <select v-model="draft.query.method" class="input !w-28 shrink-0" :aria-label="e('method')"><option v-for="method in methods" :key="method">{{ method }}</option></select>
                 <input v-model.trim="draft.query.path" class="input min-w-0 flex-1 font-mono text-xs" :class="wrong('query')" aria-labelledby="query-label" placeholder="/v1/videos/{task_id}" spellcheck="false" data-testid="api-query" @change="tidyPath(draft.query)" />
               </div>
               <p class="hint mt-1">{{ t('customUpstream.editor.queryHint', { task: '{task_id}' }) }}</p>
@@ -95,7 +95,7 @@
               <div class="mt-2 space-y-2">
                 <p class="hint">{{ e('othersHint') }}</p>
                 <div v-for="(call, index) in draft.others" :key="call.key" class="flex gap-2">
-                  <select v-model="call.method" class="input !w-24 shrink-0" :aria-label="e('method')"><option v-for="method in methods" :key="method">{{ method }}</option></select>
+                  <select v-model="call.method" class="input !w-28 shrink-0" :aria-label="e('method')"><option v-for="method in methods" :key="method">{{ method }}</option></select>
                   <input v-model.trim="call.path" class="input min-w-0 flex-1 font-mono text-xs" :class="wrong('others')" placeholder="/v1/videos/{task_id}/cancel" :aria-label="e('others')" spellcheck="false" @change="tidyPath(call)" />
                   <button type="button" class="remove" :aria-label="t('common.delete')" @click="draft.others.splice(index, 1)"><Icon name="x" size="sm" aria-hidden="true" /></button>
                 </div>

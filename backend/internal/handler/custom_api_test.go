@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	middleware "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -206,6 +207,44 @@ func TestCustomAPISubmitFailures(t *testing.T) {
 	require.Equal(t, 200, w.Code)
 	require.Contains(t, w.Body.String(), "bad prompt")
 	require.Nil(t, tasks.task, "no task, no charge")
+}
+
+func TestCustomAPITriesRefusedAccountsLast(t *testing.T) {
+	h, slots, upstream := newCustomAPIHandler(t, &customAPITaskStore{})
+	status := map[int64]int{}
+	var order []int64
+	upstream.call = func(_ *http.Request, id int64) (*http.Response, error) {
+		order = append(order, id)
+		if status[id] == 0 {
+			status[id] = 401 // Every account refuses once.
+		}
+		return customAPIUpstreamAnswer(status[id], `{"data":{"id":"task-1"}}`), nil
+	}
+	submit := func() int {
+		order = nil
+		return callCustomAPI(h, "POST", "video/v1/videos/text2video", `{"input":{"model":"vendor-video"}}`).Code
+	}
+	require.Equal(t, 401, submit())
+	require.Len(t, order, 3)
+	last := order[2]
+	status[last] = 200
+	require.Equal(t, 200, submit(), "paused accounts are still better than none")
+	require.Equal(t, 200, submit())
+	require.Equal(t, []int64{last}, order, "the others wait")
+	slots.assertReleased(t)
+}
+
+func TestCustomAPIRefusesModelsWithoutPrice(t *testing.T) {
+	h, slots, upstream := newCustomAPIHandler(t, &customAPITaskStore{})
+	// Only the balance check stays off. The gateway has no prices at all.
+	h.billingCacheService = service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, &config.Config{RunMode: config.RunModeSimple}, nil)
+	t.Cleanup(h.billingCacheService.Stop)
+	h.cfg.RunMode = config.RunModeStandard
+	w := callCustomAPI(h, "POST", "video/v1/videos/text2video", `{"input":{"model":"vendor-video"}}`)
+	require.Equal(t, 400, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), "model_price_missing")
+	require.Zero(t, upstream.calls, "the upstream would charge for it")
+	slots.assertReleased(t)
 }
 
 func TestCustomAPIAccess(t *testing.T) {

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/sjson"
 )
@@ -216,6 +217,44 @@ func CustomAPIRetryable(status int) bool {
 	return false
 }
 
+type customAPIPause struct {
+	api     string
+	account int64
+}
+
+// PauseAccount remembers for a while that the upstream refused an account, so
+// that the next calls try the others first. It only concerns this interface:
+// the account's other work may go well, and the refusal may come from a mistake
+// in the settings of the interface. A success ends the pause.
+func (s *CustomUpstreamService) PauseAccount(api string, account int64, resp *http.Response) {
+	key := customAPIPause{api, account}
+	if resp.StatusCode < 300 {
+		s.pauses.Delete(key)
+		return
+	}
+	pause := 5 * time.Minute
+	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+		pause = 30 * time.Second
+		if wait, ok := parseUpstreamRetryAfterDelay(resp.Header, nil); ok && wait < 10*time.Minute {
+			pause = wait
+		}
+	}
+	s.pauses.Store(key, time.Now().Add(pause))
+}
+
+// PausedAccounts are the accounts to try last.
+func (s *CustomUpstreamService) PausedAccounts(api string) (accounts []int64) {
+	s.pauses.Range(func(key, until any) bool {
+		if pause := key.(customAPIPause); time.Now().After(until.(time.Time)) {
+			s.pauses.CompareAndDelete(key, until)
+		} else if pause.api == api {
+			accounts = append(accounts, pause.account)
+		}
+		return true
+	})
+	return accounts
+}
+
 // customAPICost charges a measured quantity by the price of the first model
 // that has one.
 func (s *OpenAIGatewayService) customAPICost(ctx context.Context, apiKey *APIKey, models []string, meter CustomAPIMeter, tokens UsageTokens, multiplier float64, at time.Time) (*CostBreakdown, error) {
@@ -224,6 +263,9 @@ func (s *OpenAIGatewayService) customAPICost(ctx context.Context, apiKey *APIKey
 		return nil, err
 	}
 	applyModelBillingMultiplier(cost, s.settingService.modelBillingConfigForUsage(ctx), model, apiKey.GroupID)
+	if meter.Kind != CustomAPIPerToken {
+		cost.BillingMode = string(BillingModePerRequest)
+	}
 	if meter.Kind == CustomAPIPerUnit {
 		// The usage log shows this beside the price.
 		cost.addPricingRule(strings.TrimSpace(strconv.FormatFloat(math.Round(meter.Units*1000)/1000, 'f', -1, 64) + " " + meter.Unit))
@@ -231,8 +273,46 @@ func (s *OpenAIGatewayService) customAPICost(ctx context.Context, apiKey *APIKey
 	return cost, nil
 }
 
+// CustomAPIPriced is false when a finished call could not be charged. The
+// upstream charges for it all the same, so it must not start.
+func (s *OpenAIGatewayService) CustomAPIPriced(ctx context.Context, apiKey *APIKey, originalModel, model, upstreamModel string, expected CustomAPIMeter) bool {
+	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
+		return true
+	}
+	_, _, models := openAIUsageBillingModels(CustomAPIResult(model, upstreamModel, expected), ChannelUsageFields{OriginalModel: originalModel, ChannelMappedModel: model})
+	return s.chargesFor(ctx, apiKey, models, expected.Kind)
+}
+
+// chargesFor also finds prices of another kind. A card with prices per token
+// would make every call free that is measured in seconds.
+func (s *OpenAIGatewayService) chargesFor(ctx context.Context, apiKey *APIKey, models []string, kind string) bool {
+	if s.billingService == nil {
+		return false
+	}
+	price := func(kind string) (float64, error) {
+		meter := CustomAPIMeter{Kind: kind, Units: 1}
+		if kind == CustomAPIPerToken {
+			meter = CustomAPIMeter{Kind: kind, Input: 1000, Output: 1000}
+		}
+		cost, _, err := customAPICost(ctx, s.billingService, s.resolver, apiKey, models, meter, CustomAPIResult("", "", meter).Usage.billingUsageTokens(), 1, time.Now())
+		if err != nil {
+			return 0, err
+		}
+		return cost.TotalCost, nil
+	}
+	amount, err := price(kind)
+	if err != nil || amount > 0 || kind == CustomAPIPerToken {
+		return err == nil
+	}
+	amount, err = price(CustomAPIPerToken)
+	return err == nil && amount == 0
+}
+
 // QuoteCustomAPI is the price of a quantity without any group's multiplier.
 func (s *OpenAIGatewayService) QuoteCustomAPI(ctx context.Context, model string, meter CustomAPIMeter) (*CostBreakdown, error) {
+	if !s.chargesFor(ctx, nil, []string{model}, meter.Kind) {
+		return nil, ErrModelPricingUnavailable
+	}
 	usage := CustomAPIResult(model, model, meter).Usage
 	cost, _, err := customAPICost(ctx, s.billingService, s.resolver, nil, []string{model}, meter, usage.billingUsageTokens(), 1, time.Now())
 	return cost, err

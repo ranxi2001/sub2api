@@ -111,14 +111,28 @@ export const rewriteExamples = {
 } satisfies Record<string, Partial<RewriteRule>>
 export type RewriteExampleName = keyof typeof rewriteExamples
 
-/** Marks the lines of the result that the request did not have. */
-export function changedLines(before: string, after: string): { text: string; changed: boolean }[] {
-  const plain = (line: string) => line.replace(/,$/, '')
-  const left = new Map<string, number>()
-  for (const line of before.split('\n')) left.set(plain(line), (left.get(plain(line)) ?? 0) + 1)
-  return after.split('\n').map(text => {
-    const count = left.get(plain(text)) ?? 0
-    left.set(plain(text), count - 1)
-    return { text, changed: count <= 0 }
-  })
+export interface ChangedLine { text: string; change?: 'added' | 'removed' }
+
+/** Compares two texts line by line. A comma at the end does not count. */
+export function changedLines(before: string, after: string): ChangedLine[] {
+  const left = before.split('\n')
+  const right = after.split('\n')
+  if (left.length * right.length > 400_000) return right.map(text => ({ text }))
+  const same = (a: number, b: number) => left[a].replace(/,$/, '') === right[b].replace(/,$/, '')
+  // common[a][b] is how many lines the rests from a and b share.
+  const common = Array.from({ length: left.length + 1 }, () => new Uint32Array(right.length + 1))
+  for (let a = left.length - 1; a >= 0; a--) {
+    for (let b = right.length - 1; b >= 0; b--) common[a][b] = same(a, b) ? common[a + 1][b + 1] + 1 : Math.max(common[a + 1][b], common[a][b + 1])
+  }
+  const out: ChangedLine[] = []
+  let a = 0
+  let b = 0
+  while (a < left.length || b < right.length) {
+    if (a < left.length && b < right.length && same(a, b)) {
+      out.push({ text: right[b++] })
+      a++
+    } else if (a < left.length && (b === right.length || common[a + 1][b] >= common[a][b + 1])) out.push({ text: left[a++], change: 'removed' })
+    else out.push({ text: right[b++], change: 'added' })
+  }
+  return out
 }

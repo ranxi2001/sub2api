@@ -149,7 +149,7 @@ describe('request rewriting', () => {
     const { wrapper, get } = await open('rewrites')
     expect(wrapper.find('[data-testid="rewrite-bar"]').exists()).toBe(false)
     await get('rewrite-example-priority').trigger('click')
-    api.previewRewrites.mockResolvedValue({ matched: ['Fast requests get priority'], headers: { 'x-priority': 'fast' }, body: { model: 'gpt-5.4', input: 'Hello', stream: true, service_tier: 'priority' } })
+    api.previewRewrites.mockResolvedValue({ matched: ['Fast requests get priority'], headers: { 'x-beta': 'on' }, body: { model: 'gpt-5.4', stream: true, service_tier: 'priority' } })
     await get('add-change').trigger('click')
     const second = wrapper.findAll('[data-testid="rewrite-change"]')[1]
     await second.get('[data-testid="change-key"]').setValue('max_output_tokens')
@@ -165,7 +165,8 @@ describe('request rewriting', () => {
       rules: [expect.objectContaining(rule)], headers: { 'x-priority': 'fast' }, body: { model: 'gpt-5.4', input: 'Hello', stream: true }, host: undefined
     })
     expect(get('preview-matched').text()).toContain('Fast requests get priority')
-    expect(wrapper.findAll('[data-testid="changed-line"]').map(line => line.text())).toEqual(['"service_tier": "priority"'])
+    expect(wrapper.findAll('[data-testid="added-line"]').map(line => line.text())).toEqual(['x-beta: on', '"service_tier": "priority"'])
+    expect(get('removed-line').text()).toBe('"input": "Hello",')
     await get('rewrite-save').trigger('click')
     await flushPromises()
     expect(api.saveRewrites).toHaveBeenCalledWith({ revision: 'w1', items: [rule] })

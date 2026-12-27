@@ -128,8 +128,11 @@ describe('rewrite drafts', () => {
     expect(problem({ key: 'a', action: 'rename' })).toEqual([1, 'to'])
   })
 
-  it('marks the lines that a rule changed', () => {
-    const lines = changedLines('{\n  "a": 1\n}', '{\n  "a": 1,\n  "service_tier": "priority"\n}')
-    expect(lines.filter(line => line.changed).map(line => line.text)).toEqual(['  "service_tier": "priority"'])
+  it('compares the request with the result', () => {
+    const lines = changedLines('{\n  "a": 1,\n  "b": 2\n}', '{\n  "a": 1,\n  "service_tier": "priority"\n}')
+    expect(lines).toEqual([
+      { text: '{' }, { text: '  "a": 1,' }, { text: '  "b": 2', change: 'removed' }, { text: '  "service_tier": "priority"', change: 'added' }, { text: '}' }
+    ])
+    expect(changedLines('a\nb', 'a,\nb').some(line => line.change)).toBe(false)
   })
 })

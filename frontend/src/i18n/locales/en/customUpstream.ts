@@ -192,11 +192,12 @@ export default {
     tokens: 'Pick the field with the input or output tokens.',
   },
   rewrite: {
-    intro: 'Add, change or remove parameters and headers by condition just before a request goes upstream. Conditions look at the customer\'s original request, so a pricing rule can use the same field and the speed-up matches its price.',
+    intro: 'Add, change or remove parameters and headers by condition just before a request goes upstream. Conditions look at the customer\'s original request.',
     add: 'New rule',
     examplesLabel: 'Examples',
     examples: { priority: 'Fast requests get priority', fallback: 'Medium effort by default', unsupported: 'Drop an unsupported parameter', rename: 'Rename a parameter', forward: 'Pass a header on' },
     empty: 'No rules yet. Requests are passed on as they are.',
+    tierHint: 'The service tier also decides the price: by default the priority tier costs the model\'s Fast multiplier. For another multiplier, add a rule for the service tier to the model\'s price card. Do not add one for the same header as well, or the customer pays twice.',
     order: 'Rules run from top to bottom. Later ones see what earlier ones changed.',
     unnamed: 'Unnamed',
     switch: 'Enabled',

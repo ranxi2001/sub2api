@@ -1,5 +1,5 @@
 <template>
-  <section class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_26rem]">
+  <section class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
     <div class="min-w-0 space-y-4">
       <p class="max-w-3xl text-sm text-gray-600 dark:text-dark-200">{{ e('intro') }}</p>
       <div class="flex flex-wrap items-center gap-1.5">
@@ -97,7 +97,7 @@
           <p v-if="previewProblem" class="mt-1 text-xs text-amber-700 dark:text-amber-300" data-testid="preview-problem">{{ previewProblem }}</p>
           <template v-else-if="preview">
             <p class="mt-1 text-xs text-gray-500 dark:text-dark-300" data-testid="preview-matched">{{ preview.matched.length ? t('customUpstream.rewrite.matched', { names: preview.matched.join('、') }) : e('noneMatched') }}</p>
-            <pre class="mt-2 max-h-80 overflow-auto rounded-lg bg-gray-50 py-2 font-mono text-xs leading-5 dark:bg-dark-900/60"><span v-for="(line, index) in resultLines" :key="index" class="block px-3" :class="{ added: line.changed }" :data-testid="line.changed ? 'changed-line' : undefined">{{ line.text || ' ' }}</span></pre>
+            <pre class="mt-2 max-h-80 overflow-auto rounded-lg bg-gray-50 py-2 font-mono text-xs leading-5 dark:bg-dark-900/60"><span v-for="(line, index) in resultLines" :key="index" class="block px-3" :class="line.change" :data-testid="line.change && line.change + '-line'">{{ line.text || ' ' }}</span></pre>
           </template>
         </div>
       </div>
@@ -122,7 +122,7 @@ import AccountSearch from './AccountSearch.vue'
 import RewriteChanges from './RewriteChanges.vue'
 import { upstreamErrorText } from './customApiText'
 import { parseJson } from './jsonFields'
-import { buildRules, changedLines, draftRule, rewriteExamples, rewriteFields, RewriteProblem, type DraftRule, type RewriteExampleName } from './rewriteDraft'
+import { buildRules, changedLines, draftRule, rewriteExamples, rewriteFields, RewriteProblem, type ChangedLine, type DraftRule, type RewriteExampleName } from './rewriteDraft'
 
 const { t, te, locale } = useI18n()
 const e = (key: string) => t('customUpstream.rewrite.' + key)
@@ -216,7 +216,6 @@ async function save() {
 const sample = reactive({ headers: '', host: '', body: JSON.stringify({ model: 'gpt-5.4', input: 'Hello', stream: true }, null, 2) })
 const preview = ref<RewritePreview>()
 const previewProblem = ref('')
-const headerLines = (headers: Record<string, string>) => Object.entries(headers).map(([key, value]) => `${key}: ${value}`).sort()
 function sampleHeaders(): Record<string, string> {
   const out: Record<string, string> = {}
   for (const line of sample.headers.split('\n')) {
@@ -225,13 +224,13 @@ function sampleHeaders(): Record<string, string> {
   }
   return out
 }
-const resultLines = computed(() => {
-  if (!preview.value) return []
-  const before = headerLines(sampleHeaders()).map(line => line.toLowerCase())
-  const headers = headerLines(preview.value.headers).map(text => ({ text, changed: !before.includes(text.toLowerCase()) }))
-  const body = parseJson(sample.body)
-  const lines = preview.value.body === undefined ? [] : changedLines(body ? JSON.stringify(body.value, null, 2) : '', JSON.stringify(preview.value.body, null, 2))
-  return headers.length && lines.length ? [...headers, { text: '', changed: false }, ...lines] : [...headers, ...lines]
+// The gateway names only the headers that a rule sets. Others go upstream as usual.
+const resultLines = computed<ChangedLine[]>(() => {
+  const { headers = {}, body } = preview.value ?? {}
+  const set = Object.entries(headers).map(([key, value]): ChangedLine => ({ text: `${key}: ${value}`, change: 'added' })).sort((a, b) => a.text.localeCompare(b.text))
+  const before = parseJson(sample.body)
+  const lines = body === undefined ? [] : changedLines(before ? JSON.stringify(before.value, null, 2) : '', JSON.stringify(body, null, 2))
+  return set.length && lines.length ? [...set, { text: '' }, ...lines] : [...set, ...lines]
 })
 let timer: ReturnType<typeof setTimeout> | undefined
 let round = 0
@@ -296,4 +295,5 @@ defineExpose({ dirty })
 .icon { @apply flex h-9 w-8 shrink-0 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent dark:text-dark-300 dark:hover:bg-dark-700; }
 .tag { @apply inline-flex items-center gap-1 rounded-md bg-gray-100 px-2 py-0.5 text-xs dark:bg-dark-700; }
 .added { @apply bg-emerald-100/80 text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-100; }
+.removed { @apply bg-red-50 text-red-800 line-through dark:bg-red-500/15 dark:text-red-200; }
 </style>

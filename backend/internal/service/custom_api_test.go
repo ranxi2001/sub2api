@@ -307,6 +307,17 @@ func TestCustomAPICost(t *testing.T) {
 	}
 	group := &Group{ID: 3, RateMultiplier: 2}
 	key := &APIKey{GroupID: &group.ID, Group: group}
+	for _, meter := range []CustomAPIMeter{{Kind: "units", Unit: "second"}, {Kind: "request", Units: 1}, {Kind: "tokens"}} {
+		s := price(&CatalogTariff{Mode: "per_request", PerRequest: catalogUSD(0.1)})
+		require.True(t, s.CustomAPIPriced(context.Background(), key, "vendor-video", "vendor-video", "vendor-video", meter), meter.Kind)
+		require.True(t, s.CustomAPIPriced(context.Background(), key, "alias", "alias", "vendor-video", meter), "the settlement also tries the upstream's name")
+		require.False(t, s.CustomAPIPriced(context.Background(), key, "nope", "nope", "nope", meter), meter.Kind)
+	}
+	perToken := price(nil)
+	require.True(t, perToken.CustomAPIPriced(context.Background(), key, "vendor-video", "vendor-video", "vendor-video", CustomAPIMeter{Kind: "tokens"}))
+	require.False(t, perToken.CustomAPIPriced(context.Background(), key, "vendor-video", "vendor-video", "vendor-video", CustomAPIMeter{Kind: "units"}), "seconds would cost nothing")
+	_, err := perToken.QuoteCustomAPI(context.Background(), "vendor-video", CustomAPIMeter{Kind: "units", Units: 5})
+	require.ErrorIs(t, err, ErrModelPricingUnavailable)
 	perSecond := price(&CatalogTariff{Mode: "per_request", PerRequest: catalogUSD(0.1)})
 	cost, err := perSecond.customAPICost(context.Background(), key, []string{"unknown-model", "vendor-video"}, CustomAPIMeter{Kind: "units", Unit: "second", Units: 7.5}, UsageTokens{}, 2, time.Now())
 	require.NoError(t, err)

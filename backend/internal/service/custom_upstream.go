@@ -40,6 +40,7 @@ type CustomUpstreamService struct {
 	mu       sync.Mutex // Loads and saves.
 	loading  atomic.Bool
 	snapshot atomic.Pointer[customUpstreamSnapshot]
+	pauses   sync.Map // customAPIPause to the time.Time when it ends.
 }
 
 type customUpstreamSnapshot struct {

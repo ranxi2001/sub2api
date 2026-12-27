@@ -201,7 +201,9 @@ func (h *OpenAIGatewayHandler) submitCustomAPI(c *gin.Context, reqLog *zap.Logge
 	if apiKey.Group.Platform == service.PlatformComposite {
 		ctx = service.WithResolvedTargetPlatform(service.WithoutCompositeRouteContext(ctx), service.PlatformOpenAI)
 	}
-	account, resp, answer, sent, release := h.sendCustomSubmit(c, ctx, reqLog, api, apiKey, model, call, streamStarted)
+	account, resp, answer, sent, release := h.sendCustomSubmit(c, ctx, reqLog, api, apiKey, model, call, streamStarted, func(upstreamModel string) bool {
+		return h.gatewayService.CustomAPIPriced(ctx, apiKey, originalModel, model, upstreamModel, expected)
+	})
 	defer release()
 	if account == nil {
 		return
@@ -264,11 +266,16 @@ func (h *OpenAIGatewayHandler) submitCustomAPI(c *gin.Context, reqLog *zap.Logge
 // means that the customer has an answer already. The answer is nil for a
 // response that has to be streamed.
 func (h *OpenAIGatewayHandler) sendCustomSubmit(c *gin.Context, ctx context.Context, reqLog *zap.Logger, api *service.CustomAPIRoute,
-	apiKey *service.APIKey, model string, call service.CustomAPIRequest, streamStarted *bool,
+	apiKey *service.APIKey, model string, call service.CustomAPIRequest, streamStarted *bool, priced func(upstreamModel string) bool,
 ) (account *service.Account, resp *http.Response, answer []byte, sent service.CustomAPIRequest, release func()) {
 	release = func() {}
-	failed := make(map[int64]struct{})
-	attempts := h.maxAccountSwitches
+	// Accounts that the upstream refused a moment ago come last.
+	paused := h.customUpstream.PausedAccounts(api.ID)
+	failed := make(map[int64]struct{}, len(paused))
+	for _, id := range paused {
+		failed[id] = struct{}{}
+	}
+	refusals, attempts := 0, h.maxAccountSwitches
 	if attempts <= 0 {
 		attempts = 3
 	}
@@ -284,6 +291,13 @@ func (h *OpenAIGatewayHandler) sendCustomSubmit(c *gin.Context, ctx context.Cont
 		if err != nil || selection == nil || selection.Account == nil {
 			if failoverClientGone(c) {
 				return nil, nil, nil, call, release
+			}
+			if len(paused) > 0 {
+				for _, id := range paused {
+					delete(failed, id)
+				}
+				paused = nil
+				continue
 			}
 			if refused != nil {
 				h.gatewayService.WriteCustomAPIResponse(c, refused, refusal)
@@ -319,6 +333,12 @@ func (h *OpenAIGatewayHandler) sendCustomSubmit(c *gin.Context, ctx context.Cont
 		sent = call
 		upstreamModel := candidate.GetMappedModel(model)
 		sent.Model, sent.UpstreamModel = model, upstreamModel
+		if !priced(upstreamModel) {
+			accountRelease()
+			reqLog.Warn("custom_api.no_price", zap.String("model", model), zap.String("upstream_model", upstreamModel))
+			h.errorResponse(c, http.StatusBadRequest, "model_price_missing", "This model has no price for this interface yet. Ask the administrator to set one")
+			return nil, nil, nil, call, release
+		}
 		if sent.Parts, sent.Body, err = api.WithModel(call.Match, call.Body, upstreamModel); err != nil {
 			accountRelease()
 			h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "The model name cannot be used here")
@@ -342,6 +362,7 @@ func (h *OpenAIGatewayHandler) sendCustomSubmit(c *gin.Context, ctx context.Cont
 		}
 		if resp.StatusCode < 300 {
 			h.gatewayService.ReportOpenAIAccountScheduleResult(candidate, upstreamModel, true, nil)
+			h.customUpstream.PauseAccount(api.ID, candidate.ID, resp)
 			return candidate, resp, answer, sent, accountRelease
 		}
 		accountRelease()
@@ -352,8 +373,10 @@ func (h *OpenAIGatewayHandler) sendCustomSubmit(c *gin.Context, ctx context.Cont
 		}
 		h.gatewayService.ReportOpenAIAccountScheduleResult(candidate, upstreamModel, false, nil, fmt.Errorf("custom interface upstream status %d", resp.StatusCode))
 		reqLog.Warn("custom_api.upstream_refused", zap.Int64("account_id", candidate.ID), zap.Int("upstream_status", resp.StatusCode))
+		h.customUpstream.PauseAccount(api.ID, candidate.ID, resp)
 		failed[candidate.ID] = struct{}{}
-		if refused, refusal = resp, answer; !service.CustomAPIRetryable(resp.StatusCode) || len(failed) > attempts {
+		refusals++
+		if refused, refusal = resp, answer; !service.CustomAPIRetryable(resp.StatusCode) || refusals > attempts {
 			h.gatewayService.WriteCustomAPIResponse(c, resp, answer)
 			return nil, nil, nil, call, release
 		}
