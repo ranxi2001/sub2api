@@ -64,7 +64,6 @@ type openAIReasoningEffortPolicy struct {
 	mappings     []ReasoningEffortMapping
 	requestModel string
 }
-}
 
 // ReasoningEffortOverLimitError is returned when a group policy is set to deny
 // requests whose explicit reasoning effort exceeds the ceiling.
@@ -485,6 +484,7 @@ func IsRequestedReasoningEffortInspected(ctx context.Context) bool {
 	}
 	inspected, _ := ctx.Value(requestedReasoningEffortInspectedContextKey{}).(bool)
 	return inspected
+}
 
 func WithRawRequestedReasoningEffort(ctx context.Context, body []byte) context.Context {
 	if ctx == nil {
@@ -621,6 +621,7 @@ func WithAPIKeyOpenAIReasoningEffortPolicy(ctx context.Context, forced, maxEffor
 // precedence and model-scoped mappings in the shared policy implementation.
 func applyOpenAIReasoningEffortPolicyForGLMFromContext(ctx context.Context, body []byte, _ string) ([]byte, bool, error) {
 	return ApplyOpenAIReasoningEffortPolicyFromContext(ctx, body)
+}
 
 func applyFinalOpenAIReasoningEffortCeiling(ctx context.Context, account *Account, body []byte, upstreamModel string) ([]byte, bool, error) {
 	if ctx == nil || account == nil || !IsCNProvider(account.Platform) {
@@ -714,12 +715,12 @@ func applyMessagesConvertedReasoningEffortPolicy(ctx context.Context, account *A
 		}
 	}
 	return updated, changed, nil
+}
 
 // applyReasoningEffortPolicyForModel adapts the upstream call shape onto the
 // fork policy core (which also carries the GPT-6.3 persistent-effort mode).
 func applyReasoningEffortPolicyForModel(body []byte, maxEffort string, mappings []ReasoningEffortMapping, overLimit, requestModel string, requested *string) ([]byte, bool, error) {
 	return applyReasoningEffortPolicy(body, requestModel, maxEffort, mappings, overLimit, false)
-}
 }
 
 func mapReasoningEffort(raw string, mappings []ReasoningEffortMapping, requestModel string) (string, bool) {

@@ -2373,6 +2373,10 @@ func TestOpsErrorLoggerMiddleware_UserBalanceIsolation(t *testing.T) {
 				require.Equal(t, "billing_error", job.entry.ErrorType)
 				require.Nil(t, job.entry.AccountID)
 			}
+		})
+	}
+}
+
 func TestParseOpsSSEFailure_UpstreamStreamTransportErrors(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -2441,6 +2445,8 @@ func TestLogOpsStreamError_UserBalanceClearsAccountAttribution(t *testing.T) {
 	require.Nil(t, entry.UpstreamStatusCode)
 	require.Empty(t, entry.UpstreamModel)
 	require.Empty(t, entry.UpstreamEndpoint)
+}
+
 func TestOpsErrorLoggerMiddleware_UpstreamStreamTransportErrorsAttributedToProvider(t *testing.T) {
 	tests := []struct {
 		name    string
