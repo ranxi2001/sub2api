@@ -448,8 +448,8 @@ func TestOpenAIResponsesHTTPPassthrough_CompositeRouteRecordsUpstreamModelAndMap
 			usageLog := <-usageRepo.created
 			require.Equal(t, tc.publicModel, usageLog.RequestedModel)
 			require.Equal(t, tc.upstreamModel, usageLog.Model)
-			require.NotNil(t, usageLog.UpstreamModel)
-			require.Equal(t, tc.upstreamModel, *usageLog.UpstreamModel)
+			require.Nil(t, usageLog.UpstreamModel)
+			require.Equal(t, tc.upstreamModel, c.GetString(service.OpsUpstreamModelKey))
 			require.NotNil(t, usageLog.UpstreamResponseModel)
 			require.Equal(t, tc.upstreamModel, *usageLog.UpstreamResponseModel)
 			require.NotNil(t, usageLog.UpstreamModelMismatch)
@@ -457,8 +457,9 @@ func TestOpenAIResponsesHTTPPassthrough_CompositeRouteRecordsUpstreamModelAndMap
 
 			adminLog := dto.UsageLogFromServiceAdmin(usageLog)
 			require.Equal(t, tc.publicModel, adminLog.Model)
-			require.NotNil(t, adminLog.UpstreamModel)
-			require.Equal(t, tc.upstreamModel, *adminLog.UpstreamModel)
+			require.Nil(t, adminLog.UpstreamModel)
+			require.Equal(t, usageLog.UpstreamResponseModel, adminLog.UpstreamResponseModel)
+			require.Equal(t, usageLog.UpstreamModelMismatch, adminLog.UpstreamModelMismatch)
 			if tc.wantChain == "" {
 				require.Nil(t, usageLog.ModelMappingChain)
 				require.Nil(t, adminLog.ModelMappingChain)
