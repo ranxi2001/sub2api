@@ -136,6 +136,11 @@ func nextPlanRun(plan *ScheduledTestPlan, now time.Time) (time.Time, error) {
 		cfg.QualityModelActions = nil
 		cfg.RandomQuestion = nil
 		cfg.Ciallo = nil
+		cfg.Dog = nil
+		cfg.ProbeScore = nil
+		if cfg.ProbeMonitor || cfg.Caliber != "" || cfg.QuestionKind == QualityDogQuestionKind {
+			return time.Time{}, fmt.Errorf("account probes are managed by the probe monitor")
+		}
 		if cfg.QuestionKind == QualityCialloQuestionKind {
 			if cfg.Quality == nil {
 				return time.Time{}, fmt.Errorf("ciallo requires a quality rule")

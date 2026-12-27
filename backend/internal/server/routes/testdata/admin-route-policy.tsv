@@ -47,6 +47,11 @@ POST	/api/v1/admin/account-quality-plans/:id/run	write	admin	none	false	true	-
 GET	/api/v1/admin/account-quality-presets	read	admin	none	false	true	-
 POST	/api/v1/admin/account-quality-presets	write	admin	none	false	true	-
 PUT	/api/v1/admin/account-quality-presets/:id	write	admin	none	false	true	-
+GET	/api/v1/admin/account-quality-probes	read	admin	none	false	true	-
+PUT	/api/v1/admin/account-quality-probes	write	admin	none	false	true	-
+POST	/api/v1/admin/account-quality-probes/deep/:id	write	admin	none	false	true	-
+GET	/api/v1/admin/account-quality-probes/records/:id	read	admin	none	false	true	-
+GET	/api/v1/admin/account-quality-probes/states	read	admin	none	false	true	-
 GET	/api/v1/admin/account-quality-results	read	admin	none	false	true	-
 GET	/api/v1/admin/account-quality-strict-patrol	read	admin	none	false	true	-
 PUT	/api/v1/admin/account-quality-strict-patrol	write	admin	none	false	true	-

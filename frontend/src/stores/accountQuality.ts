@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 import { useAuthStore } from './auth'
+import { listProbeStates, type ProbeState } from '@/api/admin/accountQuality'
 import { listQualityPlans, listQualityOperations, listQualityTemplates, listQualityPresets, type QualityOperation, type QualityRuleTemplate, type QualityRulePreset } from '@/api/admin/accountQuality'
 import { getAllIncludingInactive } from '@/api/admin/groups'
 import type { AdminGroup, ScheduledTestPlan } from '@/types'
@@ -8,6 +9,13 @@ import type { AdminGroup, ScheduledTestPlan } from '@/types'
 // Session-only summaries survive route navigation. Answer bodies stay in the detail drawer.
 export const useAccountQualityStore = defineStore('accountQuality', () => {
   const auth = useAuthStore()
+  const probeStates = ref<ProbeState[]>([])
+  let probeVersion = 0
+  async function refreshProbes() {
+    const version = ++probeVersion
+    const rows = await listProbeStates()
+    if (version === probeVersion) probeStates.value = rows.filter(row => row.caliber === 'direct_serial')
+  }
   const plans = ref<ScheduledTestPlan[]>([]), groups = ref<AdminGroup[]>([]), templates = ref<QualityRuleTemplate[]>([])
   const presets = ref<QualityRulePreset[]>([]), presetsLoading = ref(false), presetsError = ref('')
   const operations = ref<QualityOperation[]>([]), cursor = ref(0)
@@ -21,6 +29,7 @@ export const useAccountQualityStore = defineStore('accountQuality', () => {
   const errorText = (e: unknown) => e instanceof Error ? e.message : 'qualityOps.error'
 
   function reset() {
+    probeVersion++; probeStates.value = []
     ruleVersion++; operationVersion++; groupVersion++; presetVersion++
     presets.value = []; presetsLoading.value = false; presetsError.value = ''
     plans.value = []; groups.value = []; templates.value = []; operations.value = []; cursor.value = 0
@@ -92,6 +101,6 @@ export const useAccountQualityStore = defineStore('accountQuality', () => {
   }
   return { plans, groups, templates, operations, cursor, rulesLoaded, operationsLoaded, rulesLoading, operationsLoading, moreLoading,
     rulesError, operationsError, groupsError, updatedAt, search, selectedPlanId, operationFilter,
-    presets, presetsLoading, presetsError, refreshPresets,
+    presets, presetsLoading, presetsError, refreshPresets, probeStates, refreshProbes,
     refresh, refreshRules, refreshGroups, refreshOperations, reset }
 })

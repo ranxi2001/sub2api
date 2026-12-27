@@ -23,6 +23,13 @@ export default {
     "busy": "A test is already running for this account",
     "storage": "Browser history is unavailable"
   },
+  "probe": {
+    "title": "Account probe monitor", "hint": "Direct per-account observations only. No scheduling or group changes. One request per round, at most one ciallo per account per hour.",
+    "config": "Configuration", "enabled": "Enable low-cost probes", "interval_seconds": "Interval (30–600 seconds)", "window_samples": "Valid dog sample window", "ciallo_every_n_runs": "Replace every Nth round with ciallo", "max_results": "Records retained per account", "max_concurrency": "Global concurrency limit",
+    "save": "Save probe settings", "saved": "Probe settings saved", "empty": "No probe data yet", "deep": "High-cost reasoning · manual only", "run": "Run deep check", "confirm": "Send 20 high-effort requests to {name}? This uses quota.", "queued": "Deep check queued", "manual": "Manual trigger", "history": "Deep check history", "refresh": "Refresh results",
+    "account": "Account", "score": "Latest quality score", "grade": "Grade", "rate": "Dog hit rate (n)", "success": "Completion rate", "latency": "Mean latency", "updated": "Updated", "trend": "Trend", "today": "Today", "day": "24 hours", "week": "7 days", "complete": "Completed", "records": "Recent records", "time": "Beijing time", "kind": "Probe", "verdict": "Verdict", "duration": "Latency", "excerpt": "Answer excerpt",
+    "healthy": "Healthy", "attention": "Watch", "suspected": "Suspected degradation", "degraded": "Degraded", "unknown": "Inconclusive", "dog": "Dog bark", "wozai": "I'm here", "other": "Other", "matched": "Matched", "unmatched": "Not matched", "incomplete": "Incomplete"
+  },
   "strictPatrol": {
     "title": "Strict Quality Patrol",
     "hint": "Patrols only groups carrying a strict no-degradation promise: every account in a selected group is tested alike with candy questions plus a reasoning-token check. Accounts failing several consecutive rounds are removed from that group only (scheduling is never disabled and other groups are unaffected), and are added back automatically once a later round passes.",

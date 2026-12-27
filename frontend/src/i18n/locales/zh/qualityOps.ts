@@ -23,6 +23,13 @@ export default {
     "busy": "此账号已有检测在进行",
     "storage": "浏览器无法读写检测历史"
   },
+  "probe": {
+    "title": "账号探针监控", "hint": "直连单账号 · 仅观察，不调整调度或分组。每轮一发，ciallo 每账号每小时至多一次。",
+    "config": "配置面板", "enabled": "启用低成本探针", "interval_seconds": "间隔（30–600 秒）", "window_samples": "有效大狗样本窗口", "ciallo_every_n_runs": "每 N 轮替换为 ciallo", "max_results": "每账号保留记录数", "max_concurrency": "全局并发上限",
+    "save": "保存探针配置", "saved": "探针配置已保存", "empty": "暂无探针数据", "deep": "高成本推理 · 仅手动", "run": "手动深测", "confirm": "将对 {name} 发起 20 次高推理强度请求，会消耗额度。确认继续？", "queued": "深测已排队", "manual": "手动触发", "history": "深测历史", "refresh": "刷新结果",
+    "account": "账号", "score": "最新质量分", "grade": "等级", "rate": "大狗叫率 (n)", "success": "成功完整率", "latency": "平均耗时", "updated": "更新时间", "trend": "走势", "today": "今天", "day": "24 小时", "week": "7 天", "complete": "已完成", "records": "最近记录", "time": "北京时间", "kind": "探针", "verdict": "判定", "duration": "耗时", "excerpt": "回答摘录",
+    "healthy": "健康", "attention": "注意", "suspected": "疑似降智", "degraded": "降智", "unknown": "无法判定", "dog": "大狗叫", "wozai": "叮咚我在", "other": "其他", "matched": "命中", "unmatched": "未命中", "incomplete": "不完整"
+  },
   "strictPatrol": {
     "title": "严格降智巡检",
     "hint": "只巡检有严格降智承诺的分组：组内每个账号一视同仁，周期性跑糖果题并核对推理 token 量，双重标准判定；连续多轮不合格才把账号移出该分组（只出组，不关调度、不影响其他分组），后续巡检达标自动加回。",

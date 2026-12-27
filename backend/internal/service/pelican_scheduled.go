@@ -49,6 +49,11 @@ func (s *AccountTestService) RunPelicanBackground(ctx context.Context, accountID
 
 	}
 	var ciallo *CialloEvidence
+	var dog *DogEvidence
+	if cfg.QuestionKind == QualityDogQuestionKind {
+		dog = &DogEvidence{CialloEvidence: CialloEvidence{TemplateVersion: dogTemplateVersion, JudgeVersion: dogJudgeVersion}}
+		ctx = context.WithValue(ctx, cialloEvidenceKey{}, &dog.CialloEvidence)
+	}
 	if cfg.QuestionKind == QualityCialloQuestionKind {
 		ciallo = &CialloEvidence{TemplateVersion: cialloTemplateVersion, JudgeVersion: cialloJudgeVersion}
 		ctx = context.WithValue(ctx, cialloEvidenceKey{}, ciallo)
@@ -69,14 +74,19 @@ func (s *AccountTestService) RunPelicanBackground(ctx context.Context, accountID
 		nativeOAuthTransport:  &nativeOAuthTransport,
 		qualityBatch:          cfg.QualityBatch,
 		testChannel:           cfg.TestChannel,
-		observeOnly:           cfg.Quality != nil && cfg.Quality.Action == QualityActionObserveOnly,
+		observeOnly:           cfg.ProbeMonitor || cfg.Quality != nil && cfg.Quality.Action == QualityActionObserveOnly,
 	})
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	w := &pelicanRecorder{ResponseRecorder: httptest.NewRecorder(), cancel: cancel}
 	c, _ := gin.CreateTestContext(w)
 	c.Request = (&http.Request{Header: make(http.Header)}).WithContext(ctx)
-	err := s.TestPelicanAccountConnection(c, accountID, model, intelligenceTestPrompt(cfg), cfg.ReasoningEffort)
+	var err error
+	if cfg.ProbeMonitor || dog != nil {
+		err = s.testDirectProbe(c, accountID, model, cfg)
+	} else {
+		err = s.TestPelicanAccountConnection(c, accountID, model, intelligenceTestPrompt(cfg), cfg.ReasoningEffort)
+	}
 	output, message := parsePelicanOutput(w.Body.String())
 	if w.overflow {
 		output = ""
@@ -96,6 +106,12 @@ func (s *AccountTestService) RunPelicanBackground(ctx context.Context, accountID
 	if ciallo != nil && message == "" && (!ciallo.complete || ciallo.interrupted || ctx.Err() != nil) {
 		message = "ciallo_incomplete"
 	}
+	if dog != nil {
+		dog.Complete = message == "" && dog.complete && !dog.interrupted && ctx.Err() == nil && (dog.Protocol == "openai" || dog.Protocol == "chat")
+		if !dog.Complete && message == "" {
+			message = "dog_incomplete"
+		}
+	}
 	status := "success"
 	if message != "" {
 		status = "failed"
@@ -103,6 +119,7 @@ func (s *AccountTestService) RunPelicanBackground(ctx context.Context, accountID
 	finished := time.Now()
 	snapshot := *cfg
 	snapshot.Ciallo = ciallo
+	snapshot.Dog = dog
 	snapshot.QualityHTTPStatus, snapshot.Quality429Streak = 0, 0
 	if cfg.Quality != nil && status == "failed" && ctx.Err() == nil {
 		snapshot.QualityHTTPStatus = c.GetInt("quality_terminal_http_status")
@@ -488,9 +505,13 @@ func (s *ScheduledTestRunnerService) runPelicanSample(ctx context.Context, plan 
 	}
 	result.PelicanConfig = &snapshot
 	// 探针题型的结果自带 correct/incorrect/unknown 判定，不经过判题模型。
-	if plan.PelicanConfig.Quality != nil && result.Status == "success" && !isOpenAICodexStateProbePlan(plan.PelicanConfig) {
+	if snapshot.QuestionKind == QualityDogQuestionKind {
+		result.QualityJudgment = dogJudgment(result)
+		return result
+	}
+	if snapshot.ProbeMonitor && snapshot.QuestionKind == QualityCialloQuestionKind || plan.PelicanConfig.Quality != nil && result.Status == "success" && !isOpenAICodexStateProbePlan(plan.PelicanConfig) {
 		var judgment *QualityJudgment
-		if plan.PelicanConfig.Quality.Action == QualityActionOpenAITwoFAAdmission {
+		if plan.PelicanConfig.Quality != nil && plan.PelicanConfig.Quality.Action == QualityActionOpenAITwoFAAdmission {
 			judgment = &QualityJudgment{Verdict: "incorrect", Reason: "builtin_admission", AccountID: plan.AccountID}
 			if strings.TrimSpace(result.ResponseText) == "21" {
 				judgment.Verdict = "correct"
@@ -509,14 +530,20 @@ func (s *ScheduledTestRunnerService) runPelicanSample(ctx context.Context, plan 
 			}
 		} else if plan.PelicanConfig.QuestionKind == QualityCialloQuestionKind {
 			judgment = &QualityJudgment{Kind: QualityCialloQuestionKind, RulesVersion: cialloJudgeVersion, Verdict: "unknown", Reason: "incomplete"}
-			if evidence := snapshot.Ciallo; evidence != nil && evidence.complete && !evidence.interrupted && strings.TrimSpace(result.ResponseText) != "" {
+			if evidence := snapshot.Ciallo; result.Status == "success" && evidence != nil && evidence.complete && !evidence.interrupted && strings.TrimSpace(result.ResponseText) != "" {
 				judgment.Verdict, judgment.Reason = "incorrect", "unmatched"
 				if matchedCialloGreeting(result.ResponseText) != "" {
 					judgment.Verdict, judgment.Reason = "correct", "matched"
 				}
 			}
+		} else if snapshot.ProbeMonitor && snapshot.QuestionKind == QualityRandomQuestionKind {
+			judgment = judgeDeepProbe(snapshot.Quality.ExpectedAnswer, result.ResponseText)
 		} else if s.judgeQuality != nil {
 			judgment = s.judgeQuality(ctx, plan.AccountID, plan.PelicanConfig, result.ResponseText)
+		}
+		if snapshot.ProbeMonitor && snapshot.QuestionKind == QualityCialloQuestionKind {
+			result.QualityJudgment = judgment
+			return result
 		}
 		applyQualityJudgment(result, judgment)
 		result.FinishedAt = time.Now()
@@ -574,6 +601,9 @@ func isBuiltinCandyPlan(cfg *PelicanTestConfig) bool {
 
 // Missing kind preserves HTML validation for saved plans from older versions.
 func intelligenceTestPrompt(cfg *PelicanTestConfig) string {
+	if cfg.QuestionKind == QualityDogQuestionKind {
+		return dogPrompt
+	}
 	if cfg.QuestionKind == QualityCialloQuestionKind {
 		return QualityCialloQuestionKind
 	}
@@ -591,7 +621,7 @@ func intelligenceTestPrompt(cfg *PelicanTestConfig) string {
 	return cfg.Prompt + "\n\n" + contract
 }
 func intelligenceTestOutputError(cfg *PelicanTestConfig, output string) string {
-	if cfg.Quality != nil {
+	if cfg.Quality != nil || cfg.ProbeMonitor || cfg.QuestionKind == QualityDogQuestionKind {
 		// Completed answers are graded by the configured model in the runner.
 		if strings.TrimSpace(output) == "" {
 			return pelicanErrEmptyOutput

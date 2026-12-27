@@ -52,6 +52,7 @@ func (r *scheduledTestPlanRepository) ListByAccountID(ctx context.Context, accou
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT id, account_id, model_id, cron_expression, enabled, max_results, auto_recover, last_run_at, next_run_at, created_at, updated_at, pelican_config, running_until
 		FROM scheduled_test_plans WHERE account_id = $1
+		AND pelican_config->>'probe_monitor' IS DISTINCT FROM 'true'
 		ORDER BY created_at DESC, id DESC
 	`, accountID)
 	if err != nil {
@@ -66,6 +67,7 @@ func (r *scheduledTestPlanRepository) ListDue(ctx context.Context, now time.Time
 		SELECT id, account_id, model_id, cron_expression, enabled, max_results, auto_recover, last_run_at, next_run_at, created_at, updated_at, pelican_config, running_until
 		FROM scheduled_test_plans
 		WHERE enabled = true AND next_run_at <= $1
+		AND pelican_config->>'probe_monitor' IS DISTINCT FROM 'true'
 		ORDER BY next_run_at ASC
 	`, now)
 	if err != nil {
@@ -87,6 +89,8 @@ func (r *scheduledTestPlanRepository) Update(ctx context.Context, plan *service.
  pelican_config = CASE WHEN $4 AND $8::jsonb->'quality' IS NOT NULL AND pelican_config->>'_manual_quality_run'='true'
  THEN $8::jsonb || jsonb_build_object('_manual_quality_run',true,'_manual_quality_run_id',pelican_config->'_manual_quality_run_id') ELSE $8::jsonb END
 		WHERE id = $1 AND COALESCE(pelican_config->'quality'->>'action','') <> 'openai_two_fa_admission'
+		AND (pelican_config->>'probe_monitor' IS DISTINCT FROM 'true' OR ($8::jsonb->>'probe_monitor'='true'
+		 AND (running_until IS NULL OR running_until<NOW()) AND pelican_config->>'_manual_quality_run' IS DISTINCT FROM 'true'))
 		RETURNING id, account_id, model_id, cron_expression, enabled, max_results, auto_recover, last_run_at, next_run_at, created_at, updated_at, pelican_config, running_until
 	`
 	args := []any{plan.ID, plan.ModelID, plan.CronExpression, plan.Enabled, plan.MaxResults, plan.AutoRecover, plan.NextRunAt, marshalPelicanConfig(plan.PelicanConfig)}
@@ -383,6 +387,12 @@ func (r *scheduledTestPlanRepository) ClaimPelican(ctx context.Context, plan *se
 	if !locked {
 		return false, nil
 	}
+	if plan.ProbeSettings != nil {
+		available, err := reserveProbe(ctx, tx, plan, now)
+		if err != nil || !available {
+			return false, err
+		}
+	}
 	var manualQualityRun bool
 	var manualQualityRunID string
 	err = tx.QueryRowContext(ctx, `WITH candidate AS (
@@ -412,6 +422,9 @@ func (r *scheduledTestPlanRepository) ClaimPelican(ctx context.Context, plan *se
  AND other.id <> scheduled_test_plans.id AND other.pelican_config IS NOT NULL AND other.running_until > $2)
  RETURNING manual_quality_run,manual_quality_run_id`, plan.ID, now, until, next, plan.UpdatedAt, plan.NextRunAt, plan.TriggerSource == "upstream_5xx", plan.TriggerObservedAt, plan.ManualQualityRun, plan.ManualQualityRunID).Scan(&manualQualityRun, &manualQualityRunID)
 	claimed := err == nil
+	if !claimed && plan.ProbeSettings != nil && err == sql.ErrNoRows {
+		return false, nil
+	}
 	if err != nil && err != sql.ErrNoRows {
 		return false, err
 	}
@@ -509,6 +522,7 @@ func (r *scheduledTestResultRepository) ListPelicanHistory(ctx context.Context, 
  JOIN scheduled_test_plans p ON p.id = r.plan_id
  JOIN accounts a ON a.id = p.account_id
  WHERE p.pelican_config IS NOT NULL AND p.pelican_config->'quality' IS NULL AND a.deleted_at IS NULL
+ AND p.pelican_config->>'probe_monitor' IS DISTINCT FROM 'true'
  AND ($1::bigint = 0 OR r.id < $1)
  AND ($3::bigint = 0 OR p.account_id = $3)
  ORDER BY r.id DESC LIMIT $2`, beforeID, limit, accountID)
