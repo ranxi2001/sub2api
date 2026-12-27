@@ -11,10 +11,15 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-type SubsiteHandler struct{ s *service.SubsiteService }
+type SubsiteHandler struct {
+	s             *service.SubsiteService
+	announcements *service.AnnouncementService
+}
 
-func NewSubsiteHandler(s *service.SubsiteService) *SubsiteHandler { return &SubsiteHandler{s: s} }
-func (h *SubsiteHandler) Service() *service.SubsiteService        { return h.s }
+func NewSubsiteHandler(s *service.SubsiteService, announcements *service.AnnouncementService) *SubsiteHandler {
+	return &SubsiteHandler{s: s, announcements: announcements}
+}
+func (h *SubsiteHandler) Service() *service.SubsiteService { return h.s }
 func (h *SubsiteHandler) auth(c *gin.Context) (int64, bool) {
 	u, ok := middleware.GetAuthSubjectFromContext(c)
 	if !ok {
@@ -24,20 +29,28 @@ func (h *SubsiteHandler) auth(c *gin.Context) (int64, bool) {
 	return u.UserID, true
 }
 func (h *SubsiteHandler) site(c *gin.Context) (int64, int64, bool) {
-	u, ok := h.auth(c)
+	site, ok := h.ownedSite(c)
 	if !ok {
 		return 0, 0, false
+	}
+	return site.ID, site.OwnerUserID, true
+}
+func (h *SubsiteHandler) ownedSite(c *gin.Context) (*service.Subsite, bool) {
+	u, ok := h.auth(c)
+	if !ok {
+		return nil, false
 	}
 	id, e := strconv.ParseInt(c.Param("id"), 10, 64)
 	if e != nil || id <= 0 {
 		response.BadRequest(c, "invalid site id")
-		return 0, 0, false
+		return nil, false
 	}
-	if _, e = h.s.Authorize(c.Request.Context(), id, u, false); e != nil {
+	site, e := h.s.Authorize(c.Request.Context(), id, u, false)
+	if e != nil {
 		response.ErrorFrom(c, e)
-		return 0, 0, false
+		return nil, false
 	}
-	return id, u, true
+	return site, true
 }
 func (h *SubsiteHandler) List(c *gin.Context) {
 	u, ok := h.auth(c)
@@ -294,6 +307,10 @@ func RegisterSubsiteRoutes(v1 *gin.RouterGroup, h *SubsiteHandler, jwt middlewar
 	g.GET("/:id/markup", h.Markup)
 	g.PUT("/:id/markup", h.Markup)
 	g.GET("/:id/customers", h.Customers)
+	g.GET("/:id/announcements", h.ListAnnouncements)
+	g.POST("/:id/announcements", h.SaveAnnouncement)
+	g.PUT("/:id/announcements/:announcement_id", h.SaveAnnouncement)
+	g.DELETE("/:id/announcements/:announcement_id", h.DeleteAnnouncement)
 	g.GET("/:id/ledger", h.Ledger)
 	g.GET("/:id/commissions", h.OwnerWallet)
 	g.POST("/:id/commissions", h.SpendCommission)

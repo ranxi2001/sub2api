@@ -33,6 +33,7 @@ func NewAnnouncementService(
 }
 
 type CreateAnnouncementInput struct {
+	SubsiteID    *int64
 	Title        string
 	Content      string
 	Status       string
@@ -45,6 +46,7 @@ type CreateAnnouncementInput struct {
 }
 
 type UpdateAnnouncementInput struct {
+	SubsiteID    *int64
 	Title        *string
 	Content      *string
 	Status       *string
@@ -100,6 +102,12 @@ func (s *AnnouncementService) Create(ctx context.Context, input *CreateAnnouncem
 	if err != nil {
 		return nil, err
 	}
+	if input.SubsiteID != nil {
+		if *input.SubsiteID <= 0 || targeting.IncludeSubsites || len(targeting.AnyOf) != 0 {
+			return nil, ErrAnnouncementInvalidTarget
+		}
+		targeting.SubsiteID = input.SubsiteID
+	}
 
 	notifyMode := strings.TrimSpace(input.NotifyMode)
 	if notifyMode == "" {
@@ -146,7 +154,7 @@ func (s *AnnouncementService) Update(ctx context.Context, id int64, input *Updat
 		return nil, ErrAnnouncementInvalidSchedule
 	}
 
-	a, err := s.announcementRepo.GetByID(ctx, id)
+	a, err := s.getForManagement(ctx, id, input.SubsiteID)
 	if err != nil {
 		return nil, err
 	}
@@ -186,6 +194,9 @@ func (s *AnnouncementService) Update(ctx context.Context, id int64, input *Updat
 	}
 
 	if input.Targeting != nil {
+		if input.SubsiteID != nil {
+			return nil, ErrAnnouncementInvalidTarget
+		}
 		targeting, err := domain.AnnouncementTargeting(*input.Targeting).NormalizeAndValidate()
 		if err != nil {
 			return nil, err
@@ -216,15 +227,30 @@ func (s *AnnouncementService) Update(ctx context.Context, id int64, input *Updat
 	return a, nil
 }
 
-func (s *AnnouncementService) Delete(ctx context.Context, id int64) error {
-	if err := s.announcementRepo.Delete(ctx, id); err != nil {
+func (s *AnnouncementService) Delete(ctx context.Context, id int64, subsiteID *int64) error {
+	if err := s.announcementRepo.Delete(ctx, id, subsiteID); err != nil {
 		return fmt.Errorf("delete announcement: %w", err)
 	}
 	return nil
 }
 
 func (s *AnnouncementService) GetByID(ctx context.Context, id int64) (*Announcement, error) {
-	return s.announcementRepo.GetByID(ctx, id)
+	return s.getForManagement(ctx, id, nil)
+}
+
+func (s *AnnouncementService) getForManagement(ctx context.Context, id int64, subsiteID *int64) (*Announcement, error) {
+	a, err := s.announcementRepo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !sameAnnouncementSite(a.Targeting.SubsiteID, subsiteID) {
+		return nil, ErrAnnouncementNotFound
+	}
+	return a, nil
+}
+
+func sameAnnouncementSite(owner, site *int64) bool {
+	return owner == nil && site == nil || owner != nil && site != nil && *owner == *site
 }
 
 func (s *AnnouncementService) List(ctx context.Context, params pagination.PaginationParams, filters AnnouncementListFilters) ([]Announcement, *pagination.PaginationResult, error) {
@@ -232,7 +258,8 @@ func (s *AnnouncementService) List(ctx context.Context, params pagination.Pagina
 }
 
 func announcementMatchesUser(a *Announcement, user *User, groups map[int64]struct{}) bool {
-	return (user.SubsiteID == nil || a.Targeting.IncludeSubsites) &&
+	shared := a.Targeting.SubsiteID == nil && a.Targeting.IncludeSubsites
+	return (shared || sameAnnouncementSite(a.Targeting.SubsiteID, user.SubsiteID)) &&
 		a.Targeting.Matches(user.ID, user.Balance, groups)
 }
 
@@ -255,7 +282,7 @@ func (s *AnnouncementService) ListForUser(ctx context.Context, userID int64, unr
 	}
 
 	now := time.Now()
-	anns, err := s.announcementRepo.ListActive(ctx, now, user.SubsiteID != nil)
+	anns, err := s.announcementRepo.ListActive(ctx, now, user.SubsiteID)
 	if err != nil {
 		return nil, fmt.Errorf("list active announcements: %w", err)
 	}
@@ -358,7 +385,7 @@ func (s *AnnouncementService) ListUserReadStatus(
 	params pagination.PaginationParams,
 	search string,
 ) ([]AnnouncementUserReadStatus, *pagination.PaginationResult, error) {
-	ann, err := s.announcementRepo.GetByID(ctx, announcementID)
+	ann, err := s.GetByID(ctx, announcementID)
 	if err != nil {
 		return nil, nil, err
 	}

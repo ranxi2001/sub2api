@@ -7,6 +7,7 @@ import (
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/announcement"
+	"github.com/Wei-Shaw/sub2api/ent/predicate"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
@@ -22,12 +23,34 @@ func NewAnnouncementRepository(client *dbent.Client) service.AnnouncementReposit
 	return &announcementRepository{client: client}
 }
 
+// Older servers don't understand targeting.subsite_id and treat every "active"
+// row as a main-site notice. Keep local publications out of their feed during rollout.
+const subsiteActiveStatus = "subsite_active"
+
+func storedAnnouncementStatus(status string, siteID *int64) string {
+	if siteID != nil && status == service.AnnouncementStatusActive {
+		return subsiteActiveStatus
+	}
+	return status
+}
+
+func announcementScope(siteID *int64) predicate.Announcement {
+	return func(s *entsql.Selector) {
+		path := sqljson.Path("subsite_id")
+		if siteID == nil {
+			s.Where(entsql.Not(sqljson.HasKey(announcement.FieldTargeting, path)))
+			return
+		}
+		s.Where(sqljson.ValueEQ(announcement.FieldTargeting, *siteID, path, sqljson.Cast("bigint")))
+	}
+}
+
 func (r *announcementRepository) Create(ctx context.Context, a *service.Announcement) error {
 	client := clientFromContext(ctx, r.client)
 	builder := client.Announcement.Create().
 		SetTitle(a.Title).
 		SetContent(a.Content).
-		SetStatus(a.Status).
+		SetStatus(storedAnnouncementStatus(a.Status, a.Targeting.SubsiteID)).
 		SetNotifyMode(a.NotifyMode).
 		SetShowInHeader(a.ShowInHeader).
 		SetTargeting(a.Targeting)
@@ -67,9 +90,10 @@ func (r *announcementRepository) GetByID(ctx context.Context, id int64) (*servic
 func (r *announcementRepository) Update(ctx context.Context, a *service.Announcement) error {
 	client := clientFromContext(ctx, r.client)
 	builder := client.Announcement.UpdateOneID(a.ID).
+		Where(announcementScope(a.Targeting.SubsiteID)).
 		SetTitle(a.Title).
 		SetContent(a.Content).
-		SetStatus(a.Status).
+		SetStatus(storedAnnouncementStatus(a.Status, a.Targeting.SubsiteID)).
 		SetNotifyMode(a.NotifyMode).
 		SetShowInHeader(a.ShowInHeader).
 		SetTargeting(a.Targeting)
@@ -104,9 +128,12 @@ func (r *announcementRepository) Update(ctx context.Context, a *service.Announce
 	return nil
 }
 
-func (r *announcementRepository) Delete(ctx context.Context, id int64) error {
+func (r *announcementRepository) Delete(ctx context.Context, id int64, subsiteID *int64) error {
 	client := clientFromContext(ctx, r.client)
-	_, err := client.Announcement.Delete().Where(announcement.IDEQ(id)).Exec(ctx)
+	n, err := client.Announcement.Delete().Where(announcement.IDEQ(id), announcementScope(subsiteID)).Exec(ctx)
+	if err == nil && n == 0 && subsiteID != nil {
+		return service.ErrAnnouncementNotFound
+	}
 	return err
 }
 
@@ -115,10 +142,10 @@ func (r *announcementRepository) List(
 	params pagination.PaginationParams,
 	filters service.AnnouncementListFilters,
 ) ([]service.Announcement, *pagination.PaginationResult, error) {
-	q := r.client.Announcement.Query()
+	q := r.client.Announcement.Query().Where(announcementScope(filters.SubsiteID))
 
 	if filters.Status != "" {
-		q = q.Where(announcement.StatusEQ(filters.Status))
+		q = q.Where(announcement.StatusEQ(storedAnnouncementStatus(filters.Status, filters.SubsiteID)))
 	}
 	if filters.Search != "" {
 		q = q.Where(
@@ -200,21 +227,25 @@ func announcementListOrders(params pagination.PaginationParams) []func(*entsql.S
 	}
 }
 
-func (r *announcementRepository) ListActive(ctx context.Context, now time.Time, forSubsite bool) ([]service.Announcement, error) {
+func (r *announcementRepository) ListActive(ctx context.Context, now time.Time, subsiteID *int64) ([]service.Announcement, error) {
+	// Scope before LIMIT so other sites cannot crowd out this user's notices.
+	visible := announcement.And(announcementScope(nil), announcement.StatusEQ(service.AnnouncementStatusActive))
+	if subsiteID != nil {
+		visible = announcement.Or(
+			announcement.And(visible, func(s *entsql.Selector) {
+				s.Where(sqljson.ValueEQ(announcement.FieldTargeting, true, sqljson.Path("include_subsites")))
+			}),
+			announcement.And(announcementScope(subsiteID), announcement.StatusEQ(subsiteActiveStatus)),
+		)
+	}
 	q := r.client.Announcement.Query().
 		Where(
-			announcement.StatusEQ(service.AnnouncementStatusActive),
+			visible,
 			announcement.Or(announcement.StartsAtIsNil(), announcement.StartsAtLTE(now)),
 			announcement.Or(announcement.EndsAtIsNil(), announcement.EndsAtGT(now)),
 		).
 		Order(dbent.Desc(announcement.FieldID)).
 		Limit(200)
-	// Apply scope in SQL so main-only rows cannot crowd out shared notices.
-	if forSubsite {
-		q.Where(func(s *entsql.Selector) {
-			s.Where(sqljson.ValueEQ(announcement.FieldTargeting, true, sqljson.Path("include_subsites")))
-		})
-	}
 
 	items, err := q.All(ctx)
 	if err != nil {
@@ -236,11 +267,15 @@ func announcementEntityToService(m *dbent.Announcement) *service.Announcement {
 	if m == nil {
 		return nil
 	}
+	status := m.Status
+	if status == subsiteActiveStatus && m.Targeting.SubsiteID != nil {
+		status = service.AnnouncementStatusActive
+	}
 	return &service.Announcement{
 		ID:           m.ID,
 		Title:        m.Title,
 		Content:      m.Content,
-		Status:       m.Status,
+		Status:       status,
 		NotifyMode:   m.NotifyMode,
 		ShowInHeader: m.ShowInHeader,
 		Targeting:    m.Targeting,

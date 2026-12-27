@@ -454,7 +454,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	batchImageCleanupService := service.ProvideBatchImageCleanupService(batchImageRepository, accountRepository, configConfig)
 	batchImageHandler := handler.ProvideBatchImageHandler(batchImagePublicService, batchImageDownloadService, batchImageCleanupService, openAIGatewayHandler)
 	teamHandler := handler.NewTeamHandler(teamService, apiKeyService, userService, totpService)
-	subsiteHandler := handler.NewSubsiteHandler(subsiteService)
+	subsiteHandler := handler.NewSubsiteHandler(subsiteService, announcementService)
 	publicTransitService := service.ProvidePublicTransitService(channelService, channelMonitorService, settingService, paymentConfigService, groupRepository, usageLogRepository, opsRepository, channelMonitorV2Service)
 	publicTransitHandler := handler.NewPublicTransitHandler(publicTransitService)
 	idempotencyCoordinator := service.ProvideIdempotencyCoordinator(idempotencyRepository, configConfig)

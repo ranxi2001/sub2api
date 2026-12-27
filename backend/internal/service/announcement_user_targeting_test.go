@@ -25,7 +25,7 @@ func (r *annTargetAnnouncementRepo) GetByID(_ context.Context, id int64) (*Annou
 	return nil, ErrAnnouncementNotFound
 }
 
-func (r *annTargetAnnouncementRepo) ListActive(context.Context, time.Time, bool) ([]Announcement, error) {
+func (r *annTargetAnnouncementRepo) ListActive(context.Context, time.Time, *int64) ([]Announcement, error) {
 	return append([]Announcement(nil), r.items...), nil
 }
 
@@ -181,4 +181,73 @@ func TestAnnouncementSubsiteScope(t *testing.T) {
 	_, err = svc.ListForUser(other, 7, false)
 	require.ErrorIs(t, err, ErrSubsiteForbidden)
 	require.ErrorIs(t, svc.MarkRead(other, 7, 2), ErrSubsiteForbidden)
+}
+
+func TestLocalAnnouncementAudienceAndReadScope(t *testing.T) {
+	ctx := t.Context()
+	siteA, siteB := int64(10), int64(11)
+	users := &annTargetUserRepo{users: []User{{ID: 1}, {ID: 2, SubsiteID: &siteA}, {ID: 3, SubsiteID: &siteB}}}
+	reads := &annTargetReadRepo{}
+	// Deliberately return all rows so the service checks visibility independently of SQL.
+	repo := &annTargetAnnouncementRepo{items: []Announcement{
+		{ID: 1, Status: AnnouncementStatusActive},
+		{ID: 2, Status: AnnouncementStatusActive, Targeting: AnnouncementTargeting{IncludeSubsites: true}},
+		{ID: 3, Status: AnnouncementStatusActive, Targeting: AnnouncementTargeting{SubsiteID: &siteA}},
+		{ID: 4, Status: AnnouncementStatusActive, Targeting: AnnouncementTargeting{SubsiteID: &siteB}},
+		{ID: 5, Status: AnnouncementStatusDraft, Targeting: AnnouncementTargeting{SubsiteID: &siteA}},
+		{ID: 6, Status: AnnouncementStatusArchived, Targeting: AnnouncementTargeting{SubsiteID: &siteA}},
+	}}
+	svc := NewAnnouncementService(repo, reads, users, annTargetSubRepo{})
+	for _, tc := range []struct {
+		user int64
+		want []int64
+	}{{1, []int64{2, 1}}, {2, []int64{3, 2}}, {3, []int64{4, 2}}} {
+		items, err := svc.ListForUser(ctx, tc.user, false)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, announcementIDs(items))
+	}
+	siteCtx := WithSubsiteTenant(ctx, &Subsite{ID: siteA, Status: "active"})
+	items, err := svc.ListForUser(siteCtx, 2, true)
+	require.NoError(t, err)
+	require.Equal(t, []int64{3, 2}, announcementIDs(items))
+	require.NoError(t, svc.MarkRead(siteCtx, 2, 3))
+	require.ErrorIs(t, svc.MarkRead(ctx, 1, 3), ErrAnnouncementNotFound)
+	require.ErrorIs(t, svc.MarkRead(ctx, 3, 3), ErrAnnouncementNotFound)
+	require.ErrorIs(t, svc.MarkRead(siteCtx, 2, 5), ErrAnnouncementNotFound)
+	require.ErrorIs(t, svc.MarkRead(siteCtx, 2, 6), ErrAnnouncementNotFound)
+	require.Equal(t, [][2]int64{{3, 2}}, reads.marked)
+}
+
+func TestLocalAnnouncementScopeCannotBeReassigned(t *testing.T) {
+	ctx := t.Context()
+	siteA, siteB := int64(10), int64(11)
+	repo := &announcementRepoStub{}
+	svc := NewAnnouncementService(repo, nil, nil, nil)
+	input := CreateAnnouncementInput{Title: "支持", Content: "QQ 群联系方式"}
+	input.Targeting.SubsiteID = &siteA
+	_, err := svc.Create(ctx, &input)
+	require.ErrorIs(t, err, ErrAnnouncementInvalidTarget)
+	input.SubsiteID = &siteA
+	input.Targeting = AnnouncementTargeting{IncludeSubsites: true}
+	_, err = svc.Create(ctx, &input)
+	require.ErrorIs(t, err, ErrAnnouncementInvalidTarget)
+	input.Targeting = AnnouncementTargeting{}
+	a, err := svc.Create(ctx, &input)
+	require.NoError(t, err)
+	require.Equal(t, &siteA, a.Targeting.SubsiteID)
+	for _, site := range []*int64{nil, &siteB} {
+		_, err = svc.Update(ctx, 1, &UpdateAnnouncementInput{SubsiteID: site, Title: new("other")})
+		require.ErrorIs(t, err, ErrAnnouncementNotFound)
+	}
+	_, err = svc.GetByID(ctx, 1)
+	require.ErrorIs(t, err, ErrAnnouncementNotFound)
+	_, _, err = svc.ListUserReadStatus(ctx, 1, pagination.PaginationParams{}, "")
+	require.ErrorIs(t, err, ErrAnnouncementNotFound)
+	_, err = svc.Update(ctx, 1, &UpdateAnnouncementInput{SubsiteID: &siteA, Targeting: &AnnouncementTargeting{IncludeSubsites: true}})
+	require.ErrorIs(t, err, ErrAnnouncementInvalidTarget)
+	updated, err := svc.Update(ctx, 1, &UpdateAnnouncementInput{SubsiteID: &siteA, Status: new(AnnouncementStatusActive)})
+	require.NoError(t, err)
+	require.Equal(t, input.Title, updated.Title)
+	require.Equal(t, &siteA, updated.Targeting.SubsiteID)
+	require.False(t, updated.Targeting.IncludeSubsites)
 }

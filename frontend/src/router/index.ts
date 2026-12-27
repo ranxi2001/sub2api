@@ -248,6 +248,12 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/user/SubsiteCustomersView.vue'),
     meta: { requiresAuth: true, title: 'Customers and settlements', titleKey: 'companySites.customerLedger' }
   },
+  {
+    path: '/my-sites/announcements',
+    name: 'SubsiteAnnouncements',
+    component: () => import('@/views/user/SubsiteAnnouncementsView.vue'),
+    meta: { requiresAuth: true, title: 'Subsite announcements', titleKey: 'companySites.announcements' }
+  },
   {path:'/teams',name:'Teams',component:()=>import('@/views/user/TeamsView.vue'),meta:{requiresAuth:true,title:'Teams',titleKey:'teams.title'}},
   {path:'/teams/invite/:token',name:'TeamInviteAccept',component:()=>import('@/views/user/TeamInviteAcceptView.vue'),meta:{requiresAuth:false,title:'Team invitation',titleKey:'teams.invitePage.title'}},
   {path:'/teams/:id',name:'TeamWorkspace',component:()=>import('@/views/user/TeamWorkspaceView.vue'),meta:{requiresAuth:true,title:'Team',titleKey:'teams.workspace.title'}},
