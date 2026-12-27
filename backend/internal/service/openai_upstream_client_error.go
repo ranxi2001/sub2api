@@ -41,7 +41,7 @@ func isOpenAIDeterministicClientError(statusCode int) bool {
 // apart from other rejected requests (for example to compact and resend).
 func writeOpenAIContextLengthExceededError(c *gin.Context, statusCode int, message string) {
 	if isOpenAISSEStreamCommitted(c) {
-		writeOpenAICompactSSERequestScopedFailureEvent(c, statusCode, "invalid_request_error", "context_length_exceeded", message)
+		writeOpenAICompactSSERequestScopedFailureEvent(c, statusCode, "invalid_request_error", "context_length_exceeded", message, "")
 		return
 	}
 	c.JSON(statusCode, gin.H{
@@ -68,7 +68,7 @@ func writeOpenAIUpstreamClientError(c *gin.Context, statusCode int, body []byte,
 		if sseCode == "" {
 			sseCode = errType
 		}
-		writeOpenAICompactSSERequestScopedFailureEvent(c, statusCode, errType, sseCode, message)
+		writeOpenAICompactSSERequestScopedFailureEvent(c, statusCode, errType, sseCode, message, "")
 		return
 	}
 	errorPayload := gin.H{

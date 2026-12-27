@@ -696,3 +696,27 @@ func openAIEncryptedLineageItemType(itemType string) bool {
 		return false
 	}
 }
+
+func (s *OpenAIGatewayService) sessionInvalidEncryptedContentDigests(groupID int64, sessionHash string) map[string]struct{} {
+	if s == nil || strings.TrimSpace(sessionHash) == "" {
+		return nil
+	}
+	stateStore := s.getOpenAIWSStateStore()
+	if stateStore == nil || !stateStore.HasAnySessionInvalidEncryptedContent() {
+		return nil
+	}
+	return stateStore.GetSessionInvalidEncryptedContentDigests(groupID, sessionHash)
+}
+
+func parseOpenAIWSResponseFailedErrorFields(raw []byte) (code, errType, message string) {
+	if len(raw) == 0 {
+		return "", "", ""
+	}
+	errObj := gjson.Get(openAIWSPayloadStringView(raw), "response.error")
+	if !errObj.Exists() || !errObj.IsObject() {
+		return "", "", ""
+	}
+	return strings.TrimSpace(errObj.Get("code").String()),
+		strings.TrimSpace(errObj.Get("type").String()),
+		strings.TrimSpace(errObj.Get("message").String())
+}

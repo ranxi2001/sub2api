@@ -92,8 +92,8 @@ func (s *OpenAIGatewayService) CanForwardOpenAIRequestFilteredRetry(ctx context.
 	eligible := func(a *Account) bool {
 		return s.OpenAIRequestFilteredHost(a) != "" && s.openAIAccountMatchesSchedulingGroup(a, &group.ID) &&
 			(!privacy || a.IsPrivacySet()) &&
-			isOpenAICompatibleAccountEligibleForRequest(ctx, a, PlatformOpenAI, model, false, capability) &&
-			!s.isOpenAIAccountRequestRuntimeBlocked(a, model) && !s.isOpenAIAccountBlockedBySchedulingThreshold(ctx, a) &&
+			isOpenAICompatibleAccountEligibleForRequest(ctx, a, &group.ID, PlatformOpenAI, model, false, capability) &&
+			!s.isOpenAIAccountRequestRuntimeBlocked(a, model, false) && !s.isOpenAIAccountBlockedBySchedulingThreshold(ctx, a) &&
 			!s.isOpenAIProxyStreamQuarantined(ctx, a) &&
 			(!checkUpstream || !s.isUpstreamModelRestrictedByChannel(ctx, group.ID, a, model, false))
 	}
