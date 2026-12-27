@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en/priceCatalog'
+import dashboard from '@/i18n/locales/en/dashboard'
 import { describe, expect, it, vi } from 'vitest'
 import PriceCatalogView from '../PriceCatalogView.vue'
 
@@ -262,6 +263,44 @@ describe('PriceCatalogView', () => {
     expect(api.quote.mock.calls[1][0].tariff).toEqual({ mode: 'token', audio_input: 1, storage_per_hour: 2 })
     expect(api.quote.mock.calls[1][0].storage_token_hours).toBe(1000000)
     expect(wrapper.text()).toContain(en.storageSubtotal)
+    wrapper.unmount()
+  })
+  it('shows detected specifications, stores only changed ones and finds models without any', async () => {
+    api.edit.mockClear()
+    const card = { source: 'synced', litellm_provider: 'demo', input_cost_per_token: 1e-6, output_cost_per_token: 2e-6, cache_read_input_token_cost: 0, cache_creation_input_token_cost: 0 }
+    const rows = [
+      { ...card, model: 'known', facts: { context_tokens: 200000, input: ['text'], output: ['text'], capabilities: ['tools'] }, profile: { status: 'active', max_output_tokens: 5 } },
+      { ...card, model: 'unknown', facts: { vendor: 'Demo' } },
+      { ...card, model: 'filled', facts: {}, profile: { context_tokens: 9 } },
+    ]
+    api.get.mockResolvedValue({managed:true, status:{revision:4,url:'',hash:'',pending_hash:'',minutes:0,result:''},rows,changes:[],reference_sources:[]})
+    const wrapper = mount(PriceCatalogView, { global: {
+      plugins: [createI18n({ legacy:false, locale:'en', messages:{en:{...dashboard,priceCatalog:en}} })],
+      stubs: { NewFeatureBadge:true, BaseDialog:{props:['show'],template:'<div v-if="show"><slot /><slot name="footer" /></div>'} }
+    } })
+    await flushPromises()
+    await wrapper.get('[data-testid="missing-facts"]').setValue(true)
+    expect(wrapper.findAll('tbody tr').map(row => row.attributes('data-model'))).toEqual(['unknown'])
+    await wrapper.get('[data-testid="missing-facts"]').setValue(false)
+
+    await wrapper.get('[data-model="known"] button').trigger('click')
+    expect(wrapper.get('[data-testid="profile-context_tokens"]').attributes('placeholder')).toBe('Detected: 200,000')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="profile-max_output_tokens"]').element.value).toBe('5')
+    const tools = wrapper.get('[data-testid="profile-capabilities-tools"]')
+    expect(tools.attributes('aria-pressed')).toBe('true')
+    await wrapper.get('[data-testid="profile-capabilities-reasoning"]').trigger('click')
+    await wrapper.get('[data-testid="profile-input-image"]').trigger('click')
+    await wrapper.get('[data-testid="profile-reset-input"]').trigger('click')
+    await wrapper.get('[data-testid="profile-max_output_tokens"]').setValue('1.5')
+    await wrapper.get('#global-price-edit').trigger('submit')
+    expect(api.edit).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain(en.invalidLimit)
+    await wrapper.get('[data-testid="profile-max_output_tokens"]').setValue('8000')
+    await wrapper.get('#global-price-edit').trigger('submit')
+    await flushPromises()
+    expect(api.edit).toHaveBeenCalledWith(4, {
+      model: 'known', profile_only: true, profile: { status: 'active', max_output_tokens: 8000, capabilities: ['tools', 'reasoning'] }
+    })
     wrapper.unmount()
   })
 })

@@ -83,7 +83,7 @@ export function settingsSearchItems(t: (key: string) => string, locale: string, 
       keywords: [
         section.titleKey, ...(section.title ?? []), ...(section.keywordKeys ?? []).map(key => t(key)),
         ...(section.id === 'features-model-plaza' && plazaMode === 'v2'
-          ? [t('admin.settings.features.modelPlaza.performance'), t('admin.settings.features.modelPlaza.performanceHint')]
+          ? ['performance', 'performanceHint', 'scores', 'scoresHint'].map(key => t('admin.settings.features.modelPlaza.' + key))
           : [])
       ].filter(Boolean).join(' ')
     }))
@@ -91,7 +91,7 @@ export function settingsSearchItems(t: (key: string) => string, locale: string, 
   const translate = (text: SettingsField['label']) => typeof text === 'string' ? t(text) : text[locale.startsWith('zh') ? 0 : 1]
   const panels = new Map<string, SearchNavItem>()
   for (const field of fields) {
-    if (field.id === 'features.modelPlaza.performance' && plazaMode !== 'v2') continue
+    if (['features.modelPlaza.performance', 'features.modelPlaza.scores'].includes(field.id ?? '') && plazaMode !== 'v2') continue
     if (field.id === 'features.modelPlaza.officialCurrency' && plazaMode === 'v2') continue
     const tab = tabs.find(item => item.path === `/admin/settings?tab=${field.tab}`)
     if (!tab) continue

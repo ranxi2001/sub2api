@@ -45,4 +45,15 @@ func TestPlazaPerformanceRollupPairsAndBounds(t *testing.T) {
 	require.Equal(t, int64(4), got[0].TTFTCount)
 	require.Equal(t, start.Add(23*time.Hour), got[1].Start.UTC())
 	require.Equal(t, int64(1), got[1].Errors)
+
+	totals, err := repo.Totals(t.Context(), start)
+	require.NoError(t, err)
+	key := func(group int64, platform, model string) service.PlazaPerformanceKey {
+		return service.PlazaPerformanceKey{GroupID: group, PlazaPerformanceModel: service.PlazaPerformanceModel{Platform: platform, Model: model}}
+	}
+	require.Len(t, totals, 5)
+	a := totals[key(10, "openai", "a")]
+	require.Equal(t, []int64{2, 4, 100, 1}, []int64{a.Success, a.Errors, a.TTFTSum, a.TTFTCount})
+	require.Equal(t, int64(100), totals[key(20, "openai", "a")].Success)
+	require.NotContains(t, totals, key(10, "openai", service.ChannelMonitorV2OtherModel))
 }

@@ -193,7 +193,7 @@ describe('Model Plaza group performance', () => {
     const open = () => wrapper.get('button[aria-label="查看 demo 的分组价格"]').trigger('click')
     await open()
     await flushPromises()
-    expect(wrapper.findAll('[role=dialog] [role=tab]').map(tab => tab.text())).toEqual(['模型价格', '分组状态'])
+    expect(wrapper.findAll('[role=dialog] [role=tab]').map(tab => tab.text())).toEqual(['模型价格', '模型资料', '怎么调用', '分组状态'])
     expect(wrapper.get(pricesTab).attributes('aria-selected')).toBe('true')
     expect(wrapper.get(activePanel).findAll('[data-plaza-offer]')).toHaveLength(2)
     expect(wrapper.find('[data-performance-panel], [data-plaza-performance]').exists()).toBe(false)
@@ -208,7 +208,7 @@ describe('Model Plaza group performance', () => {
     const remaining = wrapper.getComponent({ name: 'PerformanceStub' })
     expect(remaining.props('groupId')).toBe(1)
     await wrapper.get(pricesTab).trigger('click')
-    expect(wrapper.get('[role=tabpanel][hidden]').findAll('[data-performance-panel]')).toHaveLength(1)
+    expect(wrapper.findAll('[role=tabpanel][hidden] [data-performance-panel]')).toHaveLength(1)
     await wrapper.get(statusTab).trigger('click')
     expect(wrapper.get('[data-performance-panel]').element).toBe(remaining.element)
     expect(toggle.attributes('aria-expanded')).toBe('false')
@@ -235,11 +235,13 @@ describe('Model Plaza group performance', () => {
     await flushPromises()
     const prices = wrapper.get<HTMLButtonElement>(pricesTab)
     const status = wrapper.get<HTMLButtonElement>(statusTab)
+    const facts = wrapper.get<HTMLButtonElement>('[data-plaza-tab="facts"]')
     expect(prices.attributes('aria-selected')).toBe('true')
     expect(wrapper.find('[data-performance-panel]').exists()).toBe(false)
     prices.element.focus()
     for (const [from, key, to] of [
-      [prices, 'ArrowRight', status], [status, 'ArrowLeft', prices],
+      [prices, 'ArrowRight', facts], [facts, 'ArrowLeft', prices],
+      [prices, 'ArrowLeft', status], [status, 'ArrowRight', prices],
       [prices, 'End', status], [status, 'Home', prices]
     ] as const) {
       await from.trigger('keydown', { key })

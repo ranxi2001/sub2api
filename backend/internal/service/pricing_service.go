@@ -317,6 +317,7 @@ type PricingService struct {
 	cfg          *config.Config
 	remoteClient PricingRemoteClient
 	catalog      priceCatalogRuntime
+	facts        modelFactsCache
 	mu           sync.RWMutex
 	pricingData  map[string]*LiteLLMModelPricing
 	lastUpdated  time.Time

@@ -102,3 +102,17 @@ func TestSettingsModelPlazaPerformanceOptIn(t *testing.T) {
 	}
 	require.Contains(t, diffSettings(&service.SystemSettings{}, &service.SystemSettings{ModelPlazaPerformanceEnabled: true}, nil, nil, UpdateSettingsRequest{}), key)
 }
+
+func TestSettingsModelPlazaScoresDefaultOnAndCanBeTurnedOff(t *testing.T) {
+	const key = service.SettingKeyModelPlazaScoresEnabled
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{service.SettingKeyModelPlazaMode: "v2"})
+	w := doUpdateSettings(t, h, map[string]any{"site_name": "Fixture"}, nil)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.NotContains(t, repo.lastUpdates, key)
+	require.Equal(t, true, gjson.Get(w.Body.String(), "data."+key).Value())
+	w = doUpdateSettings(t, h, map[string]any{key: false}, nil)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Equal(t, false, gjson.Get(w.Body.String(), "data."+key).Value())
+	require.Equal(t, http.StatusBadRequest, doUpdateSettings(t, h, map[string]any{key: nil}, nil).Code)
+	require.Contains(t, diffSettings(&service.SystemSettings{}, &service.SystemSettings{ModelPlazaScoresEnabled: true}, nil, nil, UpdateSettingsRequest{}), key)
+}

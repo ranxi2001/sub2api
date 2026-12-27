@@ -145,6 +145,8 @@ export default {
           modeV2Hint: 'Browse by model and open a model to compare customer prices across groups.',
           performance: 'Show group performance',
           performanceHint: 'Applies only to Model Plaza V2. Visitors can see each model’s success rate, average time to first token (TTFT) and average response time over the last 24 hours for groups they can access. This includes anonymous visitors when sign-in is optional. Model Plaza controls visibility independently. Data comes from passive Channel Monitor V2/V3 statistics. No probes are sent.',
+          scores: 'Show independent benchmark scores',
+          scoresHint: 'Only applies to Model Plaza V2. Scores and output speeds come from the Artificial Analysis data bundled with this release, and the page names the source and date. When off, the publisher’s specifications such as context length and capabilities are still shown.',
           requireAuth: 'Require sign-in to access',
           requireAuthHint: 'When on, anonymous visitors are redirected to the login page; when off, the page is public and anonymous visitors only see non-exclusive groups.',
           currencyHelp: 'These settings affect plaza display only. The default is 1 wallet credit = 1 USD, preserving existing USD price cards. Configure your own reference value; recharge and billing are unchanged.',

@@ -34,6 +34,34 @@ WHERE m.bucket_seconds = 3600 AND m.group_id = $1
   AND m.model <> '__other__' AND (m.success_requests > 0 OR m.error_requests > 0)
 GROUP BY m.bucket_start ORDER BY m.bucket_start`
 
+// One range of the primary key: 24 hourly buckets of all groups.
+const plazaPerformanceTotalsSQL = `
+SELECT group_id, platform, model, SUM(success_requests), SUM(error_requests),
+       SUM(ttft_sum_ms), SUM(ttft_count), SUM(duration_sum_ms), SUM(duration_count)
+FROM channel_monitor_v2_metrics_rollup
+WHERE bucket_seconds = 3600 AND bucket_start >= $1 AND bucket_start < $2
+  AND group_id > 0 AND model <> '__other__'
+GROUP BY group_id, platform, model
+HAVING SUM(success_requests) + SUM(error_requests) > 0`
+
+func (r *modelPlazaPerformanceRepository) Totals(ctx context.Context, start time.Time) (map[service.PlazaPerformanceKey]service.PlazaPerformanceHour, error) {
+	rows, err := r.db.QueryContext(ctx, plazaPerformanceTotalsSQL, start, start.Add(service.PlazaPerformanceHours*time.Hour))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	totals := make(map[service.PlazaPerformanceKey]service.PlazaPerformanceHour)
+	for rows.Next() {
+		var key service.PlazaPerformanceKey
+		h := service.PlazaPerformanceHour{Start: start}
+		if err := rows.Scan(&key.GroupID, &key.Platform, &key.Model, &h.Success, &h.Errors, &h.TTFTSum, &h.TTFTCount, &h.DurationSum, &h.DurationCount); err != nil {
+			return nil, err
+		}
+		totals[key] = h
+	}
+	return totals, rows.Err()
+}
+
 func (r *modelPlazaPerformanceRepository) Hourly(ctx context.Context, groupID int64, start time.Time, models []service.PlazaPerformanceModel) ([]service.PlazaPerformanceHour, error) {
 	if groupID <= 0 || len(models) == 0 {
 		return nil, nil
