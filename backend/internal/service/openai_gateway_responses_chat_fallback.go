@@ -213,8 +213,6 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletionsWithModel(
 			return nil, policyErr
 		}
 		chatBody = capped
-		reasoningEffort = extractOpenAIReasoningEffortFromBody(chatBody, upstreamModel, billingModel, originalModel)
-		reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, chatBody, upstreamModel)
 	}
 	chatBody, err = s.applyOpenAIFastPolicyToBody(ctx, account, upstreamModel, chatBody)
 	if err != nil {

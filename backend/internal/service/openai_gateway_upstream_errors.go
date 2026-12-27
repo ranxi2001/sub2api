@@ -827,7 +827,7 @@ func (s *OpenAIGatewayService) handleErrorResponse(
 		setOpsUpstreamError(c, resp.StatusCode, clientMsg, truncateString(string(body), 2048))
 		MarkResponseCommitted(c)
 		if isOpenAISSEStreamCommitted(c) {
-			writeOpenAICompactSSERequestScopedFailureEvent(c, http.StatusForbidden, "invalid_request_error", "content_policy_violation", clientMsg)
+			writeOpenAICompactSSERequestScopedFailureEvent(c, http.StatusForbidden, "invalid_request_error", "content_policy_violation", clientMsg, "")
 			return nil, &grokContentPolicyError{message: clientMsg}
 		}
 		// A passthrough rule may still localize the refusal; the request stays
@@ -1250,10 +1250,6 @@ func (s *OpenAIGatewayService) handleCompatErrorResponse(
 	}
 	shouldDisable := false
 	if !safeguardHit && !openAISafetyHit {
-		reqCtx := context.Background()
-		if c != nil && c.Request != nil {
-			reqCtx = c.Request.Context()
-		}
 		shouldDisable = s.handleOpenAIAccountUpstreamError(
 			openAICompatTempUnschedContext(c, resp, account), account, resp.StatusCode, resp.Header, body, modelForCooldown,
 		)
