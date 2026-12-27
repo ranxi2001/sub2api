@@ -1381,7 +1381,7 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 	}
 
 	// Process SSE stream
-	return s.processOpenAIStream(accountTestResponseContext(c, resp), resp.Body)
+	return s.processOpenAIStream(accountTextProbeContext(c, resp), resp.Body)
 }
 
 func (s *AccountTestService) testExcelBPSAccountConnection(c *gin.Context, account *Account, modelID, prompt string) error {
@@ -1816,7 +1816,7 @@ func (s *AccountTestService) testGrokResponsesConnection(c *gin.Context, ctx con
 		return s.sendHTTPErrorAndEnd(c, resp.StatusCode, fmt.Sprintf("Grok Responses API returned %d: %s", resp.StatusCode, string(body)))
 	}
 
-	return s.processOpenAIStream(accountTestResponseContext(c, resp), resp.Body)
+	return s.processOpenAIStream(accountTextProbeContext(c, resp), resp.Body)
 }
 
 func (s *AccountTestService) testGrokImageGeneration(c *gin.Context, ctx context.Context, account *Account, authToken, modelID, prompt, imageDataURL string) error {
@@ -2734,7 +2734,7 @@ func (s *AccountTestService) testOpenAIChatCompletionsConnection(
 		return s.sendHTTPErrorAndEnd(c, resp.StatusCode, fmt.Sprintf("Chat Completions API (/v1/chat/completions) returned %d: %s", resp.StatusCode, string(body)))
 	}
 
-	return s.processOpenAIChatCompletionsStream(accountTestResponseContext(c, resp), resp.Body, account)
+	return s.processOpenAIChatCompletionsStream(accountTextProbeContext(c, resp), resp.Body, account)
 }
 
 // testOpenAICompactConnection probes native remote compaction v2 (streaming
@@ -3497,6 +3497,23 @@ func (s *AccountTestService) processClaudeStream(c *gin.Context, body io.Reader)
 	}
 }
 
+const (
+	accountTestRequireTextKey = "account_test_require_text"
+	responsesNoTextError      = "Responses test finished without text output"
+)
+
+func accountTextProbeContext(c *gin.Context, resp *http.Response) *gin.Context {
+	c.Set(accountTestRequireTextKey, true)
+	return accountTestResponseContext(c, resp)
+}
+
+func (s *AccountTestService) finishEmptyTextStream(c *gin.Context, message string) error {
+	if !c.GetBool(accountTestRequireTextKey) {
+		return nil
+	}
+	return s.sendErrorAndEnd(c, message)
+}
+
 // processOpenAIChatCompletionsStream processes SSE chunks from the
 // OpenAI-compatible Chat Completions API.
 func (s *AccountTestService) processOpenAIChatCompletionsStream(c *gin.Context, body io.Reader, account *Account) error {
@@ -3508,7 +3525,7 @@ func (s *AccountTestService) processOpenAIChatCompletionsStream(c *gin.Context, 
 	seenText := false
 	complete := func() error {
 		if !seenText {
-			return s.sendErrorAndEnd(c, "Chat Completions test finished without text output")
+			return s.finishEmptyTextStream(c, "Chat Completions test finished without text output")
 		}
 		s.sendEvent(c, TestEvent{Type: "status", Text: "已通过 /v1/chat/completions 验证"})
 		s.sendEvent(c, TestEvent{Type: "test_complete", Success: true})
@@ -3541,9 +3558,7 @@ func (s *AccountTestService) processOpenAIChatCompletionsStream(c *gin.Context, 
 			if modelTraceRequested(c.Request.Context()) && !seenFinish {
 				return s.sendErrorAndEnd(c, "ModelTrace generation ended without a finish reason")
 			}
-			s.sendEvent(c, TestEvent{Type: "status", Text: "已通过 /v1/chat/completions 验证"})
-			s.sendEvent(c, TestEvent{Type: "test_complete", Success: true})
-			return nil
+			return complete()
 		}
 
 		normalized, normalizeErr := normalizeMistralChatResponse(account, []byte(jsonStr), false)
@@ -3575,13 +3590,13 @@ func (s *AccountTestService) processOpenAIChatCompletionsStream(c *gin.Context, 
 			}
 			if delta, ok := choice["delta"].(map[string]any); ok {
 				if text, ok := delta["content"].(string); ok && text != "" {
-					accountTestContent(c, text)
+					seenText = accountTestContent(c, text) || seenText
 					s.sendEvent(c, TestEvent{Type: "content", Text: text})
 				}
 			}
 			if message, ok := choice["message"].(map[string]any); ok && !seenText {
 				if text, ok := message["content"].(string); ok && text != "" {
-					accountTestContent(c, text)
+					seenText = accountTestContent(c, text)
 					s.sendEvent(c, TestEvent{Type: "content", Text: text})
 				}
 			}
@@ -3604,6 +3619,8 @@ func (s *AccountTestService) processOpenAIStream(c *gin.Context, body io.Reader)
 	defer accountTestStream(c)()
 	reader := bufio.NewReader(body)
 	usage := startPelicanTestStream(c, "openai")
+	seenText := false
+	var doneText, itemText strings.Builder
 
 	for {
 		line, err := reader.ReadString('\n')
@@ -3639,8 +3656,16 @@ func (s *AccountTestService) processOpenAIStream(c *gin.Context, body io.Reader)
 		case "response.output_text.delta":
 			// OpenAI Responses API uses "delta" field for text content
 			if delta, ok := data["delta"].(string); ok && delta != "" {
-				accountTestContent(c, delta)
+				seenText = accountTestContent(c, delta) || seenText
 				s.sendEvent(c, TestEvent{Type: "content", Text: delta})
+			}
+		case "response.output_text.done":
+			if text, ok := data["text"].(string); ok && !seenText {
+				_, _ = doneText.WriteString(text)
+			}
+		case "response.output_item.done":
+			if !seenText && doneText.Len() == 0 {
+				_, _ = itemText.WriteString(extractOpenAIResponsesCompletedText(map[string]any{"output": []any{data["item"]}}))
 			}
 		case "response.refusal.delta", "response.refusal.done", "response.incomplete":
 			if isOAuth429Execution(c.Request.Context()) {
@@ -3663,17 +3688,33 @@ func (s *AccountTestService) processOpenAIStream(c *gin.Context, body io.Reader)
 				normal := status == "completed" || status == "" && eventType == "response.completed"
 				confirmOAuth429Answer(c.Request.Context(), normal && !refused && gjson.Get(jsonStr, "response.incomplete_details").Type == gjson.Null && gjson.Get(jsonStr, "response.error").Type == gjson.Null)
 			}
-			if isCialloRequest(c.Request.Context()) {
-				if obj, ok := data["response"].(map[string]any); ok && (obj["incomplete_details"] != nil || (obj["status"] != nil && obj["status"] != "completed")) {
-					return s.sendErrorAndEnd(c, "Ciallo generation incomplete")
-				}
+			response, _ := data["response"].(map[string]any)
+			status, _ := response["status"].(string)
+			if isCialloRequest(c.Request.Context()) && (response["incomplete_details"] != nil || (response["status"] != nil && response["status"] != "completed")) {
+				return s.sendErrorAndEnd(c, "Ciallo generation incomplete")
 			}
-			if modelTraceRequested(c.Request.Context()) {
-				if responseData, ok := data["response"].(map[string]any); ok {
-					if status, _ := responseData["status"].(string); status != "" && status != "completed" {
-						return s.sendErrorAndEnd(c, "ModelTrace generation did not finish normally")
-					}
+			if modelTraceRequested(c.Request.Context()) && status != "" && status != "completed" {
+				return s.sendErrorAndEnd(c, "ModelTrace generation did not finish normally")
+			}
+			switch status {
+			case "failed", "cancelled", "incomplete":
+				return s.sendErrorAndEnd(c, "Responses test ended without a successful completion")
+			}
+			if !seenText {
+				text, _ := response["output_text"].(string)
+				if strings.TrimSpace(text) == "" {
+					text = extractOpenAIResponsesCompletedText(response)
 				}
+				if strings.TrimSpace(text) == "" {
+					text = doneText.String()
+				}
+				if strings.TrimSpace(text) == "" {
+					text = itemText.String()
+				}
+				if !accountTestContent(c, text) {
+					return s.finishEmptyTextStream(c, responsesNoTextError)
+				}
+				s.sendEvent(c, TestEvent{Type: "content", Text: text})
 			}
 			s.sendEvent(c, TestEvent{Type: "test_complete", Success: true})
 			return nil

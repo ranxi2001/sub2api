@@ -213,7 +213,7 @@ func (s *AccountTestService) testCNProviderAdaptiveResponsesConnection(c *gin.Co
 		return s.sendHTTPErrorAndEnd(c, resp.StatusCode, errMsg)
 	}
 
-	if err := s.processOpenAIStream(accountTestResponseContext(c, resp), resp.Body); err != nil {
+	if err := s.processOpenAIStream(accountTextProbeContext(c, resp), resp.Body); err != nil {
 		return err
 	}
 	s.sendEvent(c, TestEvent{Type: "status", Text: "已通过原生 /responses 验证"})

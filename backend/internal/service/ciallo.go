@@ -142,6 +142,8 @@ func (s *AccountTestService) RunCiallo(ctx context.Context, accountID int64, mod
 
 func cialloFailure(message string) string {
 	switch {
+	case message == responsesNoTextError:
+		return "empty"
 	case strings.HasPrefix(message, "API returned 401:"), strings.HasPrefix(message, "API returned 403:"), message == "No access token available", message == "No API key available":
 		return "auth"
 	case strings.HasPrefix(message, "API returned 402:"):

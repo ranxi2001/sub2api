@@ -71,14 +71,15 @@ func accountTestResponseContext(c *gin.Context, resp *http.Response) *gin.Contex
 	return c
 }
 
-func accountTestContent(c *gin.Context, text string) {
+func accountTestContent(c *gin.Context, text string) bool {
 	if strings.TrimSpace(text) == "" {
-		return
+		return false
 	}
 	ctx := c.Request.Context()
 	requesttiming.Mark(ctx, "account_first_content")
 	requesttiming.Output(ctx, true, true, "")
 	requesttiming.Stage(ctx, "sse_visible_first")
+	return true
 }
 
 func beginAccountConnectionTiming(c *gin.Context) (*requesttiming.Collector, time.Time) {
