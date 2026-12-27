@@ -306,6 +306,8 @@ type SystemSettings struct {
 	OpenAICodexClientVersion               string // 出站声明的 Codex 客户端版本号（管理员覆写）；空值跟随自动同步值
 	OpenAICodexClientVersionSynced         string // 自动同步到的官方最新稳定版版本号（只读展示）
 	OpenAICodexVersionAutoSyncEnabled      bool   // 是否启用 Codex 客户端版本号自动同步（默认 true）
+	ReasoningEffortFallbackEnabled         bool
+	ReasoningEffortFallbackDefault         string
 	OpenAIRequestTimezoneEnabled           bool   // Rewrite request timezones; enabled by default.
 	OpenAIRequestTimezoneAuto              bool   // Resolve timezone through actual egress by default; false retains manual mode.
 	OpenAICodexTicketEnabled               bool   // Codex 292 打票总开关；关闭则不打票不注入
@@ -381,10 +383,12 @@ type SystemSettings struct {
 	// 允许终端用户在用量页查看自己的失败请求
 	ErrorRequestsBalanceMode    string
 	AllowUserViewErrorRequests  bool
+	SidebarHiddenMenuItems      []string
 	SmartOpsHiddenMenuItems     []string // Sidebar presentation only; does not disable jobs or routes.
 	RequestCaptureEnabled       bool
 	RequestCaptureQuotaMiB      int64
 	RequestCaptureRetentionDays int
+	PaofuOpsEnabled             bool
 	// 使用详情中长上下文计费 x2 徽标的展示开关（默认开启）
 	ExcelBPSImageMode                     string
 	UsageShowLongContextBadge             bool
@@ -504,6 +508,8 @@ type PublicSettings struct {
 
 	// Pelican showcase feature (user-facing gallery; limits stay admin-only)
 	PelicanShowcaseEnabled bool `json:"pelican_showcase_enabled"`
+
+	SidebarHiddenMenuItems []string `json:"sidebar_hidden_menu_items"`
 
 	// Subscription feature switch (see SystemSettings.SubscriptionEnabled)
 	SubscriptionEnabled     bool `json:"subscription_enabled"`

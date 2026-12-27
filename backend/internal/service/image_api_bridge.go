@@ -48,7 +48,7 @@ func isBridgeableGeminiImageRequest(body []byte, models ...string) bool {
 // doGeminiUpstream sends a native Gemini request along the account's route. For
 // Images upstreams it converts the finished request, so retries, failover,
 // image counting and billing keep seeing Gemini traffic.
-func (s *GeminiMessagesCompatService) doGeminiUpstream(ctx context.Context, c *gin.Context, account *Account, req *http.Request, mappedModel, proxyURL string) (*http.Response, error) {
+func (s *GeminiMessagesCompatService) doGeminiUpstream(c *gin.Context, account *Account, req *http.Request, mappedModel, proxyURL string) (*http.Response, error) {
 	send := func(r *http.Request) (*http.Response, error) {
 		return s.httpUpstream.Do(r, proxyURL, account.ID, account.Concurrency)
 	}
@@ -56,6 +56,7 @@ func (s *GeminiMessagesCompatService) doGeminiUpstream(ctx context.Context, c *g
 	if account.upstreamRoute == nil || account.upstreamRoute.To != APIFormatOpenAIImages || !generates {
 		return sendUpstreamRoute(account, req, s.cfg, s.validateUpstreamBaseURL, send)
 	}
+	ctx := req.Context()
 	body, err := requestBodyBytes(req)
 	if err != nil {
 		return nil, err

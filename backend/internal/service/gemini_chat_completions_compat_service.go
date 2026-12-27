@@ -194,7 +194,9 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsOpenAI(
 		if err := checkAPIKeyLongContextRequestBeforeForward(ctx, c, upstreamReq, originalModel, mappedModel); err != nil {
 			return nil, err
 		}
-		resp, err = s.doGeminiUpstream(ctx, c, account, upstreamReq, mappedModel, proxyURL)
+		resp, err = sendWithFailover(upstreamReq, account, func(req *http.Request) (*http.Response, error) {
+			return s.doGeminiUpstream(c, account, req, mappedModel, proxyURL)
+		})
 		s.rateLimitService.observeQualityResponse(upstreamReq.Context(), account, resp, err)
 		if err != nil {
 			return nil, s.handleUpstreamTransportError(ctx, c, account, err)

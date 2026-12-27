@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
+import { SMART_OPS_MENU_ITEMS } from '@/constants/smartOpsMenu'
 
 const componentPath = resolve(dirname(fileURLToPath(import.meta.url)), '../AppSidebar.vue')
 const componentSource = readFileSync(componentPath, 'utf8')
@@ -102,6 +103,7 @@ describe('AppSidebar smart operations group', () => {
   it('keeps the group in the same order as the 智能运维 tab bar', () => {
     const navSource = readFileSync(resolve(dirname(componentPath), '../admin/operations/SmartOpsNav.vue'), 'utf8')
     expect(pathsIn(smartOpsBlock).slice(1)).toEqual(pathsIn(navSource))
+    expect(pathsIn(smartOpsBlock).slice(1)).toEqual(SMART_OPS_MENU_ITEMS.map(item => item.path))
   })
 })
 

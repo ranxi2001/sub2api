@@ -19,6 +19,7 @@ type CustomMenuItem struct {
 	Visibility     string `json:"visibility"` // "user" or "admin"
 	SortOrder      int    `json:"sort_order"`
 	HideOpenButton bool   `json:"hide_open_button,omitempty"`
+	HideInSidebar  bool   `json:"hide_in_sidebar,omitempty"`
 }
 
 // CustomEndpoint represents an admin-configured API endpoint for quick copy.
@@ -244,6 +245,8 @@ type SystemSettings struct {
 	OpenAICodexClientVersion                string   `json:"openai_codex_client_version"`
 	OpenAICodexClientVersionSynced          string   `json:"openai_codex_client_version_synced"`
 	OpenAICodexVersionAutoSyncEnabled       bool     `json:"openai_codex_version_auto_sync_enabled"`
+	ReasoningEffortFallbackEnabled          bool     `json:"reasoning_effort_fallback_enabled"`
+	ReasoningEffortFallbackDefault          string   `json:"reasoning_effort_fallback_default"`
 	OpenAIRequestTimezoneEnabled            bool     `json:"openai_request_timezone_enabled"`
 	OpenAIRequestTimezoneAuto               bool     `json:"openai_request_timezone_auto"`
 	OpenAICodexTicketEnabled                bool     `json:"openai_codex_ticket_enabled"`
@@ -425,6 +428,7 @@ type SystemSettings struct {
 	RequestCaptureEnabled                 bool   `json:"request_capture_enabled"`
 	RequestCaptureQuotaMiB                int64  `json:"request_capture_quota_mib"`
 	RequestCaptureRetentionDays           int    `json:"request_capture_retention_days"`
+	PaofuOpsEnabled                       bool   `json:"paofu_ops_enabled"`
 	ExcelBPSImageMode                     string `json:"excel_bps_image_mode"`
 	ExcelBPSImageRelayEnabled             bool   `json:"excel_bps_image_relay_enabled"`
 	ExcelBPSImageBaseURL                  string `json:"excel_bps_image_base_url"`
@@ -441,6 +445,7 @@ type SystemSettings struct {
 	ExcelBPSImageStorageEntries           int    `json:"excel_bps_image_storage_entries"`
 	ExcelBPSImageTTLMinutes               int    `json:"excel_bps_image_ttl_minutes"`
 
+	SidebarHiddenMenuItems  []string `json:"sidebar_hidden_menu_items"`
 	SmartOpsHiddenMenuItems []string `json:"smart_ops_hidden_menu_items"`
 }
 
@@ -533,6 +538,8 @@ type PublicSettings struct {
 
 	AvailableChannelsEnabled bool `json:"available_channels_enabled"`
 	PelicanShowcaseEnabled   bool `json:"pelican_showcase_enabled"`
+
+	SidebarHiddenMenuItems []string `json:"sidebar_hidden_menu_items"`
 
 	SubscriptionEnabled      bool `json:"subscription_enabled"`
 	APIKeyMultiGroupEnabled  bool `json:"api_key_multi_group_enabled"`

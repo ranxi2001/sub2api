@@ -22,7 +22,7 @@ func (s *defaultOpenAIAccountScheduler) shouldEscapeStickyForRequest(req OpenAIA
 			}
 			history := s.service.priorityHistory(req, priority, []openAIAccountCandidateScore{{account: &Account{ID: id}}})
 			if metrics := history.signals[id].Performance; metrics != nil && priority.ErrorRateWeight > 0 {
-				if rate := performanceUpstreamErrorRate(metrics.UpstreamError); rate != nil && *rate > cfg.errorRate {
+				if rate := priorityErrorRate(priority, metrics); rate != nil && *rate > cfg.errorRate {
 					return "error_rate", *rate, 0, true
 				}
 			}
@@ -31,8 +31,8 @@ func (s *defaultOpenAIAccountScheduler) shouldEscapeStickyForRequest(req OpenAIA
 			return "", 0, 0, false
 		}
 	}
-	if !req.ObservationEffortScoped {
-		return s.shouldEscapeStickyAccount(id, cfg)
+	if len(selected) > 0 && (!req.ObservationEffortScoped || !recordsPriorityAttempts(selected[0])) {
+		return s.shouldEscapeStickyAccount(selected[0], req, cfg)
 	}
 	if !cfg.enabled || s.stats == nil {
 		return "", 0, 0, false

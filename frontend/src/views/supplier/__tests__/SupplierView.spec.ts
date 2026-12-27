@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import SupplierView from '../SupplierView.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 
 const { get, post, put } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }))
-vi.mock('@/api/client', () => ({ default: { get, post, put } }))
+const remove = vi.hoisted(() => vi.fn())
+vi.mock('@/api/client', () => ({ default: { get, post, put, delete: remove } }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 
 describe('SupplierView', () => {
@@ -11,6 +13,7 @@ describe('SupplierView', () => {
     get.mockReset()
     post.mockReset()
     put.mockReset()
+    remove.mockReset()
     get.mockImplementation((path: string) => Promise.resolve({ data: path.endsWith('/overview') ? { profile: { name: 'Supplier A', today: {}, counts: {} }, items: [] } : { items: [] } }))
   })
 
@@ -21,5 +24,31 @@ describe('SupplierView', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('supplierPortal.import')
     expect(wrapper.find('input[type="password"]').exists()).toBe(true)
+    await wrapper.get('form input').setValue('Edge')
+    const input = wrapper.get('input[type=password]')
+    await input.trigger('paste', { clipboardData: { getData: () => 'key-a\r\nkey-b\n' } })
+    expect(wrapper.findAll('input[type=password]')).toHaveLength(2)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(post).toHaveBeenCalledWith('/supplier/accounts', { items: [
+      expect.objectContaining({ name: 'Edge-1', credentials: { api_key: 'key-a', base_url: '' } }),
+      expect.objectContaining({ name: 'Edge-2', credentials: { api_key: 'key-b', base_url: '' } })
+    ] })
+    expect((wrapper.get('input[type=password]').element as HTMLInputElement).value).toBe('')
+  })
+
+  it('only deletes a supplier account after confirmation', async () => {
+    const wrapper = mount(SupplierView, { global: { stubs: { ConfirmDialog: true } } })
+    await flushPromises()
+    get.mockResolvedValueOnce({ data: { items: [{ id: 8, name: 'Edge', review_status: 'pending' }] } })
+    await wrapper.findAll('button')[1].trigger('click')
+    await flushPromises()
+    await wrapper.get('article button').trigger('click')
+    const dialog = wrapper.getComponent(ConfirmDialog)
+    expect(dialog.props('show')).toBe(true)
+    expect(remove).not.toHaveBeenCalled()
+    dialog.vm.$emit('confirm')
+    await flushPromises()
+    expect(remove).toHaveBeenCalledWith('/supplier/accounts/8')
   })
 })

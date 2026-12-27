@@ -18,6 +18,8 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+// upstreamRouteSentKey marks a request that already follows its route. The value
+// is the protocol it speaks, which a custom address no longer shows.
 type upstreamRouteSentKey struct{}
 
 // sendUpstreamRoute applies the account's matched route to a finished upstream
@@ -27,7 +29,6 @@ func sendUpstreamRoute(account *Account, req *http.Request, cfg *config.Config, 
 	if account == nil || account.upstreamRoute == nil || req.Context().Value(upstreamRouteSentKey{}) != nil {
 		return send(req)
 	}
-	req = req.WithContext(context.WithValue(req.Context(), upstreamRouteSentKey{}, true))
 	route := account.upstreamRoute
 	convert := route.To == APIProtocolGemini && strings.HasSuffix(req.URL.Path, "/messages")
 	model, stream := "", false
@@ -45,6 +46,7 @@ func sendUpstreamRoute(account *Account, req *http.Request, cfg *config.Config, 
 			return nil, err
 		}
 	}
+	req = req.WithContext(context.WithValue(req.Context(), upstreamRouteSentKey{}, failoverProtocol(req)))
 	if err := route.rewrite(req, account.GetCredential("api_key"), validateURL); err != nil {
 		return nil, err
 	}

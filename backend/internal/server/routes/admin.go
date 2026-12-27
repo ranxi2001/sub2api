@@ -47,6 +47,11 @@ func RegisterAdminRoutes(
 	admin.Use(h.Admin.Account.InitialOAuthProxyGuard)
 	if h.Supplier != nil {
 		admin.GET("/suppliers", h.Supplier.AdminList)
+		admin.GET("/supplier-invite", h.Supplier.AdminInvite)
+		admin.GET("/supplier-board", h.Supplier.AdminBoard)
+		admin.GET("/supplier-settings", h.Supplier.AdminSettings)
+		admin.PUT("/supplier-settings", gin.HandlerFunc(stepUpAuth), h.Supplier.AdminSaveSettings)
+		admin.POST("/supplier-invite/regenerate", gin.HandlerFunc(stepUpAuth), h.Supplier.AdminInvite)
 		admin.POST("/suppliers", h.Supplier.AdminCreate)
 		admin.GET("/suppliers/:id", h.Supplier.AdminGet)
 		admin.PUT("/suppliers/:id", gin.HandlerFunc(stepUpAuth), h.Supplier.AdminUpdate)
@@ -851,6 +856,8 @@ func registerSettingsRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpA
 		// OpenAI/Codex 响应头超时配置
 		adminSettings.GET("/openai-response-header-timeout", h.Admin.Setting.GetOpenAIResponseHeaderTimeoutSettings)
 		adminSettings.PUT("/openai-response-header-timeout", h.Admin.Setting.UpdateOpenAIResponseHeaderTimeoutSettings)
+		adminSettings.GET("/request-failover", h.Admin.Setting.GetRequestFailoverSettings)
+		adminSettings.PUT("/request-failover", h.Admin.Setting.UpdateRequestFailoverSettings)
 		adminSettings.GET("/openai-websocket-ingress", h.Admin.Setting.GetOpenAIWebSocketIngress)
 		adminSettings.PUT("/openai-websocket-ingress", h.Admin.Setting.UpdateOpenAIWebSocketIngress)
 		adminSettings.GET("/account-performance", h.Admin.Setting.GetAccountPerformanceSettings)
@@ -1169,6 +1176,9 @@ func registerChannelRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		h.Admin.Account.SetUpstreamChannelService(h.Admin.Channel.UpstreamChannelService())
 		h.Admin.Account.SetMatureProviderCatalog(h.Admin.Channel)
 		h.Admin.Account.StartPoolJobs()
+		admin.GET("/providers/usage", h.Admin.Account.ProviderUsage)
+		admin.POST("/providers/:id/accounts", h.Admin.Account.AddProviderAccounts)
+		admin.DELETE("/providers/:id/accounts/:account_id", h.Admin.Account.RemoveProviderAccount)
 	}
 	admin.GET("/upstream-channels", h.Admin.Channel.ListUpstreamChannels)
 	admin.POST("/upstream-channels", h.Admin.Channel.MutateUpstreamChannel)

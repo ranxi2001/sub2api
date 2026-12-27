@@ -25,12 +25,18 @@ export default {
         },
 
         smartOpsSidebar: {
-          title: 'Smart operations sidebar',
-          description: 'Choose which smart operations entries appear in the sidebar. Saving applies to all administrators. Hiding a menu does not stop background jobs, change feature settings, or block direct page access.',
+          title: 'Sidebar management',
+          description: 'Saving applies site-wide. Hiding a page also removes it from feature search. Access permissions and background jobs stay unchanged.',
+          user: 'User menu',
+          admin: 'Admin menu',
+          linked: 'Managed by feature settings',
+          linkedHint: 'These entries follow their feature switches. Open settings to review or change the configuration.',
+          configure: 'Open settings',
+          off: 'Not enabled',
           showAll: 'Show all',
           hideAll: 'Hide all',
           count: '{visible} / {total} entries selected',
-          hint: 'Hide all applies to the entries listed here. Existing feature requirements, such as request capture being enabled, still apply.'
+          hint: 'Bulk changes apply only to Smart Operations. Entries such as request capture still require the feature to be enabled.'
         },
         excelBpsImages: {
           mode: 'Image transport',
@@ -928,6 +934,7 @@ export default {
         url: 'Page URL',
         urlPlaceholder: 'https://example.com/page',
         hideOpenButton: 'Hide the “Open in new tab” button',
+        hideInSidebar: 'Hide in the sidebar and feature search',
         iconSvg: 'SVG Icon',
         iconSvgPlaceholder: '<svg>...</svg>',
         iconPreview: 'Icon Preview',
@@ -1426,6 +1433,29 @@ export default {
         thresholdWindowMinutesHint: 'Time window for counting timeouts (1-60 minutes)',
         saved: 'Stream timeout settings saved',
         saveFailed: 'Failed to save stream timeout settings'
+      },
+      requestFailover: {
+        title: 'Automatic account switching',
+        description:
+          'When a request fails before the customer has received anything, it moves to another account. Another provider comes first. If only the same provider is left, the request is retried with a new session ID so that provider picks a different account. Invalid parameters, oversized input and policy violations are returned without switching.',
+        enabled: 'Enable automatic switching',
+        enabledHint: 'Off by default. Existing retry and timeout rules still apply. When enabled, a rejected key or insufficient balance also pauses the pool-mode account for 2 minutes.',
+        timeoutTitle: 'First output timeout',
+        timeoutHint:
+          'A streaming request that stays silent for too long moves to another account. This timer stops after the last switch or when there is nowhere else to go. Other gateway timeouts still apply.',
+        normalSeconds: 'Normal requests (seconds)',
+        normalSecondsHint: '5–1800, default 30',
+        highEffortSeconds: 'High-effort requests (seconds)',
+        highEffortSecondsHint: '5–1800, default 120',
+        maxSwitches: 'Maximum switches',
+        maxSwitchesHint: '0–5, default 2. Set to 0 to disable this first output timeout.',
+        costHint:
+          'The upstream may still charge for the attempt that timed out, and a new session ID means its cache is built again once. Cloudflare closes a silent connection after about 100 seconds, so keep the high-effort limit at 90 or less if your site is behind it.',
+        outOfRange: '"{name}" must be a whole number from {min} to {max}',
+        highEffortTooShort: 'The limit for high-effort requests cannot be shorter than the one for normal requests',
+        saved: 'Switching settings saved. They apply everywhere within about a minute',
+        loadFailed: 'Failed to load the switching settings',
+        saveFailed: 'Failed to save the switching settings'
       },
       openaiResponseHeaderTimeout: {
         title: 'OpenAI response header timeout',

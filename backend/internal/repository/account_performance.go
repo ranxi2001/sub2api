@@ -15,6 +15,9 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+// How many samples of one user may count towards a model's averages.
+const modelPerformanceUserSamples = 20
+
 type accountPerformanceRepository struct {
 	poolGuard *accountPoolErrorGuard
 	db        *sql.DB
@@ -50,11 +53,8 @@ func (r *accountPerformanceRepository) Stop() {
 	}
 }
 
-// Score billed text usage in the selected window. Quality rounds use their
-// own completion evidence; a latency sample does not establish stream success.
-const performanceMetricsSQL = `
-WITH usage AS (
- SELECT account_id,
+// Averages over billed text usage. A latency sample does not establish stream success.
+const performanceUsageColumns = `
    AVG(output_tokens * 1000.0 / NULLIF(duration_ms, 0)) FILTER (WHERE output_tokens >= 2 AND duration_ms > 0) AS tps,
    COUNT(*) FILTER (WHERE output_tokens >= 2 AND duration_ms > 0) AS tps_n,
    AVG(first_token_ms) FILTER (WHERE stream AND output_tokens >= 2 AND first_token_ms BETWEEN 0 AND duration_ms) AS ttft,
@@ -66,9 +66,32 @@ WITH usage AS (
  FROM usage_logs
  WHERE account_id = ANY($1) AND created_at >= $2 AND created_at <= $3
    AND COALESCE(image_count, 0) = 0 AND COALESCE(image_output_tokens, 0) = 0
-   AND COALESCE(billing_mode, 'token') NOT IN ('image','video')
+   AND COALESCE(billing_mode, 'token') NOT IN ('image','video')`
+
+const performanceMetricsSQL = `
+WITH usage AS (
+ SELECT account_id,` + performanceUsageColumns + `
  GROUP BY account_id
-), rounds AS (
+), ` + performanceQualitySQL
+
+// modelPerformanceMetricsSQL reads one public model. Every user weighs in with at
+// most $5 samples, so one heavy user cannot decide how the account looks.
+const modelPerformanceMetricsSQL = `
+WITH per_user AS (
+ SELECT account_id, user_id,` + performanceUsageColumns + `
+   AND COALESCE(NULLIF(requested_model,''),model) = $4
+ GROUP BY account_id, user_id
+), usage AS (
+ SELECT account_id,
+   SUM(tps * LEAST(tps_n, $5::bigint)) / NULLIF(SUM(LEAST(tps_n, $5::bigint)), 0) AS tps, SUM(tps_n)::bigint AS tps_n,
+   SUM(ttft * LEAST(ttft_n, $5::bigint)) / NULLIF(SUM(LEAST(ttft_n, $5::bigint)), 0) AS ttft, SUM(ttft_n)::bigint AS ttft_n,
+   SUM(cache_percent * LEAST(cache_n, $5::bigint)) / NULLIF(SUM(LEAST(cache_n, $5::bigint)), 0) AS cache_percent, SUM(cache_n)::bigint AS cache_n
+ FROM per_user
+ GROUP BY account_id
+), ` + performanceQualitySQL
+
+// Quality rounds use their own completion evidence and judge the account, not a model.
+const performanceQualitySQL = `rounds AS (
  SELECT p.account_id,p.id,r.quality_round_id,
  bool_or(r.pelican_config @> '{"quality_429_streak":3,"quality_http_status":429}' OR r.quality_judgment->>'verdict'='incorrect' AND r.status='failed' AND r.error_message IN ('answer_mismatch','state_degraded')
     AND (COALESCE(r.pelican_config->>'question_kind','')<>'random_reasoning'
@@ -137,10 +160,50 @@ func readAccountPerformance(ctx context.Context, db sqlExecutor, ids []int64, no
 	return readAccountPerformanceWindow(ctx, db, ids, minutes, now)
 }
 
-func readAccountPerformanceWindow(ctx context.Context, db sqlExecutor, ids []int64, minutes int, now time.Time) (map[int64]service.AccountPerformance, error) {
-	out := make(map[int64]service.AccountPerformance, len(ids))
+// readModelPerformance reads the same metrics for one public model across all
+// groups. Quality probes stay per account; errors use their own, shorter window.
+func readModelPerformance(ctx context.Context, db sqlExecutor, ids []int64, model string, errorMinutes int, now time.Time) (map[int64]service.AccountPerformance, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	minutes, err := readAccountPerformanceWindowMinutes(ctx, db)
+	if err != nil {
+		return nil, err
+	}
 	since := now.Add(-time.Duration(minutes) * time.Minute)
-	rows, err := db.QueryContext(ctx, performanceMetricsSQL, pq.Array(ids), since, now)
+	out, err := scanAccountPerformance(ctx, db, since, now, len(ids), modelPerformanceMetricsSQL, pq.Array(ids), since, now, model, modelPerformanceUserSamples)
+	if err != nil {
+		return nil, err
+	}
+	if errorMinutes <= 0 {
+		errorMinutes = minutes
+	}
+	evidence := upstreamstats.Default.SnapshotModel(ids, model, now.Add(-time.Duration(errorMinutes)*time.Minute), now)
+	for id, m := range out {
+		m.UpstreamError = evidence[id]
+		out[id] = m
+	}
+	return out, nil
+}
+
+func readAccountPerformanceWindow(ctx context.Context, db sqlExecutor, ids []int64, minutes int, now time.Time) (map[int64]service.AccountPerformance, error) {
+	since := now.Add(-time.Duration(minutes) * time.Minute)
+	out, err := scanAccountPerformance(ctx, db, since, now, len(ids), performanceMetricsSQL, pq.Array(ids), since, now)
+	if err != nil {
+		return nil, err
+	}
+	// Read and the transactional evaluator share the exact process-local
+	// response store and configured window, including incomplete windows.
+	evidence := upstreamstats.Default.Snapshot(ids, since, now)
+	for id, m := range out {
+		m.UpstreamError = evidence[id]
+		out[id] = m
+	}
+	return out, nil
+}
+
+func scanAccountPerformance(ctx context.Context, db sqlExecutor, since, now time.Time, size int, query string, args ...any) (map[int64]service.AccountPerformance, error) {
+	out := make(map[int64]service.AccountPerformance, size)
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -157,18 +220,9 @@ func readAccountPerformanceWindow(ctx context.Context, db sqlExecutor, ids []int
 		m.WindowStart, m.WindowEnd = since, now
 		out[m.AccountID] = m
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	// Read and the transactional evaluator share the exact process-local
-	// response store and configured window, including incomplete windows.
-	evidence := upstreamstats.Default.Snapshot(ids, since, now)
-	for id, m := range out {
-		m.UpstreamError = evidence[id]
-		out[id] = m
-	}
-	return out, nil
+	return out, rows.Err()
 }
+
 func (r *accountPerformanceRepository) Read(ctx context.Context, ids []int64, now time.Time) (map[int64]service.AccountPerformance, error) {
 	if r.display == nil {
 		return readAccountPerformance(ctx, r.db, ids, now)

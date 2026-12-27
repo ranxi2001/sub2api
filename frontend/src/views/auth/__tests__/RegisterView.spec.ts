@@ -40,7 +40,7 @@ const publicSettings = {
   google_oauth_enabled: false
 }
 
-const routeQuery = vi.hoisted(() => ({} as { redirect?: string }))
+const routeQuery = vi.hoisted(() => ({} as { redirect?: string; supplier_invite?: string }))
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: pushMock }),
   useRoute: () => ({ query: routeQuery })
@@ -98,6 +98,7 @@ function mountRegister() {
 
 describe('RegisterView', () => {
   beforeEach(() => {
+    delete routeQuery.supplier_invite
     getPublicSettingsMock.mockReset()
     registerMock.mockReset()
     showErrorMock.mockReset()
@@ -108,6 +109,21 @@ describe('RegisterView', () => {
     verifyActionMock.mockResolvedValue({ token: 'ticket', randstr: 'randstr' })
     getPublicSettingsMock.mockResolvedValue(publicSettings)
     registerMock.mockResolvedValue({})
+  })
+
+  it.each([true, false])('forwards supplier invitations with email verification enabled=%s', async emailVerify => {
+    routeQuery.supplier_invite = 'invited-token'
+    getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, turnstile_enabled: false, email_verify_enabled: emailVerify })
+    const wrapper = mountRegister()
+    await flushPromises()
+    expect(wrapper.text()).toContain('supplierPortal.invited')
+    await wrapper.get('#email').setValue('user@example.com')
+    await wrapper.get('#password').setValue('secret-123')
+    await wrapper.get('#confirmPassword').setValue('secret-123')
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+    const data = emailVerify ? JSON.parse(sessionStorage.getItem('register_data')!) : registerMock.mock.calls[0][0]
+    expect(data.supplier_invite_token).toBe('invited-token')
   })
 
   it('does not flash the promo-code field before disabled settings finish loading', async () => {
@@ -121,6 +137,7 @@ describe('RegisterView', () => {
     const wrapper = mountRegister()
 
     expect(wrapper.find('#promo_code').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('supplierPortal.invited')
 
     resolveSettings(publicSettings)
     await flushPromises()

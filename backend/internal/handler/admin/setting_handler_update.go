@@ -289,6 +289,8 @@ type UpdateSettingsRequest struct {
 	OpenAICodexUserAgent                   *string   `json:"openai_codex_user_agent"`
 	OpenAICodexClientVersion               *string   `json:"openai_codex_client_version"`
 	OpenAICodexVersionAutoSyncEnabled      *bool     `json:"openai_codex_version_auto_sync_enabled"`
+	ReasoningEffortFallbackEnabled         *bool     `json:"reasoning_effort_fallback_enabled"`
+	ReasoningEffortFallbackDefault         *string   `json:"reasoning_effort_fallback_default"`
 	OpenAIRequestTimezoneEnabled           *bool     `json:"openai_request_timezone_enabled"`
 	OpenAIRequestTimezoneAuto              *bool     `json:"openai_request_timezone_auto"`
 	OpenAICodexTicketEnabled               *bool     `json:"openai_codex_ticket_enabled"`
@@ -462,6 +464,7 @@ type UpdateSettingsRequest struct {
 	RequestCaptureEnabled                 *bool   `json:"request_capture_enabled"`
 	RequestCaptureQuotaMiB                *int64  `json:"request_capture_quota_mib"`
 	RequestCaptureRetentionDays           *int    `json:"request_capture_retention_days"`
+	PaofuOpsEnabled                       *bool   `json:"paofu_ops_enabled"`
 	ExcelBPSImageMode                     *string `json:"excel_bps_image_mode"`
 	ExcelBPSImageRelayEnabled             *bool   `json:"excel_bps_image_relay_enabled"`
 	ExcelBPSImageBaseURL                  *string `json:"excel_bps_image_base_url"`
@@ -478,6 +481,7 @@ type UpdateSettingsRequest struct {
 	ExcelBPSImageStorageEntries           *int    `json:"excel_bps_image_storage_entries"`
 	ExcelBPSImageTTLMinutes               *int    `json:"excel_bps_image_ttl_minutes"`
 
+	SidebarHiddenMenuItems  []string `json:"sidebar_hidden_menu_items" binding:"max=100,dive,max=128"`
 	SmartOpsHiddenMenuItems []string `json:"smart_ops_hidden_menu_items" binding:"max=100,dive,max=128"`
 }
 
@@ -2030,6 +2034,12 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		MaxClaudeCodeVersion:        req.MaxClaudeCodeVersion,
 		AllowUngroupedKeyScheduling: req.AllowUngroupedKeyScheduling,
 		BackendModeEnabled:          req.BackendModeEnabled,
+		SidebarHiddenMenuItems: func() []string {
+			if _, sent := sentFields[service.SettingKeySidebarHiddenMenuItems]; sent {
+				return req.SidebarHiddenMenuItems
+			}
+			return previousSettings.SidebarHiddenMenuItems
+		}(),
 		SmartOpsHiddenMenuItems: func() []string {
 			if _, sent := sentFields["smart_ops_hidden_menu_items"]; sent {
 				return req.SmartOpsHiddenMenuItems
@@ -2041,6 +2051,12 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 				return *req.RequestCaptureEnabled
 			}
 			return previousSettings.RequestCaptureEnabled
+		}(),
+		PaofuOpsEnabled: func() bool {
+			if req.PaofuOpsEnabled != nil {
+				return *req.PaofuOpsEnabled
+			}
+			return previousSettings.PaofuOpsEnabled
 		}(),
 		RequestCaptureQuotaMiB: func() int64 {
 			if req.RequestCaptureQuotaMiB != nil {
@@ -2289,6 +2305,13 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 				return *req.OpenAICodexVersionAutoSyncEnabled
 			}
 			return previousSettings.OpenAICodexVersionAutoSyncEnabled
+		}(),
+		ReasoningEffortFallbackEnabled: boolValueOrDefault(req.ReasoningEffortFallbackEnabled, previousSettings.ReasoningEffortFallbackEnabled),
+		ReasoningEffortFallbackDefault: func() string {
+			if req.ReasoningEffortFallbackDefault != nil {
+				return *req.ReasoningEffortFallbackDefault
+			}
+			return previousSettings.ReasoningEffortFallbackDefault
 		}(),
 		OpenAIRequestTimezoneEnabled: func() bool {
 			if req.OpenAIRequestTimezoneEnabled != nil {
@@ -3057,6 +3080,8 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		OpenAICodexClientVersion:                               updatedSettings.OpenAICodexClientVersion,
 		OpenAICodexClientVersionSynced:                         updatedSettings.OpenAICodexClientVersionSynced,
 		OpenAICodexVersionAutoSyncEnabled:                      updatedSettings.OpenAICodexVersionAutoSyncEnabled,
+		ReasoningEffortFallbackEnabled:                         updatedSettings.ReasoningEffortFallbackEnabled,
+		ReasoningEffortFallbackDefault:                         updatedSettings.ReasoningEffortFallbackDefault,
 		OpenAIRequestTimezoneEnabled:                           updatedSettings.OpenAIRequestTimezoneEnabled,
 		OpenAIRequestTimezoneAuto:                              updatedSettings.OpenAIRequestTimezoneAuto,
 		OpenAICodexTicketEnabled:                               updatedSettings.OpenAICodexTicketEnabled,
@@ -3196,10 +3221,12 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		UsageShowCacheRate:                    updatedSettings.UsageShowCacheRate,
 		UsageShowCacheRateToUsers:             updatedSettings.UsageShowCacheRateToUsers,
 		UsageShowUpstreamResponseModelToUsers: updatedSettings.UsageShowUpstreamResponseModelToUsers,
+		SidebarHiddenMenuItems:                updatedSettings.SidebarHiddenMenuItems,
 		SmartOpsHiddenMenuItems:               updatedSettings.SmartOpsHiddenMenuItems,
 		RequestCaptureEnabled:                 updatedSettings.RequestCaptureEnabled,
 		RequestCaptureQuotaMiB:                updatedSettings.RequestCaptureQuotaMiB,
 		RequestCaptureRetentionDays:           updatedSettings.RequestCaptureRetentionDays,
+		PaofuOpsEnabled:                       updatedSettings.PaofuOpsEnabled,
 		ExcelBPSImageMode:                     updatedSettings.ExcelBPSImageMode,
 		ExcelBPSImageRelayEnabled:             updatedSettings.ExcelBPSImageRelayEnabled,
 		ExcelBPSImageMaxImageMiB:              updatedSettings.ExcelBPSImageMaxImageMiB,

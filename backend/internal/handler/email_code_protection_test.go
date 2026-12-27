@@ -45,6 +45,7 @@ func TestEmailCodeTrustedOriginAndTurnstile(t *testing.T) {
 	repo := &oauthCaptchaSettingRepo{values: map[string]string{
 		service.SettingKeyEmailCodeProtection: `{"enabled":true,"ip_max":1}`,
 		service.SettingKeyRegistrationEnabled: "true",
+		service.SettingKeyEmailVerifyEnabled:  "true",
 		service.SettingKeyTurnstileEnabled:    "true", service.SettingKeyTurnstileSecretKey: "mock",
 	}}
 	cfg := &config.Config{}

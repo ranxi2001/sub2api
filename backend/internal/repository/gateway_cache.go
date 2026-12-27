@@ -757,3 +757,24 @@ func (c *gatewayCache) MarkLiveCallClosed(ctx context.Context, callHash string, 
 	result, err := markLiveCallClosedScript.Run(ctx, c.rdb, []string{liveCallKey(callHash)}, int64(ttl.Seconds())).Int()
 	return result == 1, err
 }
+
+const renewedSessionPrefix = "renewed_upstream_session:"
+
+func buildRenewedSessionKey(accountID int64, conversation string) string {
+	sum := sha256.Sum256([]byte(conversation))
+	return fmt.Sprintf("%s%d:%s", renewedSessionPrefix, accountID, hex.EncodeToString(sum[:16]))
+}
+
+// GetRenewedSession returns the session a conversation moved to at this
+// upstream account, or an empty string. Reading it extends its lifetime.
+func (c *gatewayCache) GetRenewedSession(ctx context.Context, accountID int64, conversation string, ttl time.Duration) (string, error) {
+	session, err := c.rdb.GetEx(ctx, buildRenewedSessionKey(accountID, conversation), ttl).Result()
+	if errors.Is(err, redis.Nil) {
+		return "", nil
+	}
+	return session, err
+}
+
+func (c *gatewayCache) SetRenewedSession(ctx context.Context, accountID int64, conversation, session string, ttl time.Duration) error {
+	return c.rdb.Set(ctx, buildRenewedSessionKey(accountID, conversation), session, ttl).Err()
+}

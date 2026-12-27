@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
@@ -42,8 +43,11 @@ type ProviderMetrics struct {
 	Currency      string   `json:"currency"`
 }
 
-// Provider records do not participate in routing, billing, or channel ownership.
+// Provider records do not participate in billing or channel ownership. Their only
+// effect on requests is MaxConcurrency.
 type MatureProvider struct {
+	// MaxConcurrency is shared by every account under this login; nil is unlimited.
+	MaxConcurrency          *int            `json:"max_concurrency"`
 	RefreshIntervalSeconds  int             `json:"refresh_interval_seconds"`
 	AuthMode                string          `json:"auth_mode"`
 	Account                 string          `json:"account"`
@@ -66,6 +70,8 @@ type MatureProvider struct {
 }
 
 type MatureProviderInput struct {
+	// MaxConcurrency: 0 removes the limit; a client that omits it keeps the saved one.
+	MaxConcurrency          *int     `json:"max_concurrency"`
 	RefreshIntervalSeconds  *int     `json:"refresh_interval_seconds"`
 	AuthMode                string   `json:"auth_mode"`
 	Account                 string   `json:"account"`
@@ -127,6 +133,9 @@ func ValidateMatureProviderInput(in *MatureProviderInput) error {
 	if in.RefreshIntervalSeconds != nil && *in.RefreshIntervalSeconds != 0 && (*in.RefreshIntervalSeconds < 30 || *in.RefreshIntervalSeconds > 86400) {
 		return ErrMatureProviderValidation
 	}
+	if in.MaxConcurrency != nil && (*in.MaxConcurrency < 0 || *in.MaxConcurrency > 1000000) {
+		return ErrMatureProviderValidation
+	}
 	if in.AuthMode == "" {
 		in.AuthMode = "token"
 	}
@@ -144,7 +153,7 @@ func ValidateMatureProviderInput(in *MatureProviderInput) error {
 		return ErrMatureProviderValidation
 	}
 	in.Name, in.Notes = strings.TrimSpace(in.Name), strings.TrimSpace(in.Notes)
-	if in.Name == "" || len(in.Name) > 120 || len(in.Notes) > 1000 || strings.IndexFunc(in.Name, unicode.IsControl) >= 0 {
+	if in.Name == "" || utf8.RuneCountInString(in.Name) > 120 || utf8.RuneCountInString(in.Notes) > 1000 || strings.IndexFunc(in.Name, unicode.IsControl) >= 0 {
 		return ErrMatureProviderValidation
 	}
 	if in.SiteType != "sub2api" && in.SiteType != "newapi" {

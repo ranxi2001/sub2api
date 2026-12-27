@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -14,12 +15,17 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+type supplierModelProbe interface {
+	FetchUpstreamSupportedModels(context.Context, *service.Account) ([]string, error)
+}
+
 type SupplierHandler struct {
 	db          *sql.DB
 	client      *ent.Client
+	settings    *service.SettingService
 	admin       service.AdminService
 	accounts    service.AccountRepository
-	probe       *service.AccountTestService
+	probe       supplierModelProbe
 	concurrency *service.ConcurrencyService
 	ops         service.OpsRepository
 }

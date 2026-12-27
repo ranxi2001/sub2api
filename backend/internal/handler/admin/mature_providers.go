@@ -118,6 +118,9 @@ func (h *ChannelHandler) MutateMatureProvider(c *gin.Context) {
 		matureProviderError(c, err)
 		return
 	}
+	if h.providerLimitsChanged != nil {
+		h.providerLimitsChanged(c.Request.Context())
+	}
 	if out == nil {
 		h.profitReports.clear()
 		response.Success(c, gin.H{"deleted": id})

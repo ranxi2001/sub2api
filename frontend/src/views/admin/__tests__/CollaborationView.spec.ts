@@ -19,6 +19,7 @@ const sitePath = '/admin/subsites/settings'
 const groupPath = '/admin/subsites/7/groups'
 const initial = {
   subsites_enabled: true, subsite_opening_fee: 25,
+  commission_freeze_days: 10, commission_platform_percent: 3,
   subsite_platform_prefix_min_length: 6,
   subsite_platform_domain_suffixes: ['example.org', 'example.net'],
   subsite_platform_reserved_prefixes: ['admin', 'api']
@@ -51,7 +52,7 @@ beforeEach(() => {
 
 async function render() {
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: { ...common, companySites } } })
-  const wrapper = mount(CollaborationView, { global: { plugins: [i18n] } })
+  const wrapper = mount(CollaborationView, { global: { plugins: [i18n], stubs: { CommissionPanel: true } } })
   await flushPromises()
   return wrapper
 }
@@ -63,7 +64,7 @@ describe('admin collaboration settings', () => {
     expect(team.element.checked).toBe(false)
     expect(site.element.checked).toBe(true)
     const numbers = wrapper.findAll<HTMLInputElement>('input[type="number"]')
-    expect(numbers.map(input => input.element.value)).toEqual(['25', '6'])
+    expect(numbers.map(input => input.element.value)).toEqual(['10', '3', '25', '6'])
     expect(wrapper.findAll('textarea').map(input => input.element.value)).toEqual(['example.org\nexample.net', 'admin\napi'])
     await site.setValue(false)
     await wrapper.get('form').trigger('submit')
@@ -88,7 +89,7 @@ describe('admin collaboration settings', () => {
   it('persists normalized suffixes, reserved prefixes and fee from the second form', async () => {
     const wrapper = await render()
     const form = wrapper.findAll('form')[1]
-    await form.get('input').setValue('12.5')
+    await form.get('input[step="0.01"]').setValue('12.5')
     await form.findAll('textarea')[0].setValue(' example.com \n\n')
     await form.findAll('textarea')[1].setValue(' WWW\nAdmin ')
     await form.trigger('submit')
@@ -108,7 +109,7 @@ describe('admin collaboration settings', () => {
     data[sitePath] = initial
     await wrapper.get('button').trigger('click')
     await flushPromises()
-    expect(wrapper.get<HTMLInputElement>('input[type="number"]').element.value).toBe('25')
+    expect(wrapper.get<HTMLInputElement>('input[step="0.01"]').element.value).toBe('25')
     expect(client.put).not.toHaveBeenCalled()
   })
 

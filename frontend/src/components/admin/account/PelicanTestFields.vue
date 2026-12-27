@@ -29,7 +29,19 @@ const props = defineProps<{ modelValue: PelicanTestConfig }>()
 const emit = defineEmits<{ 'update:modelValue': [value: PelicanTestConfig] }>()
 const { t } = useI18n()
 const isProbe = computed(() => props.modelValue.question_kind === STATE_PROBE_QUESTION)
-const reasoningOptions = computed(() => ['low', 'medium', 'high'].map(value => ({ value, label: t(`admin.accounts.pelicanTest.reasoning${value[0].toUpperCase()}${value.slice(1)}`) })))
+// Full standard ladder, always selectable (not limited to low/medium/high).
+const reasoningOptions = computed(() => {
+  const labels: Record<string, string> = {
+    minimal: t('admin.accounts.pelicanTest.reasoningMinimal'),
+    low: t('admin.accounts.pelicanTest.reasoningLow'),
+    medium: t('admin.accounts.pelicanTest.reasoningMedium'),
+    high: t('admin.accounts.pelicanTest.reasoningHigh'),
+    xhigh: t('admin.accounts.pelicanTest.reasoningXHigh'),
+    max: t('admin.accounts.pelicanTest.reasoningMax'),
+    ultra: t('admin.accounts.pelicanTest.reasoningUltra')
+  }
+  return ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].map(value => ({ value, label: labels[value] }))
+})
 const questionOptions = computed(() => [
   ...['candy', 'pelican'].map(value => ({ value, label: t(`admin.accounts.pelicanTest.${value}Question`) })),
   { value: STATE_PROBE_QUESTION, label: t('admin.accounts.pelicanTest.stateProbeQuestion') }

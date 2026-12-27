@@ -681,8 +681,11 @@ const (
 	// SettingKeyOpenAIResponseHeaderTimeoutSettings stores the admin-configurable
 	// OpenAI/Codex response-header timeout and enable toggle.
 	SettingKeyOpenAIResponseHeaderTimeoutSettings = "openai_response_header_timeout_settings"
-	SettingKeyOpenAIWebSocketIngressMode          = "openai_websocket_ingress_mode"
-	SettingKeyOpenAIWebSocketIngressEnabled       = "openai_websocket_ingress_enabled"
+	// SettingKeyRequestFailoverSettings stores when a request moves to another
+	// account and how long it may stay silent first.
+	SettingKeyRequestFailoverSettings       = "request_failover_settings"
+	SettingKeyOpenAIWebSocketIngressMode    = "openai_websocket_ingress_mode"
+	SettingKeyOpenAIWebSocketIngressEnabled = "openai_websocket_ingress_enabled"
 
 	OpenAIWebSocketIngressModeAuto     = "auto"
 	OpenAIWebSocketIngressModeEnabled  = "enabled"
@@ -908,3 +911,7 @@ const SettingKeyUsageShowCacheRateToUsers = "usage_show_cache_rate_to_users"
 // records. Default false. Admins always see it. This does not change billing
 // or the client-facing model rewritten into gateway responses.
 const SettingKeyUsageShowUpstreamResponseModelToUsers = "usage_show_upstream_response_model_to_users"
+const (
+	SettingKeyReasoningEffortFallbackEnabled = "reasoning_effort_fallback_enabled"
+	SettingKeyReasoningEffortFallbackDefault = "reasoning_effort_fallback_default"
+)

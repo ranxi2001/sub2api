@@ -3,8 +3,11 @@ import { enableAutoUnmount, mount, RouterLinkStub } from '@vue/test-utils'
 import { nextTick, reactive } from 'vue'
 import { createPinia } from 'pinia'
 import AppSidebar from '../AppSidebar.vue'
+import FeatureSearch from '../FeatureSearch.vue'
+import { buildFeatureSearchEntries } from '@/utils/featureSearch'
 
 const auth = reactive({ isAdmin: true, isSimpleMode: true })
+const adminSettings = reactive({ customMenuItems: [], smartOpsHiddenMenuItems: [], fetch: vi.fn(), paofuOpsEnabled: false })
 const app = reactive({
   sidebarScrollTop: 0,
   publicSettingsLoaded: true,
@@ -20,7 +23,7 @@ vi.mock('@/stores', () => ({
   useAuthStore: () => auth,
   useSupportTicketStore: () => ({ unreadCount: 0 }),
   useOnboardingStore: () => ({}),
-  useAdminSettingsStore: () => ({ customMenuItems: [], smartOpsHiddenMenuItems: [], fetch: vi.fn() })
+  useAdminSettingsStore: () => adminSettings
 }))
 vi.mock('vue-router', () => ({
   useRoute: () => ({ path: '/admin/channels/monitor' }),
@@ -46,6 +49,7 @@ describe('channel navigation', () => {
   beforeEach(() => {
     auth.isAdmin = true
     auth.isSimpleMode = true
+    adminSettings.paofuOpsEnabled = false
     app.cachedPublicSettings = { available_channels_enabled: true, channel_monitor_enabled: true }
     vi.stubGlobal('matchMedia', () => ({ matches: false }))
   })
@@ -74,6 +78,25 @@ describe('channel navigation', () => {
     expect(links()).not.toContain('/available-channels')
     expect(links()).toContain('/monitor')
     expect(links().includes('/admin/channels/monitor')).toBe(isAdmin)
+  })
+
+  it('gates the supplier section and its search entries together', async () => {
+    auth.isSimpleMode = false
+    const wrapper = mount(AppSidebar, { global: { plugins: [createPinia()], stubs: { AnnouncementBell: true, RouterLink: RouterLinkStub, FeatureSearch: true } } })
+    const searchPaths = () => buildFeatureSearchEntries(wrapper.getComponent(FeatureSearch).props('items'))
+      .map(entry => entry.path).filter(path => path.startsWith('/admin/supplier'))
+    await wrapper.findAll('button').find(button => button.text().includes('accountOps.smartTitle'))!.trigger('click')
+    expect(wrapper.text()).not.toContain('supplierPortal.ops')
+    expect(searchPaths()).toEqual([])
+    adminSettings.paofuOpsEnabled = true
+    await nextTick()
+    expect(wrapper.text()).toContain('supplierPortal.ops')
+    expect(searchPaths()).toEqual(['/admin/suppliers', '/admin/supplier-board', '/admin/supplier-settings'])
+    expect(wrapper.findAllComponents(RouterLinkStub).filter(link => link.props('to') === '/admin/suppliers')).toHaveLength(1)
+    adminSettings.paofuOpsEnabled = false
+    await nextTick()
+    expect(searchPaths()).toEqual([])
+    expect(wrapper.text()).not.toContain('supplierPortal.adminTitle')
   })
 
   it('keeps one copy of each link in the full admin sidebar', () => {

@@ -2,7 +2,9 @@ package handler
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/ent"
@@ -41,24 +43,40 @@ func (h *SupplierHandler) catalogue(ctx context.Context, platform string, in sup
 	return credentials
 }
 
+type SupplierImportAccount struct {
+	supplyPolicy
+	Name        string            `json:"name" binding:"required,max=100"`
+	Platform    string            `json:"platform" binding:"required"`
+	Type        string            `json:"type" binding:"required,oneof=apikey"`
+	Credentials supplyCredentials `json:"credentials" binding:"required"`
+	Rate        *float64          `json:"declared_rate" binding:"required,gte=0"`
+}
+
 func (h *SupplierHandler) Import(c *gin.Context) {
-	var in struct {
-		supplyPolicy
-		Name        string            `json:"name" binding:"required,max=100"`
-		Platform    string            `json:"platform" binding:"required"`
-		Type        string            `json:"type" binding:"required,oneof=apikey"`
-		Credentials supplyCredentials `json:"credentials" binding:"required"`
-		Rate        *float64          `json:"declared_rate" binding:"required,gte=0"`
+	var request struct {
+		*SupplierImportAccount
+		Items []SupplierImportAccount `json:"items" binding:"omitempty,min=1,max=100,dive"`
 	}
-	if c.ShouldBindJSON(&in) != nil || strings.TrimSpace(in.Name) == "" {
+	if c.ShouldBindJSON(&request) != nil || (request.SupplierImportAccount == nil) == (request.Items == nil) {
 		c.AbortWithStatus(400)
 		return
 	}
+	items := request.Items
+	if request.SupplierImportAccount != nil {
+		items = []SupplierImportAccount{*request.SupplierImportAccount}
+	}
 	ctx := c.Request.Context()
-	credentials := h.catalogue(ctx, in.Platform, in.Credentials)
-	if credentials == nil {
-		c.AbortWithStatus(422)
-		return
+	catalogues := make([]map[string]any, len(items))
+	for index, item := range items {
+		if strings.TrimSpace(item.Name) == "" || strings.TrimSpace(item.Credentials.Key) == "" {
+			c.AbortWithStatus(400)
+			return
+		}
+		catalogues[index] = h.catalogue(ctx, item.Platform, item.Credentials)
+		if catalogues[index] == nil {
+			c.AbortWithStatus(422)
+			return
+		}
 	}
 	tx, err := h.client.Tx(ctx)
 	if err != nil {
@@ -67,28 +85,97 @@ func (h *SupplierHandler) Import(c *gin.Context) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	ctx = ent.NewTxContext(ctx, tx)
-	unit := 1.0
-	account, err := h.admin.CreateAccount(ctx, &service.CreateAccountInput{Name: in.Name, Platform: in.Platform, Type: in.Type, Credentials: credentials, GroupRateMultiplier: &unit, Concurrency: 1, Priority: 50, SupplierImport: true, SkipDefaultGroupBind: true})
+	settings, err := service.LoadSupplierBindings(ctx, tx.Client())
 	if err != nil {
-		c.AbortWithStatus(422)
+		supplierError(c, err)
 		return
 	}
-	result, err := tx.Client().ExecContext(ctx, `UPDATE accounts SET supplier_id=$2,supplier_review_status='pending',supplier_declared_rate=$3,schedulable=false,
- supply_allow_distillation_group=COALESCE($4,false),supply_forbid_distillation=COALESCE($5,false),supply_forbid_coding_annotation=COALESCE($6,false)
- WHERE id=$1 AND supplier_id IS NULL AND EXISTS(SELECT 1 FROM suppliers WHERE id=$2 AND status='active' AND deleted_at IS NULL FOR SHARE)`, account.ID, supplierID(c), in.Rate, in.Allow, in.Distillation, in.Coding)
+	sid := supplierID(c)
+	rate, err := service.LockSupplierDefaultRate(ctx, tx.Client(), sid)
+	if errors.Is(err, sql.ErrNoRows) {
+		c.AbortWithStatus(403)
+		return
+	}
+	if err != nil {
+		supplierError(c, err)
+		return
+	}
+	review := "pending"
+	if rate != nil {
+		review = "approved"
+	}
+	results := make([]gin.H, 0, len(items))
+	unit := 1.0
+	for index, item := range items {
+		account, err := h.admin.CreateAccount(ctx, &service.CreateAccountInput{
+			Name: item.Name, Platform: item.Platform, Type: item.Type, Credentials: catalogues[index],
+			RateMultiplier: rate, GroupRateMultiplier: &unit, Concurrency: 1, Priority: 50, SupplierImport: true, SkipDefaultGroupBind: true,
+		})
+		if err != nil {
+			c.AbortWithStatus(422)
+			return
+		}
+		result, err := tx.Client().ExecContext(ctx, `WITH imported AS (
+ UPDATE accounts SET supplier_id=$2,supplier_review_status=$3,supplier_declared_rate=$4,schedulable=$5,
+ supplier_reviewed_at=CASE WHEN $5 THEN NOW() END,supply_allow_distillation_group=COALESCE($6,false),
+ supply_forbid_distillation=COALESCE($7,false),supply_forbid_coding_annotation=COALESCE($8,false)
+ WHERE id=$1 AND supplier_id IS NULL RETURNING id)
+ INSERT INTO scheduler_outbox(event_type,account_id) SELECT 'account_changed',id FROM imported`, account.ID, sid, review, item.Rate, rate != nil, item.Allow, item.Distillation, item.Coding)
+		if err != nil {
+			supplierError(c, err)
+			return
+		}
+		if count, _ := result.RowsAffected(); count != 1 {
+			c.AbortWithStatus(403)
+			return
+		}
+		if rate != nil {
+			if err = settings.ApplySupplierAutoBind(ctx, tx.Client(), account.ID); err != nil {
+				supplierError(c, err)
+				return
+			}
+		}
+		results = append(results, gin.H{"id": account.ID, "review_status": review, "schedulable": rate != nil})
+	}
+	if err = tx.Commit(); err != nil {
+		supplierError(c, err)
+		return
+	}
+	if request.SupplierImportAccount != nil {
+		c.JSON(201, results[0])
+		return
+	}
+	c.JSON(201, gin.H{"items": results})
+}
+
+func (h *SupplierHandler) Delete(c *gin.Context) {
+	ctx := c.Request.Context()
+	tx, err := h.client.Tx(ctx)
+	if err != nil {
+		supplierError(c, err)
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	ctx = ent.NewTxContext(ctx, tx)
+	id := supplierPathID(c)
+	result, err := tx.Client().ExecContext(ctx, `UPDATE accounts SET schedulable=false WHERE id=$1 AND supplier_id=$2 AND deleted_at IS NULL`, id, supplierID(c))
 	if err != nil {
 		supplierError(c, err)
 		return
 	}
 	if count, _ := result.RowsAffected(); count != 1 {
-		c.AbortWithStatus(403)
+		c.AbortWithStatus(404)
+		return
+	}
+	if err = h.admin.DeleteAccount(ctx, id); err != nil {
+		supplierError(c, err)
 		return
 	}
 	if err = tx.Commit(); err != nil {
 		supplierError(c, err)
 		return
 	}
-	c.JSON(201, gin.H{"id": account.ID, "review_status": "pending", "schedulable": false})
+	c.Status(204)
 }
 
 func (h *SupplierHandler) Update(c *gin.Context) {

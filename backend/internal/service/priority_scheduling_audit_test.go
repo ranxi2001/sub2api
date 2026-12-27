@@ -54,6 +54,7 @@ func TestPriorityHistoryRefreshFailureRetainsRecentEvidence(t *testing.T) {
 
 func TestPrioritySnapshotUsesSharedPerformanceWithoutMovingSelectionTime(t *testing.T) {
 	c := DefaultPrioritySchedulingConfig()
+	c.PerformanceScope = PriorityPerformanceAccount
 	c.Enabled = true
 	signal := withAccountPerformanceFixture(PrioritySchedulingSignal{Samples: 9, P90TTFTMs: 100, QualitySamples: 9, QualityPassed: 9})
 	percent := 25.0

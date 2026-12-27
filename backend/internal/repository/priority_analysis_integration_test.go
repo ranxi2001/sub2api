@@ -68,9 +68,12 @@ func TestPriorityAnalysisPostgresScopeWindowAndCompletePool(t *testing.T) {
 		return service.PrioritySchedulingScore{}
 	}
 	require.Equal(t, 1, find(got).ProfitSamples)
-	require.Equal(t, 4, find(got).Samples)
+	// Model performance spans groups and the whole performance window, but
+	// excludes the other model and the future row. Profit remains group-scoped.
+	require.Equal(t, service.PriorityPerformanceModel, got.Snapshot.PerformanceScope)
+	require.Equal(t, 3, find(got).Samples)
 	require.NotNil(t, find(got).SelectedTTFTMs)
-	require.InDelta(t, 5274.5, *find(got).SelectedTTFTMs, .01)
+	require.InDelta(t, (100+1000+9999)/3.0, *find(got).SelectedTTFTMs, .01)
 	q.Minutes = 60
 	wide, err := service.ReadPriorityAnalysis(ctx, accounts, usage, cfg, q)
 	require.NoError(t, err)
@@ -83,7 +86,19 @@ func TestPriorityAnalysisPostgresScopeWindowAndCompletePool(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "ready", empty.Snapshot.HistoryStatus)
 	require.Zero(t, find(empty).ProfitSamples)
-	require.Equal(t, find(got).Samples, find(empty).Samples, "changing the financial model must not erase shared account evidence")
+	require.Zero(t, find(empty).Samples)
+	require.Nil(t, find(empty).SelectedTTFTMs, "an unseen model must not inherit another model's latency")
+
+	// The explicit account scope retains the original cross-model evidence.
+	shared := cfg
+	shared.PerformanceScope = service.PriorityPerformanceAccount
+	account, err := service.ReadPriorityAnalysis(ctx, accounts, usage, shared, q)
+	require.NoError(t, err)
+	require.Equal(t, service.PriorityPerformanceAccount, account.Snapshot.PerformanceScope)
+	require.Zero(t, find(account).ProfitSamples)
+	require.Equal(t, 4, find(account).Samples)
+	require.NotNil(t, find(account).SelectedTTFTMs)
+	require.InDelta(t, 5274.5, *find(account).SelectedTTFTMs, .01)
 	// Enforce a true read-only PostgreSQL session after fixture setup. No data
 	// mutator can hide behind a successful GET implementation in this assertion.
 	_, err = tx.ExecContext(ctx, `SET LOCAL transaction_read_only = on`)
