@@ -528,3 +528,20 @@ func TestInflightEstimate_AccountMappingNoNegativeCaching(t *testing.T) {
 	require.True(t, priced, "new mapping (incl. wildcard) visible on next request")
 	require.Greater(t, est, 0.0)
 }
+
+func TestCatalogRulesReservation(t *testing.T) {
+	edit := rulesEdit(&CatalogRules{Tiers: []CatalogTier{{Name: "long", When: []CatalogCondition{{Field: "context", Op: "gt", Value: catalogUSD(200_000)}}, Prices: map[string]float64{"input": 20}}}})
+	_, s := catalogBilling(t, edit)
+	gateway := newInflightEstimateGateway(t, nil)
+	gateway.billingService, gateway.resolver = s, NewModelPricingResolver(nil, s)
+	gateway.cfg.Billing.InflightReservation.MaxInputTokens = 400_000
+	groupID := int64(10)
+	apiKey := &APIKey{User: &User{ID: 1}, GroupID: &groupID, Group: &Group{ID: groupID, Platform: PlatformAnthropic, RateMultiplier: 2}}
+	estimate := func(bytes int) float64 {
+		cost, priced := gateway.EstimateInflightReservation(context.Background(), apiKey, InflightEstimateRequest{Model: edit.Model, BodyBytes: bytes, MaxTokens: 1})
+		require.True(t, priced)
+		return cost
+	}
+	require.InDelta(t, 2*0.100002, estimate(400_000), 1e-9)
+	require.InDelta(t, 2*6.000002, estimate(1_200_000), 1e-9)
+}

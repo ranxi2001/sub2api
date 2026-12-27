@@ -76,6 +76,7 @@ type modelPlazaModel struct {
 	Profile                 *service.CatalogProfile    `json:"profile,omitempty"`
 	Provider                string                     `json:"provider,omitempty"`
 	TariffMode              string                     `json:"tariff_mode,omitempty"`
+	PriceRules              *service.PlazaPriceRules   `json:"price_rules,omitempty"`
 	Name                    string                     `json:"name"`
 	Platform                string                     `json:"platform"`
 	Pricing                 *userSupportedModelPricing `json:"pricing"`
@@ -340,7 +341,7 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64, de
 			continue
 		}
 		models = append(models, modelPlazaModel{
-			Profile: m.Profile, Provider: m.Provider, TariffMode: m.TariffMode,
+			Profile: m.Profile, Provider: m.Provider, TariffMode: m.TariffMode, PriceRules: m.PriceRules,
 			TokenRates: m.TokenRates, DefaultTokenRates: m.DefaultTokenRates,
 			Name:                    m.Name,
 			Platform:                m.Platform,

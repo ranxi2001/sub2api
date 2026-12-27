@@ -1,13 +1,17 @@
 package service
 
 import (
+	"encoding/json"
 	"math"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
 	_ "time/tzdata" // consistent IANA rules on minimal gateway images
 	"unicode"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 )
 
 // Profile is public metadata. It never authorizes a model, adds an endpoint
@@ -101,13 +105,54 @@ type CatalogTariff struct {
 	Storage     *float64 `json:"storage_per_hour,omitempty"`
 	Timezone    string   `json:"timezone,omitempty"`
 	Expression  string   `json:"expression,omitempty"`
+	// Rules belong to the "rules" mode.
+	Rules *CatalogRules `json:"rules,omitempty"`
 }
 
 type catalogRule struct {
-	tariff   *CatalogTariff
-	location *time.Location
-	evaluate catalogNumber
-	err      error
+	tariff    *CatalogTariff
+	location  *time.Location
+	program   *catalogProgram
+	rules     *compiledCatalogRules
+	params    []string
+	headers   []string
+	readsTier bool
+	err       error
+}
+
+// optionalPrices lists the prices that a card can add to its four base ones.
+func (t *CatalogTariff) optionalPrices() map[string]*float64 {
+	return map[string]*float64{
+		"write_5m": t.Write5m, "write_30m": t.Write30m, "write_1h": t.Write1h, "write_12h": t.Write12h,
+		"image_input": t.ImageInput, "image_cached": t.ImageCached, "image_output": t.ImageOutput,
+		"audio_input": t.AudioInput, "audio_cached": t.AudioCached, "audio_output": t.AudioOutput,
+	}
+}
+
+// unitPrices returns the price of one token for each separate quantity. The
+// prices of a tier replace those of the card.
+func (t *CatalogTariff) unitPrices(p *ModelPricing, tier map[string]float64) catalogVariables {
+	prices := map[string]float64{
+		"input": p.InputPricePerToken, "output": p.OutputPricePerToken,
+		"read": p.CacheReadPricePerToken, "write": p.CacheCreationPricePerToken,
+	}
+	for name, price := range t.optionalPrices() {
+		if price != nil {
+			prices[name] = *price / 1e6
+		}
+	}
+	for name, price := range tier {
+		prices[name] = price / 1e6
+	}
+	units := make(catalogVariables, len(catalogRates))
+	for _, rate := range catalogRates {
+		unit, ok := prices[rate.price]
+		if !ok {
+			unit = prices[rate.general]
+		}
+		units[rate.usage] = unit
+	}
+	return units
 }
 
 func validCatalogAmount(v float64) bool { return v >= 0 && v <= 1e9 && !math.IsNaN(v) }
@@ -127,7 +172,7 @@ func (t *CatalogTariff) compile() *catalogRule {
 		if t.PerRequest == nil || *t.PerRequest <= 0 {
 			r.err = invalidCatalog("A positive price per request is required.")
 		}
-	case "expression":
+	case "expression", "rules":
 		if t.Timezone == "" || t.Timezone == "Local" || len(t.Timezone) > 80 {
 			r.err = invalidCatalog("Choose a valid IANA time zone.")
 			return r
@@ -138,13 +183,28 @@ func (t *CatalogTariff) compile() *catalogRule {
 			return r
 		}
 		r.location = loc
-		r.evaluate, r.err = compileCatalogExpression(t.Expression)
+		programs := []*catalogProgram{}
+		if t.Mode == "expression" {
+			r.program, r.err = compileCatalogExpression(t.Expression)
+			programs = append(programs, r.program)
+		} else if r.rules, r.err = t.Rules.compile(); r.err == nil {
+			programs = slices.Concat(r.rules.tiers, r.rules.adjustments)
+		}
+		if r.err != nil {
+			return r
+		}
+		for _, program := range programs {
+			r.params = append(r.params, program.params...)
+			r.headers = append(r.headers, program.headers...)
+			r.readsTier = r.readsTier || program.readsTier
+		}
 	case "token":
 	default:
 		r.err = invalidCatalog("Unknown catalog pricing mode.")
 	}
-	if t.Mode != "expression" && (t.Expression != "" || t.Timezone != "") {
-		r.err = invalidCatalog("Only expression pricing accepts an expression or time zone.")
+	usesClock := t.Mode == "expression" || t.Mode == "rules"
+	if t.Mode != "expression" && t.Expression != "" || t.Mode != "rules" && t.Rules != nil || !usesClock && t.Timezone != "" {
+		r.err = invalidCatalog("The settings do not match the pricing mode.")
 	}
 	return r
 }
@@ -180,9 +240,16 @@ func manualCatalogCard(before catalogCard, edit CatalogEdit) (catalogCard, error
 		if rule.err != nil {
 			return c, rule.err
 		}
-		priced = priced || t.Mode != "token" || *edit.Write > 0 || *edit.Read > 0
+		priced = priced || t.Mode == "expression" || t.Mode == "per_request" || *edit.Write > 0 || *edit.Read > 0
 		for _, p := range []*float64{t.ImageInput, t.ImageCached, t.ImageOutput, t.AudioInput, t.AudioCached, t.AudioOutput, t.Write5m, t.Write1h, t.Write30m, t.Write12h} {
 			priced = priced || p != nil && *p > 0
+		}
+		if t.Rules != nil {
+			for _, tier := range t.Rules.Tiers {
+				for _, price := range tier.Prices {
+					priced = priced || price > 0
+				}
+			}
 		}
 	}
 	if !priced {
@@ -237,39 +304,77 @@ func catalogUsage(t UsageTokens, requests int) catalogVariables {
 	return v
 }
 
-func (r *catalogRule) cost(pricing *ModelPricing, v catalogVariables, at time.Time) (*CostBreakdown, error) {
+// setClock fills in the local time of the settlement.
+func (s *catalogScope) setClock(at time.Time, location *time.Location) {
+	if at.IsZero() {
+		at = time.Now()
+	}
+	local := at.In(location)
+	for name, value := range map[string]int{
+		"year": local.Year(), "month": int(local.Month()), "day": local.Day(),
+		"hour": local.Hour(), "minute": local.Minute(), "weekday": int(local.Weekday()),
+	} {
+		s.numbers[name] = float64(value)
+	}
+}
+
+func (s *catalogScope) setTotals() {
+	v := s.numbers
+	v["ctx"] = v["p"] + v["img"] + v["ai"] + v["cr"] + v["ic"] + v["ac"] + v["cc"] + v["cc5m"] + v["cc30m"] + v["cc1h"] + v["cc12h"]
+	v["out"] = v["c"] + v["io"] + v["ao"]
+}
+
+func (s *catalogScope) trace(kind, name string, value, amount float64) {
+	if s.explain {
+		s.steps = append(s.steps, CatalogQuoteStep{Kind: kind, Name: name, Value: value, Amount: amount})
+	}
+}
+
+// subtotal prices the separate quantities without any rule about the request.
+func subtotal(units, v catalogVariables) *CostBreakdown {
+	cost := func(names ...string) (total float64) {
+		for _, name := range names {
+			total += v[name] * units[name]
+		}
+		return total
+	}
+	bd := &CostBreakdown{
+		BillingMode:       string(BillingModeToken),
+		InputCost:         cost("p", "ai"),
+		ImageInputCost:    cost("img"),
+		OutputCost:        cost("c", "ao"),
+		ImageOutputCost:   cost("io"),
+		CacheReadCost:     cost("cr", "ic", "ac"),
+		CacheCreationCost: cost("cc", "cc5m", "cc1h", "cc30m", "cc12h"),
+	}
+	bd.TotalCost = bd.InputCost + bd.OutputCost + bd.ImageInputCost + bd.ImageOutputCost + bd.CacheReadCost + bd.CacheCreationCost
+	return bd
+}
+
+func (r *catalogRule) cost(pricing *ModelPricing, s *catalogScope, at time.Time) (*CostBreakdown, error) {
 	if r.err != nil {
 		return nil, r.err
 	}
 	t := r.tariff
-	unit := func(price *float64, base float64) float64 {
-		if price != nil {
-			return *price / 1e6
-		}
-		return base
-	}
-	in, out, read, write := pricing.InputPricePerToken, pricing.OutputPricePerToken, pricing.CacheReadPricePerToken, pricing.CacheCreationPricePerToken
-	bd := &CostBreakdown{
-		BillingMode:       string(BillingModeToken),
-		InputCost:         v["p"]*in + v["ai"]*unit(t.AudioInput, in),
-		ImageInputCost:    v["img"] * unit(t.ImageInput, in),
-		OutputCost:        v["c"]*out + v["ao"]*unit(t.AudioOutput, out),
-		ImageOutputCost:   v["io"] * unit(t.ImageOutput, out),
-		CacheReadCost:     v["cr"]*read + v["ic"]*unit(t.ImageCached, read) + v["ac"]*unit(t.AudioCached, read),
-		CacheCreationCost: v["cc"]*write + v["cc5m"]*unit(t.Write5m, write) + v["cc1h"]*unit(t.Write1h, write) + v["cc30m"]*unit(t.Write30m, write) + v["cc12h"]*unit(t.Write12h, write),
-	}
-	bd.TotalCost = bd.InputCost + bd.OutputCost + bd.ImageInputCost + bd.ImageOutputCost + bd.CacheReadCost + bd.CacheCreationCost
-	v["base"] = bd.TotalCost
+	s.setTotals()
+	bd := subtotal(t.unitPrices(pricing, nil), s.numbers)
+	s.numbers["base"] = bd.TotalCost
 	switch t.Mode {
 	case "per_request":
-		bd = &CostBreakdown{BillingMode: string(BillingModePerRequest), TotalCost: v["requests"] * *t.PerRequest}
-	case "expression":
-		if at.IsZero() {
-			at = time.Now()
+		bd = &CostBreakdown{BillingMode: string(BillingModePerRequest), TotalCost: s.numbers["requests"] * *t.PerRequest}
+	case "rules":
+		s.setClock(at, r.location)
+		name := ""
+		if tier := r.rules.tierAt(s); tier != nil {
+			name = tier.Name
+			s.matched = append(s.matched, name)
+			bd = subtotal(t.unitPrices(pricing, tier.Prices), s.numbers)
 		}
-		local := at.In(r.location)
-		v["hour"], v["minute"], v["weekday"] = float64(local.Hour()), float64(local.Minute()), float64(local.Weekday())
-		amount := r.evaluate(v)
+		s.trace("tier", name, 0, bd.TotalCost)
+		r.rules.adjust(s, bd)
+	case "expression":
+		s.setClock(at, r.location)
+		amount := r.program.evaluate(s)
 		if !validCatalogAmount(amount) {
 			return nil, invalidCatalog("The price expression returned a negative, invalid or excessive amount.")
 		}
@@ -283,6 +388,7 @@ func (r *catalogRule) cost(pricing *ModelPricing, v catalogVariables, at time.Ti
 	if !validCatalogAmount(bd.TotalCost) {
 		return nil, invalidCatalog("Price exceeds the supported range.")
 	}
+	bd.PricingRule = strings.Join(s.matched, " · ")
 	bd.ActualCost = bd.TotalCost
 	return bd, nil
 }
@@ -292,12 +398,38 @@ type CatalogQuoteInput struct {
 	StorageTokenHours float64          `json:"storage_token_hours"`
 	Usage             map[string]int64 `json:"usage"`
 	At                time.Time        `json:"at"`
+	// The request that the usage belongs to. Request is a pasted body.
+	ServiceTier string            `json:"service_tier"`
+	Effort      string            `json:"effort"`
+	Request     json.RawMessage   `json:"request"`
+	Headers     map[string]string `json:"headers"`
+	// Compare adds the same request at other context sizes.
+	Compare bool `json:"compare"`
 }
 type CatalogQuote struct {
 	Storage  float64 `json:"storage"`
 	Amount   float64 `json:"amount"`
 	Base     float64 `json:"base"`
 	Currency string  `json:"currency"`
+	// How the amount came about: the matching rules by name and, for visual
+	// rules, each step.
+	Matched []string           `json:"matched,omitempty"`
+	Steps   []CatalogQuoteStep `json:"steps,omitempty"`
+	Compare []CatalogQuoteRow  `json:"compare,omitempty"`
+	// Expression is the draft's visual rules written as an expression.
+	Expression string `json:"expression,omitempty"`
+}
+type CatalogQuoteStep struct {
+	Kind   string  `json:"kind"`
+	Name   string  `json:"name,omitempty"`
+	Value  float64 `json:"value,omitempty"`
+	Amount float64 `json:"amount"`
+}
+type CatalogQuoteRow struct {
+	Context int      `json:"context"`
+	Output  int      `json:"output"`
+	Amount  float64  `json:"amount"`
+	Matched []string `json:"matched,omitempty"`
 }
 
 // QuoteCatalogPrice does not save a card or fetch remote data. This quote is
@@ -326,10 +458,32 @@ func QuoteCatalogPrice(in CatalogQuoteInput) (CatalogQuote, error) {
 	if t == nil {
 		t = &CatalogTariff{Mode: "token"}
 	}
-	p := &ModelPricing{InputPricePerToken: c.InputCostPerToken, OutputPricePerToken: c.OutputCostPerToken, CacheReadPricePerToken: c.CacheReadInputTokenCost, CacheCreationPricePerToken: c.CacheCreationInputTokenCost}
-	bd, err := t.compile().cost(p, v, in.At)
+	p := c.basePricing()
+	rule := t.compile()
+	if rule.err != nil {
+		return out, rule.err
+	}
+	header := make(http.Header, len(in.Headers))
+	for name, value := range in.Headers {
+		header.Set(name, value)
+	}
+	request := pricingRequestFields{rule.params, rule.headers}.read(header, in.Request)
+	scope := func(v catalogVariables, explain bool) *catalogScope {
+		return &catalogScope{numbers: v, tier: normalizeCatalogTier(in.ServiceTier), effort: strings.ToLower(strings.TrimSpace(in.Effort)), request: request, explain: explain}
+	}
+	main := scope(v, true)
+	bd, err := rule.cost(p, main, in.At)
 	if err != nil {
 		return out, err
+	}
+	out.Matched, out.Steps = main.matched, main.steps
+	if rule.rules != nil {
+		out.Expression = rule.rules.expression(t, p)
+	}
+	if in.Compare {
+		if out.Compare, err = rule.compareContexts(p, v, scope, in.At); err != nil {
+			return out, err
+		}
 	}
 	// Storage is billed separately from inference, after any expression. Do not
 	// treat token-hours as input tokens or apply the expression a second time.
@@ -346,25 +500,117 @@ func QuoteCatalogPrice(in CatalogQuoteInput) (CatalogQuote, error) {
 			return out, invalidCatalog("Price exceeds the supported range.")
 		}
 	}
-	return CatalogQuote{Amount: bd.TotalCost + storage, Storage: storage, Base: v["base"], Currency: "USD"}, nil
+	out.Amount, out.Storage, out.Base, out.Currency = bd.TotalCost+storage, storage, v["base"], "USD"
+	return out, nil
+}
+
+// normalizeCatalogTier maps the names of the standard tier to an empty text.
+func normalizeCatalogTier(tier string) string {
+	switch tier = normalizeBillingServiceTier(tier); tier {
+	case "standard", "default", "auto":
+		return ""
+	case "fast":
+		return "priority"
+	}
+	return tier
+}
+
+// compareContexts quotes the same request at common context sizes and on both
+// sides of each size where the price changes.
+func (r *catalogRule) compareContexts(p *ModelPricing, usage catalogVariables, scope func(catalogVariables, bool) *catalogScope, at time.Time) ([]CatalogQuoteRow, error) {
+	sizes := []int{1_000, 32_000, 128_000, 200_000, 1_000_000}
+	for _, size := range r.breakpoints() {
+		sizes = append(sizes, size, size+1)
+	}
+	slices.Sort(sizes)
+	sizes = slices.Compact(sizes)
+	output := usage["c"]
+	if output <= 0 {
+		output = 1_000
+	}
+	rows := make([]CatalogQuoteRow, 0, len(sizes))
+	for _, size := range sizes {
+		s := scope(catalogVariables{"p": float64(size), "c": output, "requests": 1}, false)
+		bd, err := r.cost(p, s, at)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, CatalogQuoteRow{Context: size, Output: int(output), Amount: bd.TotalCost, Matched: s.matched})
+	}
+	return rows, nil
 }
 
 // All billing entry points use the same evaluation as the administrator quote.
 // Explicit tariffs own their cache split, media rates and context thresholds.
 // Vendor presets remain the default for cards without an operator tariff.
 func (s *BillingService) priceUsage(p *ModelPricing, in CostInput, longContext bool) (*CostBreakdown, error) {
-	if p.operatorRule == nil {
+	rule := p.operatorRule
+	if rule == nil {
 		return s.computeTokenBreakdown(p, in.Tokens, in.RateMultiplier, in.ServiceTier, longContext), nil
 	}
-	bd, err := p.operatorRule.cost(p, catalogUsage(in.Tokens, in.RequestCount), in.PricingAt)
-	if err != nil {
-		return nil, err
+	scope := &catalogScope{
+		numbers: catalogUsage(in.Tokens, in.RequestCount), tier: normalizeCatalogTier(in.ServiceTier),
+		effort: strings.ToLower(strings.TrimSpace(in.ReasoningEffort)), request: pricingRequestFrom(in.Ctx),
 	}
-	if bd.BillingMode != string(BillingModePerRequest) {
+	if isPricingFollowUp(in.Ctx) {
+		scope.numbers["requests"] = 0
+	}
+	bd, err := rule.cost(p, scope, in.PricingAt)
+	if err != nil {
+		// The upstream call has been made. Charge the card's own prices rather
+		// than nothing, and leave the reason in the log.
+		bd = subtotal(rule.tariff.unitPrices(p, nil), scope.numbers)
+		if !validCatalogAmount(bd.TotalCost) || bd.TotalCost == 0 && rule.err != nil {
+			return nil, err
+		}
+		logger.LegacyPrintf("service.pricing", "[Pricing] %s charged at its base prices: %v", in.Model, err)
+	}
+	// A rule about the service tier replaces the automatic multiplier.
+	if bd.BillingMode != string(BillingModePerRequest) && !rule.readsTier {
 		applyCostBreakdownMultiplier(bd, configuredServiceTierMultiplier(in.ServiceTier, p))
 	}
 	bd.ActualCost = bd.TotalCost * math.Max(0, in.RateMultiplier)
 	return bd, nil
+}
+
+// addPricingRule collects the rules of every step of one request.
+func (c *CostBreakdown) addPricingRule(rule string) {
+	names := strings.Split(c.PricingRule, " · ")
+	for _, name := range strings.Split(rule, " · ") {
+		if name != "" && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	c.PricingRule = strings.TrimPrefix(strings.Join(names, " · "), " · ")
+}
+
+// addPricingStep combines the rules of the steps of one request. A minimum
+// charge covers all steps together, so a later step first uses up what the
+// minimum added to the first one.
+func (c *CostBreakdown) addPricingStep(step *CostBreakdown) {
+	c.addPricingRule(step.PricingRule)
+	c.minChargeTopUp += step.minChargeTopUp
+	if step.minChargeTopUp > 0 || step.TotalCost <= 0 {
+		return
+	}
+	if covered := math.Min(c.minChargeTopUp, step.TotalCost); covered > 0 {
+		c.minChargeTopUp -= covered
+		c.TotalCost -= covered
+		c.ActualCost -= covered * step.ActualCost / step.TotalCost
+	}
+}
+
+// billingTierLabel fits the usage log column of 50 characters.
+func (c *CostBreakdown) billingTierLabel() *string {
+	if c.PricingRule == "" {
+		return nil
+	}
+	label := []rune(c.PricingRule)
+	if len(label) > 50 {
+		label = append(label[:49], '…')
+	}
+	text := string(label)
+	return &text
 }
 
 func (p *LiteLLMModelPricing) UsesDomesticLedger() bool {

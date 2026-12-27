@@ -600,6 +600,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		usageLog.TotalCost = cost.TotalCost
 		usageLog.ActualCost = cost.ActualCost
 		usageLog.LongContextBillingApplied = cost.LongContextBillingApplied
+		usageLog.BillingTier = cost.billingTierLabel()
 	}
 	if isVideoUsage && (cost == nil || cost.BillingMode != string(BillingModeToken)) {
 		usageLog.RateMultiplier = videoMultiplier
@@ -946,6 +947,9 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageTokenCostForResult(
 	}
 	var combined CostBreakdown
 	for i, turnUsage := range result.TurnUsages {
+		if i == 1 {
+			ctx = withPricingFollowUp(ctx)
+		}
 		turnTokens := turnUsage.billingUsageTokens()
 		turnTier := resolveTurnBillingServiceTier(turnUsage, serviceTier)
 		turnCost, err := s.calculateOpenAIRecordUsageTokenCost(
@@ -1001,6 +1005,7 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageTokenCostForResult(
 		combined.CacheReadCost += turnCost.CacheReadCost
 		combined.TotalCost += turnCost.TotalCost
 		combined.ActualCost += turnCost.ActualCost
+		combined.addPricingStep(turnCost)
 		if turnCost.LongContextBillingApplied {
 			combined.LongContextBillingApplied = true
 		}

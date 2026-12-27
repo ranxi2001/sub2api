@@ -125,8 +125,9 @@ func RegisterGatewayRoutes(
 
 	// 请求体字段歧义拒绝：同名字段重复且取值不一致（如两个不同的 model）时，
 	// 计费读到的值和实际转发的值会分叉。对所有分组生效，紧跟在白名单准入之后、
-	// 合成路由改写之前，白名单的拒绝响应保持不变。
-	rejectConflictingFields := middleware.RejectConflictingRequestFields()
+	// 合成路由改写之前，白名单的拒绝响应保持不变。计费规则用到的请求字段也在这里取，
+	// 取到的就是检查过、尚未改写的那一份。
+	rejectConflictingFields := middleware.RejectConflictingRequestFields(h.Gateway.WithPricingRequest)
 
 	// 单目标与账号池统一走 dispatcher：池候选全属 OpenAI 兼容族进 OpenAI
 	// CountTokens，其余（跨族池 / 非兼容族单目标）落通用网关。

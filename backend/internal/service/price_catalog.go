@@ -81,10 +81,11 @@ type catalogLayers struct {
 	Synced   catalogCards               `json:"synced"`
 }
 type priceCatalogRuntime struct {
-	profiles map[string]*CatalogProfile
-	db       *sql.DB
-	revision int64
-	managed  bool
+	requestFields pricingRequestFields
+	profiles      map[string]*CatalogProfile
+	db            *sql.DB
+	revision      int64
+	managed       bool
 }
 
 func (s *PricingService) catalogManaged() bool {
@@ -147,12 +148,17 @@ func (s *PricingService) installPriceCatalog(st *catalogState) {
 			p.operatorProfile = profile
 		}
 	}
+	var fields pricingRequestFields
+	for _, p := range prices {
+		fields.add(p.operatorRule)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if st.Revision <= s.catalog.revision {
 		return
 	}
 	s.pricingData = prices
+	s.catalog.requestFields = fields
 	s.catalog.profiles = st.Active.Profiles
 	s.catalog.managed = true
 	s.catalog.revision = st.Revision
