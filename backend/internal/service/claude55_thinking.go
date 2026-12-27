@@ -30,14 +30,14 @@ func adaptThinkingToClaude55(body []byte, model string) []byte {
 }
 
 // prepareClaudeMessagesRequest validates the mapped upstream model. Native
-// API-key relays use Claude's adaptive mode for legacy Opus/Fable thinking.
+// API-key relays use Claude's adaptive mode for legacy Opus/Fable/5.6 thinking.
 // The attempt owns its body so a later account still sees the caller's input.
 func prepareClaudeMessagesRequest(account *Account, parsed *ParsedRequest, model string) (*ParsedRequest, error) {
 	if account == nil || account.Platform != PlatformAnthropic {
 		return parsed, nil
 	}
 	body := parsed.Body.Bytes()
-	if account.Type == AccountTypeAPIKey && (claude.IsOpus55(model) || claude.IsFable52(model)) &&
+	if account.Type == AccountTypeAPIKey && (claude.IsOpus55(model) || claude.IsFable52(model) || claude.Claude56ModelID(model) != "") &&
 		gjson.GetBytes(body, "thinking.type").String() == "enabled" {
 		base, err := url.Parse(getAnthropicGatewayBaseURL(account))
 		if err == nil && base.Hostname() != "" && !strings.EqualFold(strings.TrimSuffix(base.Hostname(), "."), "api.anthropic.com") {

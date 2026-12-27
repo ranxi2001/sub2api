@@ -42,7 +42,10 @@ func TestEffortLevelsForModel(t *testing.T) {
 func TestSupportsAdaptiveThinking(t *testing.T) {
 	t.Parallel()
 
-	for _, model := range []string{"claude-opus-5-5", "claude-opus-4-6", "claude-sonnet-4-6", "claude-opus-4-8-20260501", "anthropic/claude-opus-5.5"} {
+	for _, model := range []string{
+		"claude-opus-5-6", "claude-sonnet-5-6", "anthropic/claude-opus-5.6", "anthropic/claude-sonnet-5.6",
+		"claude-opus-5-5", "claude-opus-4-6", "claude-sonnet-4-6", "claude-opus-4-8-20260501", "anthropic/claude-opus-5.5",
+	} {
 		require.True(t, SupportsAdaptiveThinking(model), model)
 	}
 	// Opus 4.5 takes effort but needs a thinking budget; the rest take neither.
@@ -55,11 +58,11 @@ func TestRejectsManualThinkingBudget(t *testing.T) {
 	t.Parallel()
 
 	for _, model := range []string{
-		"claude-opus-4-7", "claude-opus-4-8-20260501", "claude-opus-5", "claude-opus-5-5",
-		"claude-sonnet-5", "claude-sonnet-5-5", "claude-haiku-5-5",
+		"claude-opus-4-7", "claude-opus-4-8-20260501", "claude-opus-5", "claude-opus-5-5", "claude-opus-5-6",
+		"claude-sonnet-5", "claude-sonnet-5-5", "claude-sonnet-5-6", "claude-haiku-5-5",
 		"claude-fable-5", "claude-fable-5-1", "claude-fable-5-2", "claude-mythos-5-2",
-		"us.anthropic.claude-opus-4-8", "anthropic/claude-opus-5.5",
-		"anthropic/claude-opus-4.7", "anthropic/claude-opus-4.8", "claude-opus-4-8@20260501",
+		"us.anthropic.claude-opus-4-8", "anthropic/claude-opus-5.5", "anthropic/claude-opus-5.6", "anthropic/claude-sonnet-5.6",
+		"anthropic/claude-opus-4.7", "anthropic/claude-opus-4.8", "claude-opus-4-8@20260501", "claude-opus-5-6@20261221",
 	} {
 		require.True(t, RejectsManualThinkingBudget(model), model)
 	}
