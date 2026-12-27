@@ -11,7 +11,7 @@ import (
 // Retry only explicit HTTP rejections of quality answers. A timeout, broken
 // stream or completed answer can already represent billable model work.
 func retryableQualityAnswer(cfg *PelicanTestConfig, result *ScheduledTestResult) bool {
-	if cfg == nil || cfg.Quality == nil || !isQualityAnswerQuestion(cfg.QuestionKind) ||
+	if cfg == nil || cfg.ProbeMonitor || cfg.Quality == nil || !isQualityAnswerQuestion(cfg.QuestionKind) ||
 		result == nil || result.Status != "failed" || result.ResponseText != "" || result.QualityJudgment != nil {
 		return false
 	}

@@ -98,6 +98,54 @@ export async function updateQualityPreset(id: number, body: QualityRulePresetReq
 
 // 「严格降智巡检」集中配置：一份分组名单 + 一套全局阈值。动作固定为把不合格
 // 账号移出其所在分组（不关调度），配置里没有动作选项。
+export interface ProbeConfig {
+  enabled: boolean
+  group_ids: number[]
+  model_id: string
+  interval_seconds: number
+  window_samples: number
+  ciallo_every_n_runs: number
+  max_results: number
+  max_concurrency: number
+  deep_mode: 'manual'
+}
+export interface ProbePoint { at: string; score: number }
+export interface ProbeState {
+  account_id: number
+  account_name: string
+  group_names: string
+  model_id: string
+  plan_id: number
+  caliber: 'direct_serial'
+  score: number
+  grade: string
+  dog_rate: number
+  dog_valid_samples: number
+  ciallo_verdict: string
+  ciallo_at: string | null
+  avg_latency_ms: number
+  success_rate: number
+  score_history: ProbePoint[]
+  deep_history: (ProbePoint & { verdict: string; reason: string })[]
+  updated_at: string | null
+  busy: boolean
+}
+export interface ProbeRecord {
+  at: string
+  kind: 'dog' | 'ciallo'
+  verdict: string
+  latency_ms: number
+  excerpt: string
+  score: number | null
+  caliber: 'direct_serial'
+}
+const probes = '/admin/account-quality-probes'
+export async function getProbeConfig() { return (await apiClient.get<ProbeConfig>(probes)).data }
+export async function updateProbeConfig(config: ProbeConfig) { return (await apiClient.put<ProbeConfig>(probes, config)).data }
+export async function listProbeStates() { return (await apiClient.get<ProbeState[]>(`${probes}/states`)).data }
+export async function listProbeRecords(planId: number) { return (await apiClient.get<ProbeRecord[]>(`${probes}/records/${planId}`)).data }
+export async function triggerProbeDeep(accountId: number) { await apiClient.post(`${probes}/deep/${accountId}`) }
+
 export interface StrictQualityPatrolConfig {
   enabled: boolean
   group_ids: number[]
