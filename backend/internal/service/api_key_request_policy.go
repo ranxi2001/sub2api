@@ -64,6 +64,9 @@ func APIKeyModelCandidates(key *APIKey, models []string) []string {
 // IsAPIKeyModelPolicyPath limits key aliases to text inference protocols. Other
 // endpoints (including image, audio and model discovery) retain their semantics.
 func IsAPIKeyModelPolicyPath(path string) bool {
+	if IsCustomAPIPath(path) {
+		return false // Its handler knows where the model is.
+	}
 	return strings.HasSuffix(path, "/responses") || strings.HasSuffix(path, "/responses/compact") ||
 		strings.HasSuffix(path, "/chat/completions") || strings.HasSuffix(path, "/messages") ||
 		strings.HasSuffix(path, "/messages/count_tokens")

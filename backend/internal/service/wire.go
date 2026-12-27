@@ -1260,6 +1260,7 @@ var ProviderSet = wire.NewSet(
 	ProvidePublicTransitService,
 	NewModelPricingResolver,
 	NewModelPlazaPerformanceService,
+	NewCustomUpstreamService,
 	NewModelPlazaService,
 	ProvideContentModerationService,
 	NewAffiliateService,

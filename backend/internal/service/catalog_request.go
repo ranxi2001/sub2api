@@ -230,12 +230,13 @@ func pricingRequestFrom(ctx context.Context) *PricingRequest {
 	return request
 }
 
-// CopyPricingRequest carries the fields into the task that records the usage.
+// CopyPricingRequest carries the fields into the task that records the usage,
+// with the speed that a rewrite rule may have asked for.
 func CopyPricingRequest(from, to context.Context) context.Context {
 	if request := pricingRequestFrom(from); request != nil {
-		return context.WithValue(to, pricingRequestCtxKey{}, request)
+		to = context.WithValue(to, pricingRequestCtxKey{}, request)
 	}
-	return to
+	return copyRequestRewrite(from, to)
 }
 
 // withPricingFollowUp marks a later step of one request. Each step has its own

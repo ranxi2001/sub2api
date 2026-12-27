@@ -25,7 +25,8 @@ type CatalogRules struct {
 	MinCharge *float64 `json:"min_charge,omitempty"`
 }
 
-// Prices are per million tokens. A price that is left out is the card's own.
+// Prices are per million tokens, "per_request" per request or unit. A price
+// that is left out is the card's own.
 type CatalogTier struct {
 	Name   string             `json:"name"`
 	When   []CatalogCondition `json:"when"`
@@ -69,7 +70,7 @@ var catalogRates = []struct{ usage, price, general string }{
 }
 
 func knownCatalogPrice(name string) bool {
-	return slices.ContainsFunc(catalogRates, func(rate struct{ usage, price, general string }) bool { return rate.price == name })
+	return name == "per_request" || slices.ContainsFunc(catalogRates, func(rate struct{ usage, price, general string }) bool { return rate.price == name })
 }
 
 func validRuleName(name string) bool {
@@ -278,7 +279,7 @@ func (r *compiledCatalogRules) tierAt(s *catalogScope) *CatalogTier {
 // them. They need a billed request: usage of zero stays free.
 func (r *compiledCatalogRules) adjust(s *catalogScope, bd *CostBreakdown) {
 	billed := 0.0
-	if s.numbers["ctx"]+s.numbers["out"] > 0 {
+	if s.numbers["ctx"]+s.numbers["out"]+s.numbers["units"] > 0 {
 		billed = s.numbers["requests"]
 	}
 	type charge struct {
@@ -317,11 +318,24 @@ func (r *compiledCatalogRules) adjust(s *catalogScope, bd *CostBreakdown) {
 // expression writes the same price as one expression, for an administrator
 // who wants to go beyond the visual rules.
 func (r *compiledCatalogRules) expression(t *CatalogTariff, p *ModelPricing) string {
+	flat := func(price *float64) string {
+		if price == nil || *price == 0 {
+			return ""
+		}
+		return " + choose(units > 0, units, requests) * " + expressionNumber(*price)
+	}
 	amount := "base"
+	if extra := flat(t.PerRequest); extra != "" {
+		amount = "(base" + extra + ")"
+	}
 	for i := len(r.source.Tiers) - 1; i >= 0; i-- {
 		tier := r.source.Tiers[i]
 		when, _ := conditionsExpression(tier.When)
-		amount = fmt.Sprintf("choose(%s, label(%s, %s), %s)", when, strconv.Quote(tier.Name), tierExpression(t.unitPrices(p, tier.Prices)), amount)
+		extra := flat(t.PerRequest)
+		if price, ok := tier.Prices["per_request"]; ok {
+			extra = flat(&price)
+		}
+		amount = fmt.Sprintf("choose(%s, label(%s, %s), %s)", when, strconv.Quote(tier.Name), tierExpression(t.unitPrices(p, tier.Prices))+extra, amount)
 	}
 	var factors, fees []string
 	multiplier, fee := "1", "0"
@@ -356,10 +370,10 @@ func (r *compiledCatalogRules) expression(t *CatalogTariff, p *ModelPricing) str
 	slices.Reverse(fees)
 	out := strings.Join(append([]string{amount}, factors...), "\n  * ")
 	if len(fees) > 0 {
-		out += "\n  + choose(ctx + out > 0, requests, 0) * (" + strings.Join(fees, " + ") + ")"
+		out += "\n  + choose(ctx + out + units > 0, requests, 0) * (" + strings.Join(fees, " + ") + ")"
 	}
 	if floor := r.source.MinCharge; floor != nil {
-		out = fmt.Sprintf("max(%s, choose((ctx + out) * requests > 0, %s, 0))", out, expressionNumber(*floor))
+		out = fmt.Sprintf("max(%s, choose((ctx + out + units) * requests > 0, %s, 0))", out, expressionNumber(*floor))
 	}
 	return out
 }

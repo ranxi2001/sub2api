@@ -168,10 +168,11 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		models = nil
 	}
 	path := c.Request.URL.Path
-	if strings.Contains(path, "/images/") {
+	customAPI := service.IsCustomAPIPath(path)
+	if !customAPI && strings.Contains(path, "/images/") {
 		kind = "image"
 	}
-	if strings.Contains(path, "/videos") {
+	if !customAPI && strings.Contains(path, "/videos") {
 		kind = "video"
 	}
 	checkBilling := cfg.RunMode != config.RunModeSimple && c.Request.Method != http.MethodGet && !strings.HasSuffix(path, "/count_tokens")
@@ -234,6 +235,9 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 			return false
 		}
 		if google && !groupAllowsGooglePlatform(path, group) {
+			return false
+		}
+		if customAPI && group.Platform != service.PlatformOpenAI && group.Platform != service.PlatformComposite {
 			return false
 		}
 		if strings.HasPrefix(path, "/antigravity/") && group.Platform != service.PlatformAntigravity {

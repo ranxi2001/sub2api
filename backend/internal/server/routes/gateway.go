@@ -96,6 +96,7 @@ func RegisterGatewayRoutes(
 
 	// 未分组 Key 拦截中间件（按协议格式区分错误响应）
 	requireGroupAnthropic := middleware.RequireGroupAssignment(settingService, middleware.AnthropicErrorWriter)
+	requireGroupOpenAI := middleware.RequireGroupAssignment(settingService, middleware.OpenAIErrorWriter)
 	requireGroupGoogle := middleware.RequireGroupAssignment(settingService, middleware.GoogleErrorWriter)
 
 	// 分组级模型白名单准入：在 apiKeyAuth 之后、compositeTarget 之前，
@@ -107,6 +108,9 @@ func RegisterGatewayRoutes(
 		original := groupModelAllowlist
 		groupModelAllowlist = func(c *gin.Context) {
 			path := c.Request.URL.Path
+			if service.IsCustomAPIPath(path) {
+				path = "" // Never certified, whatever its path looks like.
+			}
 			discovery := c.Request.Method == http.MethodGet && (strings.Contains(path, "/models") || strings.HasSuffix(path, "/usage") || middleware.IsGatewayUsagePath(path))
 			generation := (c.Request.Method == http.MethodPost && (strings.HasSuffix(path, "/responses") || strings.HasSuffix(path, "/chat/completions"))) || (c.Request.Method == http.MethodGet && strings.HasSuffix(path, "/responses"))
 			key, ok := middleware.GetAPIKeyFromContext(c)
@@ -127,7 +131,7 @@ func RegisterGatewayRoutes(
 	// 计费读到的值和实际转发的值会分叉。对所有分组生效，紧跟在白名单准入之后、
 	// 合成路由改写之前，白名单的拒绝响应保持不变。计费规则用到的请求字段也在这里取，
 	// 取到的就是检查过、尚未改写的那一份。
-	rejectConflictingFields := middleware.RejectConflictingRequestFields(h.Gateway.WithPricingRequest)
+	rejectConflictingFields := middleware.RejectConflictingRequestFields(h.Gateway.WithPricingRequest, h.OpenAIGateway.WithRequestRewrites)
 
 	// 单目标与账号池统一走 dispatcher：池候选全属 OpenAI 兼容族进 OpenAI
 	// CountTokens，其余（跨族池 / 非兼容族单目标）落通用网关。
@@ -548,6 +552,12 @@ func RegisterGatewayRoutes(
 		rootRoute(http.MethodPost, prefix+"/contents/generations/tasks", bodyLimit, h.OpenAIGateway.SeedanceTasks)
 		rootRoute(http.MethodGet, prefix+"/contents/generations/tasks/:task_id", bodyLimit, h.OpenAIGateway.SeedanceTasks)
 		rootRoute(http.MethodDelete, prefix+"/contents/generations/tasks/:task_id", bodyLimit, h.OpenAIGateway.SeedanceTasks)
+	}
+	// Interfaces that administrators describe themselves. The path below the ID
+	// is the vendor's, so nothing that goes by the path is in this chain. The
+	// handler applies the model rules, because it knows where the model is.
+	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+		r.Handle(method, service.CustomAPIPath+":api/*path", bodyLimit, clientRequestID, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth), captureTraffic, groupModelAllowlist, rejectConflictingFields, groupCodexCLIOnly, groupBlockSubagents, podRoute, requireGroupOpenAI, h.OpenAIGateway.CustomAPI)
 	}
 	rootRoute(http.MethodPost, "/responses", bodyLimit, responsesHandler)
 	rootRoute(http.MethodPost, "/responses/*subpath", bodyLimit, guardResponsesSubpath(responsesHandler))

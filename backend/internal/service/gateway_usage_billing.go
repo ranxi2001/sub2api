@@ -346,6 +346,7 @@ func isForcedUsageBillingRequestID(requestID string) bool {
 		strings.HasPrefix(id, "grok_audio:") ||
 		strings.HasPrefix(id, "grok_realtime:") ||
 		strings.HasPrefix(id, "deepseek_tools:") ||
+		strings.HasPrefix(id, customAPIBillingPrefix) ||
 		strings.HasPrefix(id, GeminiCachedContentUsageRequestIDPrefix)
 }
 
@@ -1026,6 +1027,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	ctx = usagePricingContext(ctx, apiKey, quotaPlatform)
 	result.Usage.useCompactionBillingTop()
 	ApplyForwardImageBillingResolution(result)
+	result.ServiceTier = sentAnthropicTier(ctx, account, upstreamSentModel(result.Model, result.UpstreamModel), result.ServiceTier)
 	logServiceTierBillingDowngrade("service.gateway", account, result.RequestID, ApplyForwardServiceTierBillingResolution(result))
 
 	// 仅在管理员开启估算扣减且本次补入身份句时扣减用量。
