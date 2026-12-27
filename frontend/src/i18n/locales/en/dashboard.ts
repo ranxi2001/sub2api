@@ -1122,6 +1122,8 @@ export default {
       perUnitImage: '/ image',
       perUnitSecond: '/ second',
       perRequest: 'Per request',
+      perUnits: { second: '/ second', minute: '/ minute', image: '/ image', video: '/ video', character: '/ character', other: '/ unit' },
+      billedPer: { second: 'Per second', minute: 'Per minute', image: 'Per image', video: 'Per video', character: 'Per character', other: 'Per unit' },
       perSecond: 'Per second',
       perImage: 'Per image'
     },

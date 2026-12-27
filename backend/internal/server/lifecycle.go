@@ -207,7 +207,7 @@ func (l *Lifecycle) isUnavailable() bool {
 }
 
 func isBusinessRequest(path string) bool {
-	for _, prefix := range []string{"/api/v3/", "/v3/", "/contents/", "/api/bps-images/", "/v1/", "/v1beta/", "/v1beta1/", "/antigravity/", "/grok/", "/minimax/", "/qwen/", "/kimi/", "/zhipu/", "/deepseek/", "/tts", "/stt", "/live", "/realtime", "/audio/", "/custom-voices", "/web_search", "/x_search", "/systemone", "/alpha/", "/responses", "/chat/", "/messages", "/images", "/videos", "/embeddings", "/models", "/backend-api/", "/openai/", "/anthropic/", "/gemini/"} {
+	for _, prefix := range []string{"/apis/", "/api/v3/", "/v3/", "/contents/", "/api/bps-images/", "/v1/", "/v1beta/", "/v1beta1/", "/antigravity/", "/grok/", "/minimax/", "/qwen/", "/kimi/", "/zhipu/", "/deepseek/", "/tts", "/stt", "/live", "/realtime", "/audio/", "/custom-voices", "/web_search", "/x_search", "/systemone", "/alpha/", "/responses", "/chat/", "/messages", "/images", "/videos", "/embeddings", "/models", "/backend-api/", "/openai/", "/anthropic/", "/gemini/"} {
 		if strings.HasPrefix(path, prefix) {
 			return true
 		}

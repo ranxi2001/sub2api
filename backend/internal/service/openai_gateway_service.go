@@ -372,6 +372,8 @@ type OpenAIForwardResult struct {
 	SearchCount int
 	// AudioUsage carries Voice billing units when present.
 	AudioUsage *AudioUsage
+	// CustomMeter is what a custom interface measured.
+	CustomMeter *CustomAPIMeter `json:"-"`
 
 	wsReplayInput                []json.RawMessage
 	wsReplayInputExists          bool

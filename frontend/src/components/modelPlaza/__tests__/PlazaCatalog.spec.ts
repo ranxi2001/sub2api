@@ -83,6 +83,14 @@ describe('Catalog profile and tariff visibility', () => {
     expect(offer.text()).toContain('$0.60')
   })
 
+  it('names what a price of a custom interface pays for', async () => {
+    const video = { ...model('video-1', 'per_request'), tariff_mode: 'per_request' as const, price_unit: 'second' as const }
+    const card = render([group(1, [video])], 'en').get('[data-model-card]')
+    expect(card.text()).toContain('$0.30')
+    expect(card.text()).toContain('/ second')
+    expect(card.text()).not.toContain('/ request')
+  })
+
   it('keeps explicit zeroes and custom cache durations and separates default media rates from group prices', async () => {
     const m = model('voice')
     m.tariff_mode = 'token'

@@ -4724,6 +4724,8 @@ import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import Icon from '@/components/icons/Icon.vue'
 import ProxySelector from '@/components/common/ProxySelector.vue'
 import { useAccountProxies } from '@/composables/useAccountProxies'
+import { useCustomApiOptions } from '@/composables/useCustomApiOptions'
+import { normalizeCapabilities } from '@/utils/openaiCapabilities'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import ProxyAdBanner from '@/components/common/ProxyAdBanner.vue'
 import GroupSelector from '@/components/common/GroupSelector.vue'
@@ -5606,21 +5608,17 @@ const openAITextEndpointCapabilityLabel = computed(() => {
   }
   return t('admin.accounts.openai.capabilityTextAuto')
 })
+const customApis = useCustomApiOptions(computed(() => props.show && form.platform === 'openai' && accountCategory.value === 'apikey'))
 const openAIEndpointCapabilityOptions = computed<{ value: OpenAIEndpointCapability; label: string }[]>(() => [
   { value: 'chat_completions', label: openAITextEndpointCapabilityLabel.value },
   { value: 'embeddings', label: t('admin.accounts.openai.capabilityEmbeddings') },
   { value: 'seedance', label: 'Seedance (Ark)' },
-  { value: 'videos', label: 'OpenAI Videos' }
+  { value: 'videos', label: 'OpenAI Videos' },
+  ...customApis.withChosen(openAIEndpointCapabilities.value)
 ])
 const openAITextGenerationCapabilityEnabled = computed(() =>
   openAIEndpointCapabilities.value.includes('chat_completions')
 )
-
-const normalizeOpenAIEndpointCapabilities = (values: OpenAIEndpointCapability[]) => {
-  const allowed: OpenAIEndpointCapability[] = ['chat_completions', 'embeddings', 'seedance', 'videos']
-  const selected = allowed.filter((value) => values.includes(value))
-  return selected.length > 0 ? selected : ['chat_completions', 'embeddings'] as OpenAIEndpointCapability[]
-}
 
 const toggleOpenAIEndpointCapability = (capability: OpenAIEndpointCapability, event?: Event) => {
   if (openAIEndpointCapabilities.value.includes(capability)) {
@@ -5637,14 +5635,14 @@ const toggleOpenAIEndpointCapability = (capability: OpenAIEndpointCapability, ev
     }
     return
   }
-  openAIEndpointCapabilities.value = normalizeOpenAIEndpointCapabilities([
+  openAIEndpointCapabilities.value = normalizeCapabilities([
     ...openAIEndpointCapabilities.value,
     capability
   ])
 }
 
 const applyOpenAIEndpointCapabilities = (credentials: Record<string, unknown>) => {
-  const capabilities = normalizeOpenAIEndpointCapabilities(openAIEndpointCapabilities.value)
+  const capabilities = normalizeCapabilities(openAIEndpointCapabilities.value)
   if (capabilities.length === 2 && capabilities.includes('chat_completions') && capabilities.includes('embeddings')) {
     delete credentials.openai_capabilities
     return

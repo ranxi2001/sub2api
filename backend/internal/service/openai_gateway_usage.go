@@ -285,6 +285,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	if !isGrokVideoUsageResult(result, nil) {
 		ApplyOpenAIImageBillingResolution(result)
 	}
+	result.ServiceTier = sentServiceTier(ctx, result.ServiceTier)
 	turnTier, hasTurnTier := resolveOpenAITurnUsageServiceTiers(billingAccount, result)
 	if hasTurnTier {
 		logServiceTierBillingDowngrade("service.openai_gateway", account, result.RequestID, turnTier)
@@ -456,7 +457,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		}
 	}
 
-	if subscription == nil && result.ImageCount == 0 && result.VideoCount == 0 && result.WebSearchCalls == 0 && result.AudioUsage == nil && result.SearchCount == 0 && deepseekSettlementUsage(ctx) == nil && result.WanBaseCost == nil && result.MiniMaxH3BaseCost == nil && customerCostDetails == nil && s.resolver != nil {
+	if subscription == nil && result.ImageCount == 0 && result.VideoCount == 0 && result.WebSearchCalls == 0 && result.AudioUsage == nil && result.SearchCount == 0 && deepseekSettlementUsage(ctx) == nil && result.WanBaseCost == nil && result.MiniMaxH3BaseCost == nil && !result.CustomMeter.countsUnits() && customerCostDetails == nil && s.resolver != nil {
 		multiplier = applyUsageDiscount(ctx, s.usageLogRepo, s.cfg, apiKey, user, account, pricingAt, cost, multiplier, func() bool {
 			for _, model := range billingModels {
 				if s.resolveOpenAIChannelPricing(ctx, model, apiKey) != nil {
@@ -758,6 +759,9 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 	pricingAt time.Time,
 ) (*CostBreakdown, error) {
 	billingModel := firstUsageBillingModel(billingModels)
+	if result != nil && result.CustomMeter != nil {
+		return s.customAPICost(ctx, apiKey, billingModels, *result.CustomMeter, tokens, multiplier, pricingAt)
+	}
 	if result != nil && result.WanBaseCost != nil && result.VideoCount > 0 {
 		return &CostBreakdown{TotalCost: *result.WanBaseCost, ActualCost: *result.WanBaseCost * videoMultiplier, BillingMode: string(BillingModeVideo)}, nil
 	}

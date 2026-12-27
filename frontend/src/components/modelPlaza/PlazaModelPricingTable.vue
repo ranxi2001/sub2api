@@ -500,7 +500,7 @@ function billingModeLabel(m: PlazaModel): string {
   const mode = billingMode(m)
   if (mode === BILLING_MODE_IMAGE) return t('modelPlaza.table.perImage')
   if (mode === BILLING_MODE_VIDEO) return t('modelPlaza.table.perSecond')
-  return t('modelPlaza.table.perRequest')
+  return t(m.price_unit ? 'modelPlaza.table.billedPer.' + m.price_unit : 'modelPlaza.table.perRequest')
 }
 
 /** 价格统一保底 2 位小数,更长的有效小数原样保留。 */
@@ -581,7 +581,7 @@ function perUnitSuffix(m: PlazaModel): string {
   const mode = billingMode(m)
   if (mode === BILLING_MODE_IMAGE) return t('modelPlaza.table.perUnitImage')
   if (mode === BILLING_MODE_VIDEO) return t('modelPlaza.table.perUnitSecond')
-  return t('modelPlaza.table.perUnitRequest')
+  return t(m.price_unit ? 'modelPlaza.table.perUnits.' + m.price_unit : 'modelPlaza.table.perUnitRequest')
 }
 
 function hasCachePricing(m: PlazaModel): boolean {

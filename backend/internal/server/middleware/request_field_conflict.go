@@ -98,6 +98,9 @@ func writeGatewayInvalidRequest(c *gin.Context, status int, message string) {
 	if c.Request != nil && c.Request.URL != nil {
 		path = c.Request.URL.Path
 	}
+	if service.IsCustomAPIPath(path) {
+		path = "" // The rest is a vendor's path and says nothing about the format.
+	}
 	anthropicFiles := path == "/v1/files" && service.IsDeepseekFilesAnthropicRequest(c)
 	switch {
 	case strings.HasPrefix(path, "/v1beta") || strings.HasPrefix(path, "/antigravity/v1beta"):

@@ -25,7 +25,7 @@
             </dl>
           </div>
         </section>
-        <PlazaPriceRules v-if="rules" :rules="rules" :price-display="priceDisplay" :scale="scale" />
+        <PlazaPriceRules v-if="rules" :rules="rules" :price-display="priceDisplay" :scale="scale" :unit="ruled?.price_unit" />
         <div aria-hidden="true" class="heading offer muted rounded-lg bg-gray-100 py-2 font-medium dark:bg-dark-900/60">
           <span>{{ t('modelPlaza.filters.groupLabel') }}</span>
           <div class="quote">
@@ -146,7 +146,8 @@ const base = computed(() => {
 })
 
 // The rules belong to the model's price card, so every group that has them shows the same ones.
-const rules = computed(() => props.offers.find(offer => offer.model.price_rules)?.model.price_rules)
+const ruled = computed(() => props.offers.find(offer => offer.model.price_rules)?.model)
+const rules = computed(() => ruled.value?.price_rules)
 const hasTokens = computed(() => props.offers.some(o => offerMode(o) === 'token' || o.model.default_pricing?.billing_mode === 'token'))
 const tiered = computed(() => props.offers.some(o => offerMode(o) === 'token' && o.model.pricing?.intervals?.length))
 const rows = computed(() => props.offers.map(offer => {

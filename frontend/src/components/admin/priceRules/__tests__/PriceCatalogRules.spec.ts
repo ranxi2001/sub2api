@@ -48,6 +48,32 @@ describe('price rules in the catalog editor', () => {
   })
   afterEach(() => vi.useRealTimers())
 
+  it('charges per second or image, also by rules', async () => {
+    const wrapper = open({ ...card, tariff: { mode: 'per_request', per_request: 0.07, unit: 'second' } })
+    await wrapper.get('[data-testid="catalog-tab-tariffTitle"]').trigger('click')
+    const unit = () => wrapper.get<HTMLSelectElement>('[data-testid="tariff-unit"]')
+    expect(unit().element.value).toBe('second')
+    expect(wrapper.get('[data-testid="fixed-hint"]').text()).toContain('5 seconds cost five times this')
+    await wrapper.get('[data-testid="usage-units"]').setValue('5')
+    await wrapper.findAll('button').find(button => button.text() === en.quoteButton)!.trigger('click')
+    await flushPromises()
+    expect(api.quote).toHaveBeenLastCalledWith(expect.objectContaining({
+      tariff: { mode: 'per_request', per_request: 0.07, unit: 'second' }, usage: expect.objectContaining({ units: 5 })
+    }))
+    await wrapper.get('[data-testid="tariff-mode"]').setValue('rules')
+    await unit().setValue('image')
+    await wrapper.get('[data-testid="rule-by-value"]').trigger('click')
+    await wrapper.get('[data-testid="by-value-key"]').setValue('x-priority')
+    await wrapper.get('[data-testid="by-value-value"]').setValue('fast')
+    await wrapper.get('[data-testid="by-value-multiplier"]').setValue('2')
+    await wrapper.get('[data-testid="by-value-add"]').trigger('click')
+    await preview()
+    expect(api.quote.mock.lastCall![0].tariff).toMatchObject({ mode: 'rules', per_request: 0.07, unit: 'image' })
+    await wrapper.get('[data-testid="tariff-per_request"]').setValue('')
+    await preview()
+    expect(api.quote.mock.lastCall![0].tariff).not.toHaveProperty('unit')
+  })
+
   it('sets a multiplier for each value of a request header', async () => {
     const wrapper = open(card)
     await wrapper.get('[data-testid="catalog-tab-tariffTitle"]').trigger('click')

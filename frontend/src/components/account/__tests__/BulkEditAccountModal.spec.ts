@@ -1,5 +1,6 @@
 import { getAutoConfig } from '@/api/admin/autoConfig'
 import { defaultExcelBPSDefaults } from '@/utils/excelBPSDefaults'
+vi.mock('@/api/admin/customUpstream', () => ({ customUpstreamAPI: { apis: async () => ({ revision: '', items: [{ id: 'kling', name: 'Kling video' }] }) } }))
 vi.mock('@/api/admin/autoConfig', () => ({ getAutoConfig: vi.fn() }))
 beforeEach(() => { vi.mocked(getAutoConfig).mockResolvedValue({ excel_bps: defaultExcelBPSDefaults() } as Awaited<ReturnType<typeof getAutoConfig>>) })
 import { describe, expect, it, vi, beforeEach } from 'vitest'
@@ -973,6 +974,19 @@ describe('BulkEditAccountModal', () => {
     expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], {
       credentials: { openai_capabilities: ['embeddings'] },
       extra: { openai_responses_mode: null }
+    })
+  })
+
+  it('offers custom interfaces', async () => {
+    const wrapper = mountModal({ selectedPlatforms: ['openai'], selectedTypes: ['apikey'] })
+    await wrapper.get('#bulk-edit-openai-endpoint-capabilities-enabled').setValue(true)
+    await flushPromises()
+    await wrapper.get('[data-testid="bulk-edit-openai-endpoint-capability-custom:kling"]').setValue(true)
+    for (const name of ['embeddings', 'chat_completions']) await wrapper.get(`[data-testid="bulk-edit-openai-endpoint-capability-${name}"]`).setValue(false)
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], {
+      credentials: { openai_capabilities: ['custom:kling'] }, extra: { openai_responses_mode: null }
     })
   })
 

@@ -1213,6 +1213,17 @@ func registerChannelRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	catalog.POST("/quote", h.Admin.Channel.QuotePriceCatalog)
 	catalog.POST("/preview", h.Admin.Channel.CheckPriceCatalog)
 	catalog.POST("/apply", h.Admin.Channel.ApplyPriceCatalog)
+	upstream := h.Admin.CustomUpstream
+	admin.GET("/request-rewrites", upstream.RequestRewrites)
+	admin.PUT("/request-rewrites", upstream.SaveRequestRewrites)
+	admin.POST("/request-rewrites/preview", upstream.PreviewRequestRewrites)
+	admin.GET("/custom-apis", upstream.CustomAPIs)
+	admin.PUT("/custom-apis", upstream.SaveCustomAPIs)
+	admin.POST("/custom-apis/read", upstream.ReadCustomAPI)
+	admin.POST("/custom-apis/test", upstream.TestCustomAPI)
+	admin.GET("/custom-apis/tasks", upstream.CustomAPITasks)
+	admin.GET("/custom-apis/accounts", upstream.CustomAPIAccounts)
+	admin.PUT("/custom-apis/accounts", upstream.ChangeCustomAPIAccount)
 	channels := admin.Group("/channels")
 	{
 		channels.GET("", h.Admin.Channel.List)

@@ -87,7 +87,8 @@ func normalizeCatalogProfile(p *CatalogProfile) error {
 	return nil
 }
 
-// Prices use the model ledger per million tokens. PerRequest is per call and
+// Prices use the model ledger per million tokens. PerRequest is per call, or
+// per second, image and so on for a custom interface that measures them, and
 // Storage is per million token-hours. Explicit zero is distinct from
 // "not specified" on every optional dimension.
 type CatalogTariff struct {
@@ -104,8 +105,11 @@ type CatalogTariff struct {
 	AudioCached *float64 `json:"audio_cached,omitempty"`
 	AudioOutput *float64 `json:"audio_output,omitempty"`
 	Storage     *float64 `json:"storage_per_hour,omitempty"`
-	Timezone    string   `json:"timezone,omitempty"`
-	Expression  string   `json:"expression,omitempty"`
+	// Unit says what PerRequest pays for, when it is not one request. It is
+	// shown next to the price and does not change the amount.
+	Unit       string `json:"unit,omitempty"`
+	Timezone   string `json:"timezone,omitempty"`
+	Expression string `json:"expression,omitempty"`
 	// Rules belong to the "rules" mode.
 	Rules *CatalogRules `json:"rules,omitempty"`
 }
@@ -203,6 +207,9 @@ func (t *CatalogTariff) compile() *catalogRule {
 	default:
 		r.err = invalidCatalog("Unknown catalog pricing mode.")
 	}
+	if t.Unit != "" && (t.Mode != "per_request" && t.Mode != "rules" || !slices.Contains(customAPIUnits, t.Unit)) {
+		r.err = invalidCatalog("Unknown unit of the price.")
+	}
 	usesClock := t.Mode == "expression" || t.Mode == "rules"
 	if t.Mode != "expression" && t.Expression != "" || t.Mode != "rules" && t.Rules != nil || !usesClock && t.Timezone != "" {
 		r.err = invalidCatalog("The settings do not match the pricing mode.")
@@ -241,7 +248,7 @@ func manualCatalogCard(before catalogCard, edit CatalogEdit) (catalogCard, error
 		if rule.err != nil {
 			return c, rule.err
 		}
-		priced = priced || t.Mode == "expression" || t.Mode == "per_request" || *edit.Write > 0 || *edit.Read > 0
+		priced = priced || t.Mode == "expression" || t.Mode == "per_request" || t.PerRequest != nil && *t.PerRequest > 0 || *edit.Write > 0 || *edit.Read > 0
 		for _, p := range []*float64{t.ImageInput, t.ImageCached, t.ImageOutput, t.AudioInput, t.AudioCached, t.AudioOutput, t.Write5m, t.Write1h, t.Write30m, t.Write12h} {
 			priced = priced || p != nil && *p > 0
 		}
@@ -273,7 +280,8 @@ func manualCatalogCard(before catalogCard, edit CatalogEdit) (catalogCard, error
 
 // Disjoint quantities. The quote endpoint accepts these same names, with
 // no model-family guessing and no re-billing of cached or media subsets.
-var catalogUsageKeys = []string{"p", "c", "cr", "cc", "cc5m", "cc1h", "cc30m", "cc12h", "img", "ic", "io", "ai", "ac", "ao", "requests"}
+// "units" is what a custom interface measures, such as seconds of video.
+var catalogUsageKeys = []string{"p", "c", "cr", "cc", "cc5m", "cc1h", "cc30m", "cc12h", "img", "ic", "io", "ai", "ac", "ao", "requests", "units"}
 
 func catalogUsage(t UsageTokens, requests int) catalogVariables {
 	split := func(total, image, audio int) (float64, float64, float64) {
@@ -325,6 +333,15 @@ func (s *catalogScope) setTotals() {
 	v["out"] = v["c"] + v["io"] + v["ao"]
 }
 
+// quantity is what a price per request multiplies: one per request, or the
+// seconds, images and so on that a custom interface measured.
+func (s *catalogScope) quantity() float64 {
+	if units := s.numbers["units"]; units > 0 {
+		return units
+	}
+	return s.numbers["requests"]
+}
+
 func (s *catalogScope) trace(kind, name string, value, amount float64) {
 	if s.explain {
 		s.steps = append(s.steps, CatalogQuoteStep{Kind: kind, Name: name, Value: value, Amount: amount})
@@ -362,14 +379,20 @@ func (r *catalogRule) cost(pricing *ModelPricing, s *catalogScope, at time.Time)
 	s.numbers["base"] = bd.TotalCost
 	switch t.Mode {
 	case "per_request":
-		bd = &CostBreakdown{BillingMode: string(BillingModePerRequest), TotalCost: s.numbers["requests"] * *t.PerRequest}
+		bd = &CostBreakdown{BillingMode: string(BillingModePerRequest), TotalCost: s.quantity() * *t.PerRequest}
 	case "rules":
 		s.setClock(at, r.location)
-		name := ""
+		name, flat := "", t.PerRequest
 		if tier := r.rules.tierAt(s); tier != nil {
 			name = tier.Name
 			s.matched = append(s.matched, name)
 			bd = subtotal(t.unitPrices(pricing, tier.Prices), s.numbers)
+			if price, ok := tier.Prices["per_request"]; ok {
+				flat = &price
+			}
+		}
+		if flat != nil {
+			bd.TotalCost += s.quantity() * *flat
 		}
 		s.trace("tier", name, 0, bd.TotalCost)
 		r.rules.adjust(s, bd)
@@ -557,6 +580,9 @@ func (s *BillingService) priceUsage(p *ModelPricing, in CostInput, longContext b
 	}
 	if isPricingFollowUp(in.Ctx) {
 		scope.numbers["requests"] = 0
+	}
+	if in.MeteredUnits > 0 {
+		scope.numbers["units"] = in.MeteredUnits
 	}
 	at := in.PricingAt
 	if scope.request != nil && !scope.request.at.IsZero() {

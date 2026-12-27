@@ -200,8 +200,16 @@ func normalizeBulkOpenAIEndpointCapabilities(raw any) (any, bool, error) {
 	}
 
 	selected := make(map[OpenAIEndpointCapability]bool, 4)
+	var custom []string
 	for _, value := range values {
 		capability := OpenAIEndpointCapability(value)
+		if _, ok := customAPIOfCapability(capability); ok {
+			if !selected[capability] {
+				custom = append(custom, value)
+			}
+			selected[capability] = true
+			continue
+		}
 		switch capability {
 		case OpenAIEndpointCapabilityChatCompletions, OpenAIEndpointCapabilityEmbeddings,
 			OpenAIEndpointCapabilitySeedance, OpenAIEndpointCapabilityVideos:
@@ -227,13 +235,14 @@ func normalizeBulkOpenAIEndpointCapabilities(raw any) (any, bool, error) {
 			capabilities = append(capabilities, string(capability))
 		}
 	}
+	capabilities = append(capabilities, custom...)
 	return capabilities, includeChat, nil
 }
 
 func invalidBulkOpenAIEndpointCapabilities() error {
 	return infraerrors.BadRequest(
 		"OPENAI_ENDPOINT_CAPABILITIES_INVALID",
-		"openai_capabilities must contain at least one of chat_completions, embeddings, seedance, or videos",
+		"openai_capabilities must contain at least one of chat_completions, embeddings, seedance, videos, or a custom interface",
 	)
 }
 

@@ -132,7 +132,7 @@ func ProvideRouter(
 	})
 	lifecycle.onDrain = append(lifecycle.onDrain, manager.Stop)
 	if cfg.RunsBackgroundJobs() && handlers.OpenAIGateway != nil {
-		lifecycle.onDrain = append(lifecycle.onDrain, handlers.OpenAIGateway.StartVideoReconciliation())
+		lifecycle.onDrain = append(lifecycle.onDrain, handlers.OpenAIGateway.StartVideoReconciliation(), handlers.OpenAIGateway.StartCustomTaskChecks())
 	}
 	r.Use(manager.Ingress())
 	// Each node owns its local spool from the retired user traffic recorder.

@@ -1882,7 +1882,7 @@ func isCountTokensRequest(c *gin.Context) bool {
 }
 
 func isTokenCountRequestPath(path string) bool {
-	return strings.Contains(path, "/count_tokens") || strings.Contains(path, "/responses/input_tokens")
+	return !service.IsCustomAPIPath(path) && (strings.Contains(path, "/count_tokens") || strings.Contains(path, "/responses/input_tokens"))
 }
 
 func applyOpsLatencyFieldsFromContext(c *gin.Context, entry *service.OpsInsertErrorLogInput) {
@@ -2359,6 +2359,8 @@ func guessPlatformFromPath(path string) string {
 	switch {
 	case strings.HasPrefix(p, "/antigravity/"):
 		return service.PlatformAntigravity
+	case service.IsCustomAPIPath(p):
+		return service.PlatformOpenAI
 	case strings.HasPrefix(p, "/v1beta/"):
 		return service.PlatformGemini
 	case strings.Contains(p, "/responses"), strings.Contains(p, "/images/"):

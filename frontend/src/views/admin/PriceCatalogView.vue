@@ -144,7 +144,7 @@
                 </td>
                 <td v-if="row.tariff?.mode === 'per_request'" :colspan="rates.length" class="numeric">
                   <strong class="font-medium">{{ row.domestic ? 'CNY' : 'USD' }} {{ row.tariff.per_request?.toLocaleString(locale, { maximumSignificantDigits: 12 }) }}</strong>
-                  <span class="ml-1 text-xs text-gray-500 dark:text-dark-300">/ {{ p('requestUnit') }}</span>
+                  <span class="ml-1 text-xs text-gray-500 dark:text-dark-300">/ {{ row.tariff.unit ? t('customUpstream.units.' + row.tariff.unit) : p('requestUnit') }}</span>
                 </td>
                 <td v-else-if="row.tariff?.mode === 'expression'" :colspan="rates.length" class="numeric">
                   <span class="chip bg-primary-50 text-primary-800 dark:bg-primary-500/10 dark:text-primary-200">{{ p('expressionMode') }}</span>
