@@ -59,9 +59,9 @@ func ChatCompletionsToResponsesForGeminiWithMinOutputTokens(req *ChatCompletions
 	return chatCompletionsToResponses(req, minOutputTokens, false, true, false)
 }
 
-func chatCompletionsToResponses(req *ChatCompletionsRequest, minOutputTokens int, anthropicBridge bool, allowAudio bool, replayAnthropicThinking bool) (*ResponsesRequest, error) {
+func chatCompletionsToResponses(req *ChatCompletionsRequest, minOutputTokens int, anthropicBridge bool, geminiAudio bool, replayAnthropicThinking bool) (*ResponsesRequest, error) {
 	if req.ambiguousInputAudio {
-		if !allowAudio {
+		if !geminiAudio {
 			return nil, newInputAudioValidationError("duplicate input_audio message or content fields: %w", ErrUnsupportedInputAudio)
 		}
 		return nil, newInputAudioValidationError("invalid input_audio: duplicate message or content fields")
@@ -78,7 +78,7 @@ func chatCompletionsToResponses(req *ChatCompletionsRequest, minOutputTokens int
 		if !hasAudio {
 			continue
 		}
-		if !allowAudio || message.Role != "user" {
+		if message.Role != "user" || anthropicBridge || (!geminiAudio && strings.HasPrefix(strings.ToLower(strings.TrimSpace(req.Model)), "gemini-")) {
 			return nil, newInputAudioValidationError("%w", ErrUnsupportedInputAudio)
 		}
 		if ambiguous {
@@ -86,6 +86,9 @@ func chatCompletionsToResponses(req *ChatCompletionsRequest, minOutputTokens int
 		}
 		if err := validateChatAudioParts(rawParts); err != nil {
 			return nil, newInputAudioValidationError("invalid input_audio message content: %w", err)
+		}
+		if !geminiAudio {
+			continue
 		}
 		var parts []ChatContentPart
 		if err := json.Unmarshal(message.Content, &parts); err != nil {

@@ -160,6 +160,12 @@ func anthropicMediaToResponsesPart(block AnthropicContentBlock, preserveFiles bo
 }
 
 func (source AnthropicImageSource) MarshalJSON() ([]byte, error) {
+	if source.Type == "url" {
+		return json.Marshal(struct {
+			Type string `json:"type"`
+			URL  string `json:"url"`
+		}{source.Type, source.URL})
+	}
 	if source.Type == "file" {
 		return json.Marshal(struct {
 			Type   string `json:"type"`
