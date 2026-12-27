@@ -1199,6 +1199,19 @@ export async function probeOpenAICodexState(
   return data
 }
 
+export interface VideoReadProbeResult {
+  checked_at: number
+  next_at: number
+  supported?: boolean
+  http_status: number
+  error?: 'network' | 'configuration' | 'unexpected'
+}
+
+export async function probeVideoRead(id: number): Promise<VideoReadProbeResult> {
+  const { data } = await apiClient.post<VideoReadProbeResult>(`/admin/accounts/${id}/video-read-probe`, undefined, { timeout: 15_000 })
+  return data
+}
+
 export interface PersistentProbeResult {
   model?: string
   verdict: 'accepted' | 'rejected' | 'inconclusive'

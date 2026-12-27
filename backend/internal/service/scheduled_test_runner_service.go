@@ -163,7 +163,8 @@ func (s *ScheduledTestRunnerService) runDuePlans() {
 	s.groupTests.Cleanup(ctx, now)
 	// Group tests run beside the account plans rather than after them.
 	var groupRuns sync.WaitGroup
-	groupRuns.Add(3)
+	groupRuns.Add(4)
+	go func() { defer groupRuns.Done(); s.accountTestSvc.runDueVideoReadProbes(ctx, now) }()
 	go func() { defer groupRuns.Done(); s.runDomesticRouteProbes(ctx) }()
 	go func() { defer groupRuns.Done(); s.candyMonitor.RunDue(ctx, now) }()
 	go func() {

@@ -20,6 +20,7 @@ export const NEW_FEATURE_NOTICES = {
   announcementHeader: 'announcement-header-ticker-v1',
   publicTransit: 'public-transit-v1',
   apiKeyVideoRead: 'openai-api-key-video-read-v1',
+  apiKeyVideoReadProbe: 'openai-api-key-video-read-probe-v1',
   geminiImage8kPricing: 'gemini-image-8k-pricing-v1',
   searchApiProvider: 'searchapi-provider-v1',
   rollingRestart: 'rolling-restart-v1',

@@ -164,6 +164,7 @@ type AccountTestService struct {
 	bpsProbeMu                sync.Mutex
 	bpsProbeAccounts          map[int64]struct{}
 	stateProbeAccounts        sync.Map
+	videoReadProbes           sync.Map
 	modelTraceAccounts        sync.Map
 	cialloAccounts            sync.Map
 	agentIdentityTaskMu       sync.Mutex

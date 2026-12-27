@@ -2419,7 +2419,7 @@ func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapa
 			}
 		case AccountTypeAPIKey:
 			// API Key 账号的上游可能是普通 OpenAI 兼容网关而非 OAuth 桥接上游，
-			// 必须由管理员在账号级显式开启 codex_video_read_bridge=true 才参与调度，
+			// 仅账号级启用或自动探测通过后才参与调度，
 			// 且上游必须支持 Responses API。
 			override := a.CodexVideoReadBridgeOverride()
 			if override == nil || !*override {

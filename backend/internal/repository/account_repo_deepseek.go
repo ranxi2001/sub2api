@@ -84,9 +84,19 @@ func (r *accountRepository) updateExtra(ctx context.Context, id int64, updates m
 		if err != nil {
 			return err
 		}
-		where += " AND platform = 'deepseek' AND type = 'apikey' AND credentials = $3::jsonb AND proxy_id IS NOT DISTINCT FROM $4"
 		args = append(args, string(credentials), probed.ProxyID)
-		if updates["deepseek_tools_supported"] == nil {
+		if _, video := updates[service.CodexVideoReadProbeKey]; video {
+			previous, err := json.Marshal(probed.Extra[service.CodexVideoReadProbeKey])
+			if err != nil {
+				return err
+			}
+			args = append(args, string(previous))
+			where += " AND platform = 'openai' AND extra->>'codex_video_read_bridge' = 'auto' AND COALESCE(extra->'codex_video_read_probe','null'::jsonb) = $5::jsonb"
+		} else {
+			where += " AND platform = 'deepseek'"
+		}
+		where += " AND type = 'apikey' AND credentials = $3::jsonb AND proxy_id IS NOT DISTINCT FROM $4"
+		if value, deepseek := updates["deepseek_tools_supported"]; deepseek && value == nil {
 			extraExpression = "(" + extraExpression + ") - 'deepseek_tools_supported'"
 			where += " AND extra ? 'deepseek_tools_supported'"
 		}

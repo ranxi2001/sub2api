@@ -2111,6 +2111,7 @@ const showVideoSettings = computed(() => (allOpenAIOAuthOnly.value && props.dire
   && !(enableExcelBPS.value && excelBPSEnabled.value)) || allOpenAIAPIKey.value)
 watch(allOpenAIAPIKey, (isAPIKeyOnly) => {
   if (isAPIKeyOnly && videoMode.value === 'inherit') videoMode.value = 'disabled'
+  if (!isAPIKeyOnly && videoMode.value === 'auto') videoMode.value = 'inherit'
 }, { immediate: true })
 
 type CodexFingerprintMode = 'off' | 'device' | 'session' | 'full'

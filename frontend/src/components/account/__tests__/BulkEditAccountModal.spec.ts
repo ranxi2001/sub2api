@@ -1793,7 +1793,7 @@ describe('BulkEditAccountModal', () => {
     })
     wrapper.unmount()
 
-    // OpenAI API Key 批量编辑仅展示启用/禁用两态：启用写 true，禁用清为 null
+    // OpenAI API Key 默认禁用，保留旧布尔值，自动探测单独写入 auto。
     const apiKeyWrapper = mountModal({
       selectedPlatforms: ['openai'],
       selectedTypes: ['apikey']
@@ -1801,10 +1801,17 @@ describe('BulkEditAccountModal', () => {
     expect(apiKeyWrapper.find('#bulk-edit-codex-video-read-bridge-enabled').exists()).toBe(true)
     const apiKeySelect = apiKeyWrapper.get('[data-testid="bulk-codex-video-read-bridge-select"]')
     expect((apiKeySelect.element as HTMLSelectElement).value).toBe('disabled')
-    expect(apiKeySelect.findAll('option').map(o => o.attributes('value'))).toEqual(['disabled', 'enabled'])
+    expect(apiKeySelect.findAll('option').map(o => o.attributes('value'))).toEqual(['disabled', 'auto', 'enabled'])
 
     vi.mocked(adminAPI.accounts.bulkUpdate).mockClear()
     await apiKeyWrapper.get('#bulk-edit-codex-video-read-bridge-enabled').setValue(true)
+    await apiKeySelect.setValue('auto')
+    await apiKeyWrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], {
+      extra: { codex_video_read_bridge: 'auto', codex_video_read_bridge_enabled: null }
+    })
+    vi.mocked(adminAPI.accounts.bulkUpdate).mockClear()
     await apiKeySelect.setValue('enabled')
     await apiKeyWrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
     await flushPromises()
