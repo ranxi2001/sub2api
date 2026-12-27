@@ -834,7 +834,8 @@ func TestGracefulSupervisor_SymlinkReleaseSwitchWithClosedStdin(t *testing.T) {
 		graceful.NoSupervisorEnv+"=",
 	)
 	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	supLogs := &syncLogBuffer{}
+	cmd.Stderr = supLogs
 	require.NoError(t, cmd.Start())
 	t.Cleanup(func() {
 		if cmd.Process != nil {
@@ -843,10 +844,17 @@ func TestGracefulSupervisor_SymlinkReleaseSwitchWithClosedStdin(t *testing.T) {
 		}
 	})
 
+	var v1 *versionPayload
 	require.Eventually(t, func() bool {
 		p, err := fetchVersion(addr)
-		return err == nil && p.Version == "1.0.0-symlink"
+		if err == nil && p.Version == "1.0.0-symlink" {
+			v1 = p
+			return true
+		}
+		return false
 	}, 5*time.Second, 25*time.Millisecond)
+	// The worker can serve HTTP before the supervisor accepts its READY event.
+	waitSupervisorWorkerReady(t, supLogs, v1.PID)
 
 	// Atomically flip symlink currentLink -> binV2 and send SIGUSR2.
 	nextLink := currentLink + ".next"
