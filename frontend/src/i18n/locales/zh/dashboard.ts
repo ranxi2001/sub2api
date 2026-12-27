@@ -1,4 +1,17 @@
 export default {
+  webChat: {
+    cc: '导入到 CC Switch',
+    title: '开始网页智能对话',
+    hint: '进入工作台，选择分组和模型。',
+    start: '立即开始',
+    try: '在网页对话中试用',
+    row: '网页对话',
+    billing: '使用此密钥进入工作台，按所选分组和模型计费。',
+    select: '选择要导入的 API 密钥。',
+    empty: '本页暂无可用密钥，前往密钥管理',
+    error: '无法打开对话，请检查密钥状态和服务配置。',
+    unavailable: '请使用已分组、未限制 IP 且额度有效的个人密钥。',
+  },
   dashboard: {
     unknownServerTimezone: '服务端统计时区（未知）',
     retryLoad: '重试',

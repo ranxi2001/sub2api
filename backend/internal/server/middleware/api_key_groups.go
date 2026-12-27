@@ -95,6 +95,9 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 	if key == nil || c.IsAborted() {
 		return nil, nil
 	}
+	if target, ok := c.Request.Context().Value(webChatGroupKey{}).(webChatGroup); ok {
+		return pinWebChatGroup(c, keys, key, target)
+	}
 	if groupID, self := service.PelicanSelfTarget(c.Request.Context(), key); self {
 		if _, penalized := c.Get("security_penalty.original_group_id"); !penalized && groupID > 0 {
 			pinned, pinErr := keys.PinAPIKeyGroup(c.Request.Context(), key, groupID)

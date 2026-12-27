@@ -1,0 +1,45 @@
+name: 网页对话入口截图
+on:
+  pull_request:
+    branches: [production]
+    paths:
+      - 'frontend/src/components/keys/WebChatEntry.vue'
+      - 'frontend/src/api/webChat.ts'
+      - '.github/scripts/web-chat-screenshots.mjs'
+      - '.github/workflows/web-chat-screenshots.yml'
+permissions:
+  contents: read
+jobs:
+  screenshots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm --dir frontend install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir frontend exec vite build
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+      - name: 使用模拟用户生成桌面和手机开关对照图
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --no-save --ignore-scripts playwright@1.56.1
+          export PLAYWRIGHT_ROOT="$RUNNER_TEMP/browser/node_modules/playwright"
+          node "$PLAYWRIGHT_ROOT/cli.js" install --with-deps chromium
+          sudo apt-get install -y fonts-noto-cjk
+          SCREENSHOT_DIR="$RUNNER_TEMP/screens" node .github/scripts/web-chat-screenshots.mjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-chat-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/screens/*.png
+          if-no-files-found: error
+          retention-days: 14

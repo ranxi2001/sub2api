@@ -98,6 +98,8 @@ const messages: Record<string, string> = {
   'keys.dailyResetIn': 'Resets in {time}',
 }
 
+vi.mock('@/api/client', () => ({ apiClient: { get: vi.fn().mockResolvedValue({ data: { enabled: false } }) } }))
+
 vi.mock('@/api', () => ({
   keysAPI: {
     list: listKeys,

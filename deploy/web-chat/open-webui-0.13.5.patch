@@ -1,0 +1,3355 @@
+diff --git a/src/app.css b/src/app.css
+index 65693bf..0854487 100644
+--- a/src/app.css
++++ b/src/app.css
+@@ -17 +17 @@
+-	--app-text-scale: 1;
++	--app-text-scale: 1.12;
+@@ -28 +28 @@ html {
+-	font-size: 0.8125rem;
++	font-size: 0.9375rem;
+@@ -37,2 +37,2 @@ html {
+-	height: calc(20px * var(--app-text-scale, 1));
+-	line-height: calc(20px * var(--app-text-scale, 1));
++	height: calc(22px * var(--app-text-scale, 1));
++	line-height: calc(22px * var(--app-text-scale, 1));
+@@ -1208,0 +1209,4 @@ html.high-contrast:not(.dark) .shimmer::after {
++
++/* +2px sidebar & drawer readability boost */
++#sidebar .text-xs { font-size: 0.875rem !important; line-height: 1.25rem !important; }
++#sidebar .text-sm { font-size: 1rem !important; line-height: 1.45rem !important; }
+diff --git a/src/app.html b/src/app.html
+index bd7f250..8f82777 100644
+--- a/src/app.html
++++ b/src/app.html
+@@ -9 +9 @@
+-		<link rel="icon" type="image/png" href="/static/favicon.png" crossorigin="use-credentials" />
++		<link rel="icon" type="image/png" href="/chat/static/favicon.png" crossorigin="use-credentials" />
+@@ -13 +13 @@
+-			href="/static/favicon-96x96.png"
++			href="/chat/static/favicon-96x96.png"
+@@ -20 +20 @@
+-			href="/static/favicon.svg"
++			href="/chat/static/favicon.svg"
+@@ -23 +23 @@
+-		<link rel="shortcut icon" href="/static/favicon.ico" crossorigin="use-credentials" />
++		<link rel="shortcut icon" href="/chat/static/favicon.ico" crossorigin="use-credentials" />
+@@ -27 +27 @@
+-			href="/static/apple-touch-icon.png"
++			href="/chat/static/apple-touch-icon.png"
+@@ -30 +30 @@
+-		<link rel="manifest" href="/manifest.json" crossorigin="use-credentials" />
++		<link rel="manifest" href="/chat/manifest.json" crossorigin="use-credentials" />
+@@ -38,2 +38,2 @@
+-		<script src="/static/loader.js" defer crossorigin="use-credentials"></script>
+-		<link rel="stylesheet" href="/static/custom.css" crossorigin="use-credentials" />
++		<script src="/chat/static/loader.js" defer crossorigin="use-credentials"></script>
++		<link rel="stylesheet" href="/chat/static/custom.css" crossorigin="use-credentials" />
+@@ -112,2 +112,2 @@
+-					? '/static/splash-dark.png'
+-					: '/static/splash.png';
++					? '/chat/static/splash-dark.png'
++					: '/chat/static/splash.png';
+@@ -146 +146 @@
+-				logo.src = isDarkMode ? '/static/splash-dark.png' : '/static/splash.png';
++				logo.src = isDarkMode ? '/chat/static/splash-dark.png' : '/chat/static/splash.png';
+@@ -199 +199 @@
+-					src="/static/splash.png"
++					src="/chat/static/splash.png"
+diff --git a/src/lib/apis/auths/index.ts b/src/lib/apis/auths/index.ts
+index 3af52a5..073cc63 100644
+--- a/src/lib/apis/auths/index.ts
++++ b/src/lib/apis/auths/index.ts
+@@ -426 +426 @@ export const getLogoutRedirectUrl = (redirectUrl?: string | null) => {
+-	if (url.origin === window.location.origin && url.pathname === '/auth') {
++	if (url.origin === window.location.origin && url.pathname === '/chat/auth') {
+@@ -436 +436 @@ export const getLogoutRedirectUrl = (redirectUrl?: string | null) => {
+-			configuredPostLogoutUrl.pathname === '/auth'
++			configuredPostLogoutUrl.pathname === '/chat/auth'
+diff --git a/src/lib/components/OnBoarding.svelte b/src/lib/components/OnBoarding.svelte
+index 87265fb..dbe1465 100644
+--- a/src/lib/components/OnBoarding.svelte
++++ b/src/lib/components/OnBoarding.svelte
+@@ -50 +50 @@
+-				src="/static/favicon.png"
++				src="/chat/static/favicon.png"
+diff --git a/src/lib/components/admin/Analytics.svelte b/src/lib/components/admin/Analytics.svelte
+index da69de1..231ec1a 100644
+--- a/src/lib/components/admin/Analytics.svelte
++++ b/src/lib/components/admin/Analytics.svelte
+@@ -14 +14 @@
+-			await goto('/');
++			await goto('/chat/');
+diff --git a/src/lib/components/admin/Evaluations.svelte b/src/lib/components/admin/Evaluations.svelte
+index a12ae25..b8580b3 100644
+--- a/src/lib/components/admin/Evaluations.svelte
++++ b/src/lib/components/admin/Evaluations.svelte
+@@ -87 +87 @@
+-				href="/admin/evaluations/leaderboard"
++				href="/chat/admin/evaluations/leaderboard"
+@@ -104 +104 @@
+-				href="/admin/evaluations/feedback"
++				href="/chat/admin/evaluations/feedback"
+diff --git a/src/lib/components/admin/Functions.svelte b/src/lib/components/admin/Functions.svelte
+index d5c19aa..ab8da70 100644
+--- a/src/lib/components/admin/Functions.svelte
++++ b/src/lib/components/admin/Functions.svelte
+@@ -156 +156 @@
+-		goto(`/admin/functions/edit?id=${encodeURIComponent(func.id)}`);
++		goto(`/chat/admin/functions/edit?id=${encodeURIComponent(func.id)}`);
+@@ -204 +204 @@
+-			goto('/admin/functions/create');
++			goto('/chat/admin/functions/create');
+@@ -318 +318 @@
+-		goto('/admin/functions/create');
++		goto('/chat/admin/functions/create');
+@@ -651 +651 @@
+-												goto(`/admin/functions/edit?id=${encodeURIComponent(func.id)}`);
++												goto(`/chat/admin/functions/edit?id=${encodeURIComponent(func.id)}`);
+diff --git a/src/lib/components/admin/Functions/FunctionEditor.svelte b/src/lib/components/admin/Functions/FunctionEditor.svelte
+index 986c813..f4c885d 100644
+--- a/src/lib/components/admin/Functions/FunctionEditor.svelte
++++ b/src/lib/components/admin/Functions/FunctionEditor.svelte
+@@ -470 +470 @@ class Pipe:
+-						goto('/admin/functions');
++						goto('/chat/admin/functions');
+diff --git a/src/lib/components/admin/Settings/Interface.svelte b/src/lib/components/admin/Settings/Interface.svelte
+index d0858dd..4093a71 100644
+--- a/src/lib/components/admin/Settings/Interface.svelte
++++ b/src/lib/components/admin/Settings/Interface.svelte
+@@ -719 +719 @@
+-							<a class="underline" href="/admin/settings/documents">
++							<a class="underline" href="/chat/admin/settings/documents">
+diff --git a/src/lib/components/admin/Settings/Models.svelte b/src/lib/components/admin/Settings/Models.svelte
+index 30f845d..2bed235 100644
+--- a/src/lib/components/admin/Settings/Models.svelte
++++ b/src/lib/components/admin/Settings/Models.svelte
+@@ -663 +663 @@
+-			await goto(`/workspace/models/edit?id=${encodeURIComponent(model.id)}`);
++			await goto(`/chat/workspace/models/edit?id=${encodeURIComponent(model.id)}`);
+@@ -679 +679 @@
+-		await goto('/workspace/models/create');
++		await goto('/chat/workspace/models/create');
+diff --git a/src/lib/components/admin/Users.svelte b/src/lib/components/admin/Users.svelte
+index f6bb869..cd66212 100644
+--- a/src/lib/components/admin/Users.svelte
++++ b/src/lib/components/admin/Users.svelte
+@@ -62 +62 @@
+-			await goto('/');
++			await goto('/chat/');
+@@ -91 +91 @@
+-				href="/admin/users/overview"
++				href="/chat/admin/users/overview"
+@@ -112 +112 @@
+-				href="/admin/users/groups"
++				href="/chat/admin/users/groups"
+diff --git a/src/lib/components/admin/Users/Groups.svelte b/src/lib/components/admin/Users/Groups.svelte
+index 75460f9..9d5c31f 100644
+--- a/src/lib/components/admin/Users/Groups.svelte
++++ b/src/lib/components/admin/Users/Groups.svelte
+@@ -194 +194 @@
+-			await goto('/');
++			await goto('/chat/');
+diff --git a/src/lib/components/admin/Users/UserList/EditUserModal.svelte b/src/lib/components/admin/Users/UserList/EditUserModal.svelte
+index 9edbd10..5adebdc 100644
+--- a/src/lib/components/admin/Users/UserList/EditUserModal.svelte
++++ b/src/lib/components/admin/Users/UserList/EditUserModal.svelte
+@@ -193 +193 @@
+-																goto('/admin/users/groups?id=' + userGroup.id)}
++																goto('/chat/admin/users/groups?id=' + userGroup.id)}
+diff --git a/src/lib/components/auth/MfaManagement.svelte b/src/lib/components/auth/MfaManagement.svelte
+index c6164c3..9defb68 100644
+--- a/src/lib/components/auth/MfaManagement.svelte
++++ b/src/lib/components/auth/MfaManagement.svelte
+@@ -27 +27 @@
+-		await goto('/auth?state=logout&form=signin', { replaceState: true });
++		await goto('/chat/auth?state=logout&form=signin', { replaceState: true });
+diff --git a/src/lib/components/automations/Automation.svelte b/src/lib/components/automations/Automation.svelte
+index bed5cb5..1fe3039 100644
+--- a/src/lib/components/automations/Automation.svelte
++++ b/src/lib/components/automations/Automation.svelte
+@@ -32 +32 @@
+-			goto('/');
++			goto('/chat/');
+@@ -54 +54 @@
+-				goto('/automations');
++				goto('/chat/automations');
+@@ -57 +57 @@
+-			goto('/automations');
++			goto('/chat/automations');
+diff --git a/src/lib/components/automations/AutomationEditor.svelte b/src/lib/components/automations/AutomationEditor.svelte
+index 2afaee8..f627fa8 100644
+--- a/src/lib/components/automations/AutomationEditor.svelte
++++ b/src/lib/components/automations/AutomationEditor.svelte
+@@ -333 +333 @@
+-			goto(`/channels/${run.chat_id.replace('channel:', '')}`);
++			goto(`/chat/channels/${run.chat_id.replace('channel:', '')}`);
+@@ -421 +421 @@
+-			goto('/automations');
++			goto('/chat/automations');
+@@ -544 +544 @@
+-	on:save={(e) => e.detail?.id && goto(`/automations/${e.detail.id}`)}
++	on:save={(e) => e.detail?.id && goto(`/chat/automations/${e.detail.id}`)}
+diff --git a/src/lib/components/automations/Automations.svelte b/src/lib/components/automations/Automations.svelte
+index b8cab80..0a6b4c9 100644
+--- a/src/lib/components/automations/Automations.svelte
++++ b/src/lib/components/automations/Automations.svelte
+@@ -342 +342 @@
+-			goto('/');
++			goto('/chat/');
+@@ -446 +446 @@
+-			goto(`/automations/${e.detail.id}`);
++			goto(`/chat/automations/${e.detail.id}`);
+@@ -636 +636 @@
+-								goto(`/automations/${automation.id}`);
++								goto(`/chat/automations/${automation.id}`);
+@@ -712 +712 @@
+-												goto(`/automations/${automation.id}`);
++												goto(`/chat/automations/${automation.id}`);
+diff --git a/src/lib/components/automations/AutomationsLayout.svelte b/src/lib/components/automations/AutomationsLayout.svelte
+index eef370d..6020450 100644
+--- a/src/lib/components/automations/AutomationsLayout.svelte
++++ b/src/lib/components/automations/AutomationsLayout.svelte
+@@ -14 +14 @@
+-			goto('/');
++			goto('/chat/');
+diff --git a/src/lib/components/calendar/Calendar.svelte b/src/lib/components/calendar/Calendar.svelte
+index 226a3d5..bb82efa 100644
+--- a/src/lib/components/calendar/Calendar.svelte
++++ b/src/lib/components/calendar/Calendar.svelte
+@@ -148 +148 @@
+-				goto(`/c/${evt.meta.chat_id}`);
++				goto(`/chat/c/${evt.meta.chat_id}`);
+@@ -150 +150 @@
+-				goto(`/automations/${evt.meta.automation_id}`);
++				goto(`/chat/automations/${evt.meta.automation_id}`);
+@@ -253 +253 @@
+-			goto('/');
++			goto('/chat/');
+diff --git a/src/lib/components/channel/Channel.svelte b/src/lib/components/channel/Channel.svelte
+index d4797c8..cbc3c5f 100644
+--- a/src/lib/components/channel/Channel.svelte
++++ b/src/lib/components/channel/Channel.svelte
+@@ -224 +224 @@
+-			goto('/');
++			goto('/chat/');
+@@ -494 +494 @@
+-										void goto(`/channels/${encodeURIComponent(id)}/encrypted`);
++										void goto(`/chat/channels/${encodeURIComponent(id)}/encrypted`);
+diff --git a/src/lib/components/channel/ChannelMenu.svelte b/src/lib/components/channel/ChannelMenu.svelte
+index 04f9e24..9c92b5d 100644
+--- a/src/lib/components/channel/ChannelMenu.svelte
++++ b/src/lib/components/channel/ChannelMenu.svelte
+@@ -87 +87 @@
+-							void goto(`/channels/${encodeURIComponent(channel.id)}/encrypted`);
++							void goto(`/chat/channels/${encodeURIComponent(channel.id)}/encrypted`);
+diff --git a/src/lib/components/channel/EncryptedChannel.svelte b/src/lib/components/channel/EncryptedChannel.svelte
+index fe4300d..fcc0456 100644
+--- a/src/lib/components/channel/EncryptedChannel.svelte
++++ b/src/lib/components/channel/EncryptedChannel.svelte
+@@ -59 +59 @@
+-		void goto(`/channels/${encodeURIComponent(channel)}`);
++		void goto(`/chat/channels/${encodeURIComponent(channel)}`);
+diff --git a/src/lib/components/channel/Messages/Message/UserStatus.svelte b/src/lib/components/channel/Messages/Message/UserStatus.svelte
+index dad2386..ffc784a 100644
+--- a/src/lib/components/channel/Messages/Message/UserStatus.svelte
++++ b/src/lib/components/channel/Messages/Message/UserStatus.svelte
+@@ -83 +83 @@
+-			goto(`/channels/${res.id}`);
++			goto(`/chat/channels/${res.id}`);
+diff --git a/src/lib/components/channel/Thread.svelte b/src/lib/components/channel/Thread.svelte
+index b809b3c..5ae36a4 100644
+--- a/src/lib/components/channel/Thread.svelte
++++ b/src/lib/components/channel/Thread.svelte
+@@ -86 +86 @@
+-			goto('/');
++			goto('/chat/');
+diff --git a/src/lib/components/chat/Chat.svelte b/src/lib/components/chat/Chat.svelte
+index 6c7f4ca..b63a8a7 100644
+--- a/src/lib/components/chat/Chat.svelte
++++ b/src/lib/components/chat/Chat.svelte
+@@ -1,0 +2,2 @@
++	import { setContext as setRouteContext } from 'svelte';
++	const sub2Route = setRouteContext<{selected: null | {key_id:number;group_id:number;model:string;revision:string}}>('sub2-route', {selected:null});
+@@ -304,2 +306,2 @@
+-					if (location.pathname !== '/' && !location.pathname.startsWith('/folders/')) {
+-						await goto(`/${search}`);
++					if ((location.pathname !== '/chat' && location.pathname !== '/chat/') && !location.pathname.startsWith('/chat/folders/')) {
++						await goto(`/chat/${search}`);
+@@ -511,0 +514,2 @@
++	let mediaOptions = { imageSize: 'auto', videoResolution: '480p', videoSeconds: 8 };
++
+@@ -626 +630 @@
+-				if (!embedded) await goto(`/c/${copy.id}`);
++				if (!embedded) await goto(`/chat/c/${copy.id}`);
+@@ -695 +699,4 @@
+-		if (selectedModels.includes('')) throw new Error($i18n.t('Model not selected'));
++		if (!sub2Route.selected || sub2Route.selected.model !== selectedModels[0]) {
++			toast.error($i18n.language.startsWith('zh') ? '请点击模型，选择本次使用的分组。' : 'Choose a model and group first.');
++			return { status: 'rejected' as const };
++		}
+@@ -1163 +1170 @@
+-			await goto('/');
++			await goto('/chat/');
+@@ -1815 +1822 @@
+-					if (!embedded) await goto('/');
++					if (!embedded) await goto('/chat/');
+@@ -2954 +2961 @@
+-		} else if ($page.params.folderId || $page.url.pathname === '/') {
++		} else if ($page.params.folderId || ($page.url.pathname === '/chat' || $page.url.pathname === '/chat/')) {
+@@ -3134 +3141 @@
+-		if (url?.pathname === '/') {
++		if ((url?.pathname === '/chat' || url?.pathname === '/chat/')) {
+@@ -3278 +3285 @@
+-			window.history.replaceState(window.history.state, '', `/`);
++			window.history.replaceState(window.history.state, '', `${WEBUI_BASE_URL}/`);
+@@ -3694 +3701 @@
+-		if (!embedded) await goto('/');
++		if (!embedded) await goto('/chat/');
+@@ -4332 +4339,4 @@
+-		if (selectedModels.includes('')) throw new Error($i18n.t('Model not selected'));
++		if (!sub2Route.selected || sub2Route.selected.model !== selectedModels[0]) {
++			toast.error($i18n.language.startsWith('zh') ? '请点击模型，选择本次使用的分组。' : 'Choose a model and group first.');
++			return { status: 'rejected' as const };
++		}
+@@ -4551 +4561 @@
+-					await goto(`/c/${result.id}`);
++					await goto(`/chat/c/${result.id}`);
+@@ -5037 +5047,2 @@
+-		const selectedModelIds = modelId ? [modelId] : selectedModels;
++		const selectedModelIds = modelId ? [modelId] :
++			imageGenerationEnabled && !videoGenerationEnabled ? selectedModels.slice(0, 1) : selectedModels;
+@@ -5230,0 +5242,2 @@
++		const route = sub2Route.selected;
++		if (!route || route.model !== model.id) throw new Error($i18n.t('Model not selected'));
+@@ -5370,0 +5384 @@
++				sub2_route: { ...route },
+@@ -5545 +5559 @@
+-							window.history.replaceState(window.history.state, '', `/c/${res.chat_id}`);
++							window.history.replaceState(window.history.state, '', `${WEBUI_BASE_URL}/c/${res.chat_id}`);
+@@ -5838 +5852 @@
+-				if (!initialPage) window.history.replaceState(window.history.state, '', `/c/${_chatId}`);
++				if (!initialPage) window.history.replaceState(window.history.state, '', `${WEBUI_BASE_URL}/c/${_chatId}`);
+@@ -6029 +6043 @@
+-				await goto('/');
++				await goto('/chat/');
+@@ -6069 +6083 @@
+-					await goto('/');
++					await goto('/chat/');
+@@ -6377 +6391 @@
+-				{#if loading && (embedded || $page.url.pathname !== '/' || history.currentId)}
++				{#if loading && (embedded || ($page.url.pathname !== '/chat' && $page.url.pathname !== '/chat/') || history.currentId)}
+@@ -6486 +6500 @@
+-										await goto(`/c/${savedChat.id}`);
++										await goto(`/chat/c/${savedChat.id}`);
+@@ -6608,0 +6623 @@
++										bind:mediaOptions
+@@ -6746,0 +6762 @@
++										bind:mediaOptions
+@@ -6834,0 +6851 @@
++									bind:mediaOptions
+diff --git a/src/lib/components/chat/ContinueFolders.svelte b/src/lib/components/chat/ContinueFolders.svelte
+index f848c88..ee72d3f 100644
+--- a/src/lib/components/chat/ContinueFolders.svelte
++++ b/src/lib/components/chat/ContinueFolders.svelte
+@@ -36 +36 @@
+-						href="/folders/{folder.id}"
++						href="/chat/folders/{folder.id}"
+diff --git a/src/lib/components/chat/MessageInput.svelte b/src/lib/components/chat/MessageInput.svelte
+index d0ca554..ec57e2d 100644
+--- a/src/lib/components/chat/MessageInput.svelte
++++ b/src/lib/components/chat/MessageInput.svelte
+@@ -26,0 +27,2 @@
++	import { getImageModels } from '$lib/apis/images';
++	import { getVideoModels } from '$lib/apis/videos';
+@@ -108,0 +111,2 @@
++	import ChevronDown from '../icons/ChevronDown.svelte';
++	import AdjustmentsHorizontalOutline from '../icons/AdjustmentsHorizontalOutline.svelte';
+@@ -192 +195,0 @@
+-	export let multipleModels = true;
+@@ -267,0 +271,97 @@
++	export let mediaOptions = { imageSize: 'auto', videoResolution: '480p', videoSeconds: 8 };
++	export let mediaBarPlacement: 'above' | 'below' = 'above';
++
++	const mediaVideoLengths = [6, 8, 10];
++	const mediaVideoResolutions = ['480p', '720p'];
++	const mediaImageSizes = [
++		{ value: 'auto', label: '自动尺寸' },
++		{ value: '1024x1024', label: '1024 × 1024' },
++		{ value: '1536x1024', label: '1536 × 1024' },
++		{ value: '1024x1536', label: '1024 × 1536' }
++	];
++	let firstFrameInput: HTMLInputElement;
++	let openMediaMenu: null | 'imageModel' | 'imageSize' | 'videoSpec' | 'videoModel' = null;
++	let mediaMenuUpward = false;
++	$: grokVideo = selectedVideoModelId.includes(':grok-imagine-');
++	$: firstFrame = files.find((file) => file.type === 'image' || file?.content_type?.startsWith('image/'));
++	$: selectedImageModelName =
++		($imageModels ?? []).find((m) => m.id === selectedImageModelId)?.name ?? selectedImageModelId;
++	$: selectedVideoModelName =
++		($videoModels ?? []).find((m) => m.id === selectedVideoModelId)?.name ?? selectedVideoModelId;
++	$: selectedImageSizeLabel =
++		mediaImageSizes.find((opt) => opt.value === mediaOptions.imageSize)?.label ?? '自动尺寸';
++	$: videoSpecLabel = grokVideo
++		? `${mediaOptions.videoResolution} · ${mediaOptions.videoSeconds}s`
++		: `${mediaOptions.videoSeconds}s`;
++
++	const toggleMediaMenu = (
++		menu: 'imageModel' | 'imageSize' | 'videoSpec' | 'videoModel',
++		event: MouseEvent
++	) => {
++		event.stopPropagation();
++		if (openMediaMenu === menu) {
++			openMediaMenu = null;
++			return;
++		}
++		const trigger = event.currentTarget as HTMLElement | null;
++		if (trigger) {
++			const rect = trigger.getBoundingClientRect();
++			mediaMenuUpward = window.innerHeight - rect.bottom < 240 && rect.top > 240;
++		} else {
++			mediaMenuUpward = false;
++		}
++		openMediaMenu = menu;
++	};
++
++	const closeMediaMenu = () => {
++		openMediaMenu = null;
++	};
++
++	const handleMediaWindowKeydown = (event: KeyboardEvent) => {
++		if (event.key === 'Escape' && openMediaMenu) {
++			openMediaMenu = null;
++		}
++	};
++
++	const removeFirstFrame = () => {
++		if (!firstFrame) return;
++		files = files.filter((file) => file !== firstFrame);
++	};
++
++	let loadingMedia = false;
++	let mediaModelError = '';
++	const toggleMedia = async (kind: 'image' | 'video') => {
++		openMediaMenu = null;
++		if (kind === 'video') {
++			videoGenerationEnabled = false;
++			toast.info('视频生成暂未开放');
++			return;
++		}
++		if (kind === 'image' ? imageGenerationEnabled : videoGenerationEnabled) {
++			imageGenerationEnabled = videoGenerationEnabled = false;
++			return;
++		}
++		imageGenerationEnabled = kind === 'image';
++		videoGenerationEnabled = kind === 'video';
++		loadingMedia = true;
++		mediaModelError = '';
++		try {
++			if (kind === 'image') {
++				const models = (await getImageModels(localStorage.token)).filter((model) => model.model && model.image_generation);
++				imageModels.set(models);
++				if (!models.some((model) => model.id === selectedImageModelId)) {
++					selectedImageModelId = models[0]?.id ?? '';
++				}
++			} else {
++				const models = (await getVideoModels(localStorage.token)).filter((model) => model.model);
++				videoModels.set(models);
++				if (!models.some((model) => model.id === selectedVideoModelId)) {
++					selectedVideoModelId = models[0]?.id ?? '';
++				}
++			}
++		} catch {
++			mediaModelError = '模型列表加载失败';
++		} finally {
++			loadingMedia = false;
++		}
++	};
+@@ -1422 +1522 @@
+-			goto(`/notes/${res.id}`);
++			goto(`/chat/notes/${res.id}`);
+@@ -2080 +2180 @@
+-				<div class="">
++				<div class="relative">
+@@ -2702 +2802 @@
+-											{#if showWebSearchButton || showImageGenerationButton || showVideoGenerationButton || showCodeInterpreterButton || showToolsButton || showSkillsButton || (toggleFilters && toggleFilters.length > 0)}
++											{#if showWebSearchButton || showCodeInterpreterButton || showToolsButton || showSkillsButton || (toggleFilters && toggleFilters.length > 0)}
+@@ -2711,2 +2810,0 @@
+-													{showImageGenerationButton}
+-													{showVideoGenerationButton}
+@@ -2718,4 +2815,0 @@
+-													bind:imageGenerationEnabled
+-													bind:selectedImageModelId
+-													bind:videoGenerationEnabled
+-													bind:selectedVideoModelId
+@@ -2922,6 +3016,2 @@
+-										{#if showInputSelections && imageGenerationEnabled && showImageGenerationButton && $visibleControls['chat.selected_image_generation']}
+-											<Tooltip
+-												content={$imageModels?.find((model) => model.id === selectedImageModelId)
+-													?.name ?? $i18n.t('Image')}
+-												placement="top"
+-											>
++										{#if $_user && $config}
++											<div class="media-tools" aria-label="生成工具">
+@@ -2929,4 +3018,0 @@
+-													aria-label={$i18n.t('Image')}
+-													aria-pressed={imageGenerationEnabled}
+-													on:click|preventDefault={() =>
+-														(imageGenerationEnabled = !imageGenerationEnabled)}
+@@ -2934,3 +3020,6 @@
+-													class="group p-[0.375rem] flex gap-1.5 items-center text-sm rounded-full transition-colors duration-300 focus:outline-hidden max-w-full overflow-hidden {imageGenerationEnabled
+-														? ' text-sky-500 dark:text-sky-300 bg-sky-50 hover:bg-sky-100 dark:bg-sky-400/10 dark:hover:bg-sky-700/10 border border-sky-200/40 dark:border-sky-500/20'
+-														: 'bg-transparent text-base-600 dark:text-base-300 hover:bg-base-50 dark:hover:bg-base-800 '}"
++													class="media-toggle"
++													role="switch"
++													aria-checked={imageGenerationEnabled}
++													disabled={loadingMedia || !showImageGenerationButton}
++													title={showImageGenerationButton ? undefined : ($i18n.language.startsWith('zh') ? '当前站点或账号未开放图像生成' : 'Image generation is unavailable for this account or site')}
++													on:click={() => toggleMedia('image')}
+@@ -2938 +3027,3 @@
+-													<Photo className="size-4" strokeWidth="1.75" />
++													<Photo className="size-4 shrink-0" strokeWidth="1.75" />
++													<span>{$i18n.t('Image Generation')}</span>
++													<span class="media-switch" aria-hidden="true"></span>
+@@ -2940,9 +3031 @@
+-											</Tooltip>
+-										{/if}
+-
+-										{#if showInputSelections && videoGenerationEnabled && showVideoGenerationButton && $visibleControls['chat.selected_video_generation']}
+-											<Tooltip
+-												content={$videoModels?.find((model) => model.id === selectedVideoModelId)
+-													?.name ?? $i18n.t('Video')}
+-												placement="top"
+-											>
++												<span class="media-divider" aria-hidden="true"></span>
+@@ -2950,4 +3032,0 @@
+-													aria-label={$i18n.t('Video')}
+-													aria-pressed={videoGenerationEnabled}
+-													on:click|preventDefault={() =>
+-														(videoGenerationEnabled = !videoGenerationEnabled)}
+@@ -2955,3 +3034,7 @@
+-													class="group p-[0.375rem] flex gap-1.5 items-center text-sm rounded-full transition-colors duration-300 focus:outline-hidden max-w-full overflow-hidden {videoGenerationEnabled
+-														? ' text-sky-500 dark:text-sky-300 bg-sky-50 hover:bg-sky-100 dark:bg-sky-400/10 dark:hover:bg-sky-700/10 border border-sky-200/40 dark:border-sky-500/20'
+-														: 'bg-transparent text-base-600 dark:text-base-300 hover:bg-base-50 dark:hover:bg-base-800 '}"
++													class="media-toggle opacity-60 cursor-not-allowed"
++													role="switch"
++													aria-checked={false}
++													disabled
++													aria-disabled="true"
++													title={$i18n.language.startsWith('zh') ? '视频生成暂未开放' : 'Video generation is not available yet'}
++													on:click={() => toggleMedia('video')}
+@@ -2959 +3042,2 @@
+-													<VideoCamera className="size-4" strokeWidth="1.75" />
++													<VideoCamera className="size-4 shrink-0" strokeWidth="1.75" />
++													<span>{$i18n.t('Video Generation')}{$i18n.language.startsWith('zh') ? '（暂未开放）' : ' (coming later)'}</span>
+@@ -2961 +3045 @@
+-											</Tooltip>
++											</div>
+@@ -3020 +3104 @@
+-										<div class="flex min-w-0 max-w-[10rem] items-center sm:max-w-[13rem]">
++										<div class="flex min-w-0 max-w-[13rem] items-center sm:max-w-[21rem]">
+@@ -3023 +3106,0 @@
+-												multipleEnabled={multipleModels}
+@@ -3217,0 +3301 @@
++
+@@ -3225,0 +3310,207 @@
++					{#if (imageGenerationEnabled || videoGenerationEnabled) && !recording && !audioRecording}
++						<div class="media-bar {mediaBarPlacement === 'below' ? 'is-below' : 'is-above'}" aria-label={videoGenerationEnabled ? '视频参数' : '图片参数'}>
++							<span class="media-label">{videoGenerationEnabled ? '视频参数' : '图片参数'}</span>
++							{#if loadingMedia}
++								<span class="media-status" role="status">
++									<span class="media-spinner" aria-hidden="true"></span>
++									正在加载模型…
++								</span>
++							{:else if mediaModelError}
++								<span class="media-status media-status-error" role="status">{mediaModelError}</span>
++							{:else if imageGenerationEnabled && ($imageModels?.length ?? 0) > 0}
++								{#if selectedImageModelId.includes(':gpt-image-')}
++									<div class="media-dropdown">
++										<button
++											type="button"
++											class="media-pill-btn"
++											aria-label="图像尺寸"
++											aria-haspopup="listbox"
++											aria-expanded={openMediaMenu === 'imageSize'}
++											on:click={(e) => toggleMediaMenu('imageSize', e)}
++										>
++											<AdjustmentsHorizontalOutline className="size-3.5 media-pill-icon" strokeWidth="1.75" />
++											<span class="media-pill-text">{selectedImageSizeLabel}</span>
++											<ChevronDown className="size-3.5 media-chevron {openMediaMenu === 'imageSize' ? 'is-open' : ''}" strokeWidth="2" />
++										</button>
++										{#if openMediaMenu === 'imageSize'}
++											<!-- svelte-ignore a11y-click-events-have-key-events -->
++											<!-- svelte-ignore a11y-no-static-element-interactions -->
++											<div class="media-popover {mediaMenuUpward ? 'is-upward' : ''}" role="listbox" aria-label="图像尺寸" on:click|stopPropagation>
++												{#each mediaImageSizes as option (option.value)}
++													<button
++														type="button"
++														class="media-option"
++														role="option"
++														aria-selected={mediaOptions.imageSize === option.value}
++														on:click={() => {
++															mediaOptions = { ...mediaOptions, imageSize: option.value };
++															openMediaMenu = null;
++														}}
++													>
++														<span>{option.label}</span>
++														{#if mediaOptions.imageSize === option.value}
++															<svg class="media-check" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
++														{/if}
++													</button>
++												{/each}
++											</div>
++										{/if}
++									</div>
++								{/if}
++								<div class="media-dropdown">
++									<button
++										type="button"
++										class="media-pill-btn"
++										aria-label="图像模型"
++										aria-haspopup="listbox"
++										aria-expanded={openMediaMenu === 'imageModel'}
++										on:click={(e) => toggleMediaMenu('imageModel', e)}
++									>
++										<Cube className="size-3.5 media-pill-icon" strokeWidth="1.75" />
++										<span class="media-pill-text">{selectedImageModelName}</span>
++										<ChevronDown className="size-3.5 media-chevron {openMediaMenu === 'imageModel' ? 'is-open' : ''}" strokeWidth="2" />
++									</button>
++									{#if openMediaMenu === 'imageModel'}
++										<!-- svelte-ignore a11y-click-events-have-key-events -->
++										<!-- svelte-ignore a11y-no-static-element-interactions -->
++										<div class="media-popover {mediaMenuUpward ? 'is-upward' : ''}" role="listbox" aria-label="图像模型" on:click|stopPropagation>
++											{#each $imageModels ?? [] as model (model.id)}
++												<button
++													type="button"
++													class="media-option"
++													role="option"
++													aria-selected={selectedImageModelId === model.id}
++													on:click={() => {
++														selectedImageModelId = model.id;
++														openMediaMenu = null;
++													}}
++												>
++													<span>{model.name}</span>
++													{#if selectedImageModelId === model.id}
++														<svg class="media-check" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
++													{/if}
++												</button>
++											{/each}
++										</div>
++									{/if}
++								</div>
++							{:else if videoGenerationEnabled && ($videoModels?.length ?? 0) > 0}
++								{#if fileUploadEnabled}
++									<input type="file" accept="image/*" hidden bind:this={firstFrameInput} on:change={(event) => {
++										const file = event.currentTarget.files?.[0];
++										if (file) inputFilesHandler([file]);
++										event.currentTarget.value = '';
++									}} />
++									{#if firstFrame}
++										<span class="media-frame-chip">
++											<span class="media-frame-dot" aria-hidden="true"></span>
++											<span>首帧已选</span>
++											<button type="button" class="media-frame-clear" aria-label="移除首帧" on:click={removeFirstFrame}>×</button>
++										</span>
++									{:else}
++										<button class="media-frame" type="button" on:click={() => firstFrameInput?.click()}>
++											首帧
++										</button>
++									{/if}
++								{/if}
++								<div class="media-dropdown">
++									<button
++										type="button"
++										class="media-pill-btn"
++										aria-label={grokVideo ? '视频分辨率和时长' : '视频时长'}
++										aria-haspopup="listbox"
++										aria-expanded={openMediaMenu === 'videoSpec'}
++										on:click={(e) => toggleMediaMenu('videoSpec', e)}
++									>
++										<AdjustmentsHorizontalOutline className="size-3.5 media-pill-icon" strokeWidth="1.75" />
++										<span class="media-pill-text">{videoSpecLabel}</span>
++										<ChevronDown className="size-3.5 media-chevron {openMediaMenu === 'videoSpec' ? 'is-open' : ''}" strokeWidth="2" />
++									</button>
++									{#if openMediaMenu === 'videoSpec'}
++										<!-- svelte-ignore a11y-click-events-have-key-events -->
++										<!-- svelte-ignore a11y-no-static-element-interactions -->
++										<div class="media-popover {mediaMenuUpward ? 'is-upward' : ''}" role="listbox" aria-label={grokVideo ? '视频分辨率和时长' : '视频时长'} on:click|stopPropagation>
++											{#if grokVideo}
++												{#each mediaVideoResolutions as resolution}
++													{#each mediaVideoLengths as seconds}
++														<button
++															type="button"
++															class="media-option"
++															role="option"
++															aria-selected={mediaOptions.videoResolution === resolution && mediaOptions.videoSeconds === seconds}
++															on:click={() => {
++																mediaOptions = { ...mediaOptions, videoResolution: resolution, videoSeconds: seconds };
++																openMediaMenu = null;
++															}}
++														>
++															<span>{resolution} · {seconds}s</span>
++															{#if mediaOptions.videoResolution === resolution && mediaOptions.videoSeconds === seconds}
++																<svg class="media-check" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
++															{/if}
++														</button>
++													{/each}
++												{/each}
++											{:else}
++												{#each mediaVideoLengths as seconds}
++													<button
++														type="button"
++														class="media-option"
++														role="option"
++														aria-selected={mediaOptions.videoSeconds === seconds}
++														on:click={() => {
++															mediaOptions = { ...mediaOptions, videoSeconds: seconds };
++															openMediaMenu = null;
++														}}
++													>
++														<span>{seconds}s</span>
++														{#if mediaOptions.videoSeconds === seconds}
++															<svg class="media-check" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
++														{/if}
++													</button>
++												{/each}
++											{/if}
++										</div>
++									{/if}
++								</div>
++								<div class="media-dropdown">
++									<button
++										type="button"
++										class="media-pill-btn"
++										aria-label="视频模型"
++										aria-haspopup="listbox"
++										aria-expanded={openMediaMenu === 'videoModel'}
++										on:click={(e) => toggleMediaMenu('videoModel', e)}
++									>
++										<Cube className="size-3.5 media-pill-icon" strokeWidth="1.75" />
++										<span class="media-pill-text">{selectedVideoModelName}</span>
++										<ChevronDown className="size-3.5 media-chevron {openMediaMenu === 'videoModel' ? 'is-open' : ''}" strokeWidth="2" />
++									</button>
++									{#if openMediaMenu === 'videoModel'}
++										<!-- svelte-ignore a11y-click-events-have-key-events -->
++										<!-- svelte-ignore a11y-no-static-element-interactions -->
++										<div class="media-popover {mediaMenuUpward ? 'is-upward' : ''}" role="listbox" aria-label="视频模型" on:click|stopPropagation>
++											{#each $videoModels ?? [] as model (model.id)}
++												<button
++													type="button"
++													class="media-option"
++													role="option"
++													aria-selected={selectedVideoModelId === model.id}
++													on:click={() => {
++														selectedVideoModelId = model.id;
++														openMediaMenu = null;
++													}}
++												>
++													<span>{model.name}</span>
++													{#if selectedVideoModelId === model.id}
++														<svg class="media-check" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
++													{/if}
++												</button>
++											{/each}
++										</div>
++									{/if}
++								</div>
++							{:else}
++								<span class="media-status" role="status">当前账号没有可用的生成模型</span>
++							{/if}
++						</div>
++					{/if}
+@@ -3232,0 +3524,352 @@
++	.media-tools {
++		display: inline-flex;
++		align-items: center;
++		gap: 0.375rem;
++		padding-inline-end: 0.25rem;
++	}
++	.media-divider {
++		inline-size: 1px;
++		block-size: 1rem;
++		background: rgba(0, 0, 0, 0.08);
++		flex-shrink: 0;
++	}
++	.media-toggle {
++		display: inline-flex;
++		align-items: center;
++		gap: 0.45rem;
++		block-size: 2.125rem;
++		padding: 0 0.5rem 0 0.65rem;
++		border-radius: 9999px;
++		font-size: 0.875rem;
++		font-weight: 450;
++		line-height: 1;
++		color: #4b5563;
++		white-space: nowrap;
++		cursor: pointer;
++		transition: background-color 160ms ease, color 160ms ease;
++	}
++	.media-toggle:hover:not(:disabled) {
++		background: rgba(0, 0, 0, 0.04);
++		color: #1f2937;
++	}
++	.media-toggle:disabled {
++		opacity: 0.65;
++		cursor: default;
++	}
++	.media-toggle[aria-checked='true'] {
++		background: rgba(14, 165, 233, 0.11);
++		color: #0284c7;
++	}
++	.media-toggle[aria-checked='true']:hover:not(:disabled) {
++		background: rgba(14, 165, 233, 0.16);
++		color: #0369a1;
++	}
++	.media-switch {
++		display: inline-flex;
++		align-items: center;
++		inline-size: 2.125rem;
++		block-size: 1.25rem;
++		border-radius: 9999px;
++		padding: 0.125rem;
++		background: #e2e5e9;
++		box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.06);
++		transition: background-color 180ms ease;
++		flex-shrink: 0;
++	}
++	.media-switch::before {
++		content: '';
++		inline-size: 1rem;
++		block-size: 1rem;
++		border-radius: 9999px;
++		background: #ffffff;
++		box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 1px 1px rgba(0, 0, 0, 0.08);
++		transition: transform 200ms cubic-bezier(0.34, 1.4, 0.64, 1);
++	}
++	.media-toggle[aria-checked='true'] > .media-switch {
++		background: #10b981;
++		box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08);
++	}
++	.media-toggle[aria-checked='true'] > .media-switch::before {
++		transform: translateX(0.875rem);
++	}
++
++	@keyframes mediaBarIn {
++		from {
++			opacity: 0;
++			transform: translateY(-4px);
++		}
++		to {
++			opacity: 1;
++			transform: translateY(0);
++		}
++	}
++	@keyframes mediaPopoverIn {
++		from {
++			opacity: 0;
++			transform: translateY(-4px) scale(0.98);
++		}
++		to {
++			opacity: 1;
++			transform: translateY(0) scale(1);
++		}
++	}
++	@keyframes mediaSpin {
++		to {
++			transform: rotate(360deg);
++		}
++	}
++
++	.media-bar {
++		position: absolute;
++		inset-inline: 0;
++		z-index: 30;
++		display: flex;
++		flex-wrap: wrap;
++		align-items: center;
++		gap: 0.5rem 0.875rem;
++		min-block-size: 3.25rem;
++		padding: 0.55rem 1.125rem;
++		border: 1px solid rgba(0, 0, 0, 0.07);
++		border-radius: 1.25rem;
++		background: rgba(255, 255, 255, 0.96);
++		backdrop-filter: blur(16px);
++		box-shadow: 0 8px 28px -6px rgba(0, 0, 0, 0.09), 0 2px 6px rgba(0, 0, 0, 0.04);
++		color: #4b5563;
++		font-size: 0.84375rem;
++		animation: mediaBarIn 180ms ease-out;
++	}
++	.media-bar.is-below {
++		top: calc(100% + 0.5rem);
++	}
++	.media-bar.is-above {
++		bottom: calc(100% + 0.5rem);
++	}
++	.media-label {
++		color: #1f2937;
++		font-size: 0.84375rem;
++		font-weight: 600;
++		letter-spacing: 0.01em;
++		white-space: nowrap;
++		margin-inline-end: 0.125rem;
++	}
++	.media-status {
++		display: inline-flex;
++		align-items: center;
++		gap: 0.45rem;
++		color: #6b7280;
++		font-size: 0.8125rem;
++	}
++	.media-status-error {
++		color: #dc2626;
++	}
++	.media-spinner {
++		inline-size: 0.875rem;
++		block-size: 0.875rem;
++		border: 1.75px solid rgba(14, 165, 233, 0.25);
++		border-top-color: #0284c7;
++		border-radius: 9999px;
++		animation: mediaSpin 700ms linear infinite;
++	}
++	.media-frame {
++		border-radius: 9999px;
++		padding: 0.35rem 0.65rem;
++		font-size: 0.84375rem;
++		font-weight: 450;
++		color: #4b5563;
++		white-space: nowrap;
++		cursor: pointer;
++		transition: background-color 140ms ease, color 140ms ease;
++	}
++	.media-frame:hover {
++		background: rgba(0, 0, 0, 0.05);
++		color: #111827;
++	}
++	.media-frame-chip {
++		display: inline-flex;
++		align-items: center;
++		gap: 0.35rem;
++		block-size: 2rem;
++		padding: 0 0.45rem 0 0.65rem;
++		border-radius: 9999px;
++		background: rgba(16, 185, 129, 0.1);
++		color: #059669;
++		font-size: 0.8125rem;
++		font-weight: 500;
++		white-space: nowrap;
++	}
++	.media-frame-dot {
++		inline-size: 0.4rem;
++		block-size: 0.4rem;
++		border-radius: 9999px;
++		background: #10b981;
++	}
++	.media-frame-clear {
++		display: inline-flex;
++		align-items: center;
++		justify-content: center;
++		inline-size: 1.15rem;
++		block-size: 1.15rem;
++		border-radius: 9999px;
++		font-size: 0.95rem;
++		line-height: 1;
++		color: inherit;
++		cursor: pointer;
++		transition: background-color 120ms ease;
++	}
++	.media-frame-clear:hover {
++		background: rgba(16, 185, 129, 0.2);
++	}
++	.media-dropdown {
++		position: relative;
++		display: inline-flex;
++		max-inline-size: 100%;
++	}
++	.media-pill-btn {
++		display: inline-flex;
++		align-items: center;
++		gap: 0.45rem;
++		max-inline-size: 100%;
++		block-size: 2.125rem;
++		padding-inline: 0.75rem;
++		border: 1px solid rgba(0, 0, 0, 0.1);
++		border-radius: 9999px;
++		background: #ffffff;
++		box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
++		color: #374151;
++		font-size: 0.84375rem;
++		font-weight: 450;
++		cursor: pointer;
++		transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
++	}
++	.media-pill-btn:hover {
++		border-color: rgba(0, 0, 0, 0.18);
++		background: #f9fafb;
++	}
++	.media-pill-btn[aria-expanded='true'] {
++		border-color: #38bdf8;
++		box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.12);
++	}
++	.media-pill-text {
++		max-inline-size: 13.5rem;
++		overflow: hidden;
++		text-overflow: ellipsis;
++		white-space: nowrap;
++	}
++	:global(.media-pill-icon) {
++		color: #6b7280;
++		flex-shrink: 0;
++	}
++	:global(.media-chevron) {
++		color: #9ca3af;
++		flex-shrink: 0;
++		transition: transform 180ms ease;
++	}
++	:global(.media-chevron.is-open) {
++		transform: rotate(180deg);
++	}
++	.media-popover {
++		position: absolute;
++		inset-inline-start: 0;
++		top: calc(100% + 0.375rem);
++		z-index: 60;
++		min-inline-size: max(100%, 10.5rem);
++		max-inline-size: 18rem;
++		max-block-size: 16.5rem;
++		overflow-y: auto;
++		padding: 0.3rem;
++		border: 1px solid rgba(0, 0, 0, 0.08);
++		border-radius: 0.9rem;
++		background: #ffffff;
++		box-shadow: 0 12px 32px -4px rgba(0, 0, 0, 0.12), 0 4px 10px -2px rgba(0, 0, 0, 0.05);
++		animation: mediaPopoverIn 140ms ease-out;
++	}
++	.media-popover.is-upward {
++		top: auto;
++		bottom: calc(100% + 0.375rem);
++	}
++	.media-option {
++		display: flex;
++		align-items: center;
++		justify-content: space-between;
++		gap: 0.75rem;
++		inline-size: 100%;
++		padding: 0.45rem 0.65rem;
++		border-radius: 0.6rem;
++		font-size: 0.84375rem;
++		color: #374151;
++		text-align: start;
++		white-space: nowrap;
++		cursor: pointer;
++		transition: background-color 120ms ease, color 120ms ease;
++	}
++	.media-option:hover {
++		background: #f3f4f6;
++		color: #111827;
++	}
++	.media-option[aria-selected='true'] {
++		background: rgba(14, 165, 233, 0.09);
++		color: #0284c7;
++		font-weight: 500;
++	}
++	.media-check {
++		inline-size: 0.95rem;
++		block-size: 0.95rem;
++		flex-shrink: 0;
++	}
++	.media-pill-btn:focus-visible,
++	.media-toggle:focus-visible,
++	.media-frame:focus-visible,
++	.media-option:focus-visible {
++		outline: 2px solid #38bdf8;
++		outline-offset: 2px;
++	}
++
++	:global(.dark) .media-divider { background: rgba(255, 255, 255, 0.1); }
++	:global(.dark) .media-toggle { color: #d1d5db; }
++	:global(.dark) .media-toggle:hover:not(:disabled) { background: rgba(255, 255, 255, 0.06); color: #f9fafb; }
++	:global(.dark) .media-toggle[aria-checked='true'] { background: rgba(56, 189, 248, 0.16); color: #38bdf8; }
++	:global(.dark) .media-toggle[aria-checked='true']:hover:not(:disabled) { background: rgba(56, 189, 248, 0.22); }
++	:global(.dark) .media-switch { background: #3f3f46; }
++	:global(.dark) .media-toggle[aria-checked='true'] > .media-switch { background: #10b981; }
++	:global(.dark) .media-bar {
++		border-color: rgba(255, 255, 255, 0.1);
++		background: rgba(28, 28, 32, 0.96);
++		box-shadow: 0 10px 30px -6px rgba(0, 0, 0, 0.5);
++		color: #d1d5db;
++	}
++	:global(.dark) .media-label { color: #f3f4f6; }
++	:global(.dark) .media-status { color: #9ca3af; }
++	:global(.dark) .media-status-error { color: #f87171; }
++	:global(.dark) .media-frame { color: #d1d5db; }
++	:global(.dark) .media-frame:hover { background: rgba(255, 255, 255, 0.08); color: #ffffff; }
++	:global(.dark) .media-frame-chip { background: rgba(16, 185, 129, 0.16); color: #34d399; }
++	:global(.dark) .media-pill-btn {
++		border-color: rgba(255, 255, 255, 0.12);
++		background: rgba(255, 255, 255, 0.04);
++		color: #e5e7eb;
++	}
++	:global(.dark) .media-pill-btn:hover {
++		border-color: rgba(255, 255, 255, 0.22);
++		background: rgba(255, 255, 255, 0.08);
++	}
++	:global(.dark) .media-pill-btn[aria-expanded='true'] {
++		border-color: #38bdf8;
++		box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
++	}
++	:global(.dark) :global(.media-pill-icon) { color: #9ca3af; }
++	:global(.dark) .media-popover {
++		border-color: rgba(255, 255, 255, 0.1);
++		background: #1f1f23;
++		box-shadow: 0 14px 36px -4px rgba(0, 0, 0, 0.55);
++	}
++	:global(.dark) .media-option { color: #d1d5db; }
++	:global(.dark) .media-option:hover { background: rgba(255, 255, 255, 0.08); color: #ffffff; }
++	:global(.dark) .media-option[aria-selected='true'] { background: rgba(56, 189, 248, 0.15); color: #38bdf8; }
++
++	@media (prefers-reduced-motion: reduce) {
++		.media-switch, .media-switch::before, .media-bar, .media-popover, :global(.media-chevron) {
++			transition: none;
++			animation: none;
++		}
++	}
++
+@@ -3244,0 +3888,2 @@
++
++<svelte:window on:click={closeMediaMenu} on:keydown={handleMediaWindowKeydown} />
+diff --git a/src/lib/components/chat/MessageInput/IntegrationsMenu.svelte b/src/lib/components/chat/MessageInput/IntegrationsMenu.svelte
+index f490ec5..0f8cadb 100644
+--- a/src/lib/components/chat/MessageInput/IntegrationsMenu.svelte
++++ b/src/lib/components/chat/MessageInput/IntegrationsMenu.svelte
+@@ -556 +556 @@
+-			<Tooltip content={$i18n.t('Generate a video')} placement="top-start">
++			<Tooltip content="视频生成暂未开放" placement="top-start">
+@@ -558 +558 @@
+-					class="flex w-full justify-between gap-2 items-center h-[1.6875rem] px-2 text-[0.8125rem] font-normal cursor-pointer rounded-xl hover:bg-base-50/40 dark:hover:bg-base-800/40 has-[[role^=menuitem]:focus-visible]:outline-2 has-[[role^=menuitem]:focus-visible]:-outline-offset-2 has-[[role^=menuitem]:focus-visible]:outline-blue-500"
++					class="flex w-full justify-between gap-2 items-center h-[1.6875rem] px-2 text-[0.8125rem] font-normal opacity-60 cursor-not-allowed rounded-xl"
+@@ -561 +561,2 @@
+-						videoGenerationEnabled = !videoGenerationEnabled;
++						videoGenerationEnabled = false;
++						toast.info('视频生成暂未开放');
+@@ -566 +567 @@
+-						class="flex-1 truncate text-left cursor-pointer focus-visible:outline-none!"
++						class="flex-1 truncate text-left cursor-not-allowed focus-visible:outline-none!"
+@@ -568 +569,2 @@
+-						aria-checked={videoGenerationEnabled}
++						aria-checked={false}
++						aria-disabled="true"
+@@ -576,6 +578 @@
+-								{$i18n.t('Video')}
+-								{#if videoModelOptions.length > 1}
+-									<span class="ml-0.5 text-xs text-base-500">
+-										{selectedVideoModel?.name ?? $i18n.t('Default')}
+-									</span>
+-								{/if}
++								{$i18n.t('Video')}（暂未开放）
+@@ -585,21 +581,0 @@
+-
+-					<div class="flex shrink-0 items-center gap-1.5">
+-						{#if videoModelOptions.length > 1}
+-							<button
+-								type="button"
+-								role="menuitem"
+-								class="flex items-center text-base-500 hover:text-base-700 dark:hover:text-base-300 transition"
+-								aria-label={$i18n.t('Choose video model')}
+-								on:click={(e) => {
+-									e.stopPropagation();
+-									tab = 'video';
+-								}}
+-							>
+-								<ChevronRight />
+-							</button>
+-						{/if}
+-
+-						<div inert>
+-							<Switch state={videoGenerationEnabled} />
+-						</div>
+-					</div>
+diff --git a/src/lib/components/chat/Messages/Markdown/MarkdownInlineTokens.svelte b/src/lib/components/chat/Messages/Markdown/MarkdownInlineTokens.svelte
+index 7a35f70..a3abeea 100644
+--- a/src/lib/components/chat/Messages/Markdown/MarkdownInlineTokens.svelte
++++ b/src/lib/components/chat/Messages/Markdown/MarkdownInlineTokens.svelte
+@@ -88 +88 @@
+-				if (!folderId && appLayout?.openPageTab && !url.pathname.startsWith('/c/'))
++				if (!folderId && appLayout?.openPageTab && !url.pathname.startsWith('/chat/c/'))
+diff --git a/src/lib/components/chat/Messages/Markdown/MarkdownInlineTokens/MentionToken.svelte b/src/lib/components/chat/Messages/Markdown/MarkdownInlineTokens/MentionToken.svelte
+index 89be377..c8ef6c9 100644
+--- a/src/lib/components/chat/Messages/Markdown/MarkdownInlineTokens/MentionToken.svelte
++++ b/src/lib/components/chat/Messages/Markdown/MarkdownInlineTokens/MentionToken.svelte
+@@ -160 +160 @@
+-								await goto(`/?model=${id}`);
++								await goto(`/chat/?model=${id}`);
+@@ -168 +168 @@
+-									else await goto(`/channels/${id}`);
++									else await goto(`/chat/channels/${id}`);
+diff --git a/src/lib/components/chat/Messages/ResponseMessage.svelte b/src/lib/components/chat/Messages/ResponseMessage.svelte
+index d4384ab..6f9aecf 100644
+--- a/src/lib/components/chat/Messages/ResponseMessage.svelte
++++ b/src/lib/components/chat/Messages/ResponseMessage.svelte
+@@ -815 +815,3 @@
+-												src={file.url}
++												src={(file.url ?? '').startsWith('/api/v1/files/')
++													? `${WEBUI_BASE_URL}${file.url}`
++													: file.url}
+diff --git a/src/lib/components/chat/ModelSelector.svelte b/src/lib/components/chat/ModelSelector.svelte
+index dd4160f..5b42ecf 100644
+--- a/src/lib/components/chat/ModelSelector.svelte
++++ b/src/lib/components/chat/ModelSelector.svelte
+@@ -2 +2 @@
+-	import { pinnedModels, settings, user } from '$lib/stores';
++	import { pinnedModels, settings } from '$lib/stores';
+@@ -18 +17,0 @@
+-	export let multipleEnabled = true;
+@@ -26 +24,0 @@
+-	let compareModels = selectedModels.length > 1;
+@@ -63,15 +61,3 @@
+-	$: canCompare =
+-		multipleEnabled &&
+-		($user?.role === 'admin' || ($user?.permissions?.chat?.multiple_models ?? true));
+-
+-	$: if (!canCompare && (compareModels || selectedModels.length > 1)) {
+-		compareModels = false;
+-
+-		if (selectedModels.length > 1) {
+-			selectedModels = [selectedModels[0]];
+-			onModelSelect(selectedModels);
+-		}
+-	}
+-
+-	$: if (canCompare && selectedModels.length > 1 && !compareModels) {
+-		compareModels = true;
++	$: if (selectedModels.length > 1) {
++		selectedModels = [selectedModels.find(Boolean) ?? ''];
++		onModelSelect(selectedModels);
+@@ -101 +87 @@
+-					multipleEnabled={canCompare}
++					multipleEnabled={false}
+@@ -103 +88,0 @@
+-					bind:compareEnabled={compareModels}
+diff --git a/src/lib/components/chat/ModelSelector/ModelItem.svelte b/src/lib/components/chat/ModelSelector/ModelItem.svelte
+index bf83ac6..075f1f4 100644
+--- a/src/lib/components/chat/ModelSelector/ModelItem.svelte
++++ b/src/lib/components/chat/ModelSelector/ModelItem.svelte
+@@ -38,0 +39,3 @@
++	export let groupBadge: string = '';
++	export let hasSubmenu: boolean = false;
++	export let submenuOpen: boolean = false;
+@@ -73 +76 @@
+-		: ''} {isSelected
++		: ''} {isSelected || submenuOpen
+@@ -76 +79 @@
+-			: 'bg-base-50/70 dark:bg-base-800/60'
++			: 'bg-base-100/90 dark:bg-base-800/80 font-medium'
+@@ -116 +119 @@
+-							e.currentTarget.src = '/favicon.png';
++							e.currentTarget.src = '/chat/static/favicon.png';
+@@ -122,6 +125,4 @@
+-			<div class="flex min-w-0 items-center">
+-				<Tooltip content={`${item.label} (${item.value})`} placement="top-start">
+-					<div class="line-clamp-1">
+-						{item.label}
+-					</div>
+-				</Tooltip>
++			<div class="flex min-w-0 items-center" title={item.label !== item.value ? `${item.label} (${item.value})` : item.label}>
++				<div class="line-clamp-1">
++					{item.label}
++				</div>
+@@ -280 +281 @@
+-		{#if !selectionOnly}
++		{#if !selectionOnly && !hasSubmenu}
+@@ -307,0 +309,4 @@
++		{#if groupBadge}
++			<span class="whitespace-nowrap rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[0.6875rem] font-medium tabular-nums text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300">{groupBadge}</span>
++		{/if}
++
+@@ -309,2 +314,2 @@
+-			<div>
+-				<Check className="size-3" />
++			<div class="text-emerald-600 dark:text-emerald-400">
++				<Check className="size-3.5" />
+@@ -312,0 +318,6 @@
++
++		{#if hasSubmenu}
++			<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="size-3.5 shrink-0 transition-transform {submenuOpen ? 'translate-x-0.5 text-base-800 dark:text-base-100' : 'text-base-400 group-hover/item:text-base-600 dark:text-base-500 dark:group-hover/item:text-base-300'}">
++				<path fill-rule="evenodd" d="M8.22 5.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06L11.94 10 8.22 6.28a.75.75 0 0 1 0-1.06Z" clip-rule="evenodd" />
++			</svg>
++		{/if}
+diff --git a/src/lib/components/chat/ModelSelector/ModelItemMenu.svelte b/src/lib/components/chat/ModelSelector/ModelItemMenu.svelte
+index 1083571..4d999a9 100644
+--- a/src/lib/components/chat/ModelSelector/ModelItemMenu.svelte
++++ b/src/lib/components/chat/ModelSelector/ModelItemMenu.svelte
+@@ -77 +77 @@
+-							goto(`/workspace/models/edit?id=${encodeURIComponent(model?.id ?? '')}`);
++							goto(`/chat/workspace/models/edit?id=${encodeURIComponent(model?.id ?? '')}`);
+diff --git a/src/lib/components/chat/ModelSelector/Selector.svelte b/src/lib/components/chat/ModelSelector/Selector.svelte
+index b16e982..c9a97a7 100644
+--- a/src/lib/components/chat/ModelSelector/Selector.svelte
++++ b/src/lib/components/chat/ModelSelector/Selector.svelte
+@@ -84 +84 @@
+-	export let className = 'w-[20rem]';
++	export let className = 'w-[22rem]';
+@@ -218,0 +219,4 @@
++	$: availableItems = route && !modelGroupsLoaded ? [] : modelGroupsLoaded
++		? items.filter((item) => (modelGroupsMap[item.value]?.length ?? 0) > 0)
++		: items;
++
+@@ -221 +225 @@
+-	$: selectedModel = items.find((item) => item.value === primaryValue) ?? '';
++	$: selectedModel = availableItems.find((item) => item.value === primaryValue) ?? items.find((item) => item.value === primaryValue) ?? '';
+@@ -223 +227,2 @@
+-	$: triggerLabel = selectedModel
++	$: activeChosenGroup = route?.selected?.model === primaryValue ? modelGroupsMap[primaryValue]?.find(g => g.id === selectedModelGroups[primaryValue]) : undefined;
++	$: triggerLabel = route && !activeChosenGroup ? ($i18n.language.startsWith('zh') ? '选择模型和分组' : 'Choose model and group') : selectedModel
+@@ -226 +231,3 @@
+-			: selectedModel.label
++			: activeChosenGroup
++				? `${selectedModel.label} · ${formatRate(activeChosenGroup.rate_multiplier)}`
++				: selectedModel.label
+@@ -249,3 +256,3 @@
+-		const normalizedProvider = normalizeProvider(provider);
+-		if (normalizedProvider === 'lmstudio') return $i18n.t('LM Studio');
+-		if (normalizedProvider === 'llama.cpp') return $i18n.t('llama.cpp');
++		const normalized = normalizeProvider(provider);
++		if (normalized === 'lmstudio') return 'LM Studio';
++		if (normalized === 'llama.cpp') return 'llama.cpp';
+@@ -259 +266 @@
+-		items.map((item) => {
++		availableItems.map((item) => {
+@@ -278,3 +285 @@
+-					.map((e) => {
+-						return e.item;
+-					})
++					.map((e) => e.item)
+@@ -282,4 +287 @@
+-						if (selectedTag === '') {
+-							return true;
+-						}
+-
++						if (selectedTag === '') return true;
+@@ -291,7 +293,3 @@
+-						if (selectedConnectionType === '') {
+-							return true;
+-						} else if (selectedConnectionType === 'local') {
+-							return item.model?.connection_type === 'local';
+-						} else if (selectedConnectionType === 'external') {
+-							return item.model?.connection_type === 'external';
+-						}
++						if (selectedConnectionType === '') return true;
++						if (selectedConnectionType === 'local') return item.model?.connection_type === 'local';
++						if (selectedConnectionType === 'external') return item.model?.connection_type === 'external';
+@@ -299 +297 @@
+-			: items
++			: availableItems
+@@ -301,3 +299 @@
+-						if (selectedTag === '') {
+-							return true;
+-						}
++						if (selectedTag === '') return true;
+@@ -309,7 +305,3 @@
+-						if (selectedConnectionType === '') {
+-							return true;
+-						} else if (selectedConnectionType === 'local') {
+-							return item.model?.connection_type === 'local';
+-						} else if (selectedConnectionType === 'external') {
+-							return item.model?.connection_type === 'external';
+-						}
++						if (selectedConnectionType === '') return true;
++						if (selectedConnectionType === 'local') return item.model?.connection_type === 'local';
++						if (selectedConnectionType === 'external') return item.model?.connection_type === 'external';
+@@ -317 +309,5 @@
+-	).filter((item) => includeHidden || !(item.model?.info?.meta?.hidden ?? false));
++	)
++		.filter((item) => includeHidden || !(item.model?.info?.meta?.hidden ?? false))
++		.sort((left, right) =>
++			compareModelRates(left.value, right.value, modelGroupsMap, selectedModelGroups)
++		);
+@@ -406,0 +403 @@
++		pendingModelForGroup = null;
+@@ -443,0 +441,177 @@
++	type Sub2GroupOpt = { key_id: number; group_id: number; id: string; name: string; rate_multiplier: number };
++	let modelGroupsMap: Record<string, Sub2GroupOpt[]> = {};
++	let selectedModelGroups: Record<string, string> = {};
++	let modelGroupsLoaded = false;
++	let pendingModelForGroup: { item: any; index: number; groups: Sub2GroupOpt[] } | null = null;
++	let selectingGroup = false;
++	let panelElement: HTMLElement | null = null;
++	let submenuElement: HTMLElement | null = null;
++	let submenuStyle = '';
++	let isDesktopSubmenu = true;
++
++	function formatRate(rate: number) {
++		const n = Number(rate ?? 1);
++		return Number.isInteger(n) ? `${n}x` : `${n.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')}x`;
++	};
++
++	function resolveModelGroup(groups: Sub2GroupOpt[] = [], chosenId?: string) {
++		return groups.find((group) => group.id === chosenId) ?? groups[0];
++	}
++
++	function compareModelRates(
++		left: string,
++		right: string,
++		groups: Record<string, Sub2GroupOpt[]>,
++		chosen: Record<string, string>
++	) {
++		const leftRate = resolveModelGroup(groups[left], chosen[left])?.rate_multiplier ?? Infinity;
++		const rightRate = resolveModelGroup(groups[right], chosen[right])?.rate_multiplier ?? Infinity;
++		return leftRate === rightRate ? 0 : leftRate - rightRate;
++	}
++
++	const getModelBadge = (modelId: string, groupsMap: Record<string, Sub2GroupOpt[]>, chosenMap: Record<string, string>) => {
++		const gs = groupsMap[modelId] ?? [];
++		const chosen = resolveModelGroup(gs, chosenMap[modelId]);
++		if (!chosen) return '';
++		const rateStr = formatRate(chosen.rate_multiplier);
++		const selected = gs.some(g => g.id === chosenMap[modelId]);
++		const variable = gs.some(g => g.rate_multiplier !== chosen.rate_multiplier);
++		const rate = !selected && variable ? ($i18n.language.startsWith('zh') ? rateStr + ' 起' : 'from ' + rateStr) : rateStr;
++		return gs.length > 1 ? groupSummary(gs) + ' · ' + rate : rate;
++	};
++
++	import { onMount as onSelectorMount } from 'svelte';
++	const route = getContext<{selected: null | {key_id:number;group_id:number;model:string;revision:string}}>('sub2-route');
++	let revision = '';
++	// Remember explicit choices only within this workspace grant. A check mark
++	// never changes the route until the user clicks the group again.
++	let remembered = new Map<string, string>();
++	const groupCount = (groups: Sub2GroupOpt[]) => new Set(groups.map(g => g.group_id)).size;
++	const groupSummary = (groups: Sub2GroupOpt[]) => {
++		const count = groupCount(groups);
++		const zh = $i18n.language.startsWith('zh');
++		const label = zh ? count + '组' : count + (count === 1 ? ' group' : ' groups');
++		return count === groups.length ? label : label + ' / ' + groups.length + (zh ? '个选项' : ' options');
++	};
++	let requestId = 0;
++	const loadModelGroups = async () => {
++		if (!route) return;
++		const id = ++requestId;
++		try {
++			const res = await fetch('/api/v1/web-chat/options', {
++				headers: { Authorization: 'Bearer ' + localStorage.token },
++				cache: 'no-store', credentials: 'same-origin'
++			});
++			if (!res.ok) throw new Error();
++			const {data} = await res.json();
++			if (id !== requestId) return;
++			const map: Record<string,Sub2GroupOpt[]> = Object.create(null);
++			const chosen: Record<string,string> = Object.create(null);
++			if (revision !== data.revision) remembered.clear();
++			for (const option of data.choices) {
++				for (const model of option.models) {
++					const group = {...option, id:String(option.key_id)+"/"+option.group_id, name:option.group_name+' · '+option.key_name+' #'+option.key_id};
++					(map[model] ??= []).push(group);
++					if (remembered.get(model) === group.id) chosen[model] = group.id;
++					const current = route.selected;
++					if (current?.model === model && current.revision === data.revision &&
++						current.key_id === group.key_id && current.group_id === group.group_id) chosen[model] = group.id;
++				}
++			}
++			if (route.selected && (route.selected.revision !== data.revision ||
++				chosen[route.selected.model] !== route.selected.key_id + '/' + route.selected.group_id)) route.selected = null;
++			remembered = new Map(Object.entries(chosen));
++			revision = data.revision;
++			modelGroupsMap = map;
++			selectedModelGroups = chosen;
++		} catch {
++			if (id !== requestId) return;
++			route.selected = null;
++			modelGroupsMap = {};
++			selectedModelGroups = {};
++			revision = '';
++		} finally {
++			if (id === requestId) modelGroupsLoaded = true;
++		}
++	};
++
++	onSelectorMount(() => {
++		void loadModelGroups();
++	});
++
++	$: if (show) {
++		pendingModelForGroup = null;
++		isDesktopSubmenu = typeof window !== 'undefined' && window.innerWidth >= 680;
++		void loadModelGroups();
++	}
++
++	const syncGroupSubmenuPosition = (closeIfOutOfView = false): boolean => {
++		isDesktopSubmenu = typeof window !== 'undefined' && window.innerWidth >= 680;
++		if (!isDesktopSubmenu) return true;
++		if (!panelElement || !pendingModelForGroup) return false;
++
++		const currentIdx = filteredItems.findIndex((it) => it.value === pendingModelForGroup?.item.value);
++		if (currentIdx < 0) {
++			pendingModelForGroup = null;
++			return false;
++		}
++		pendingModelForGroup.index = currentIdx;
++
++		const pRect = panelElement.getBoundingClientRect();
++		const lRect = listContainer ? listContainer.getBoundingClientRect() : null;
++		const rowEl = document.getElementById(`model-option-${currentIdx}`);
++		const rRect = rowEl ? rowEl.getBoundingClientRect() : null;
++
++		if (closeIfOutOfView) {
++			if (!rRect) {
++				pendingModelForGroup = null;
++				return false;
++			}
++			if (lRect) {
++				const centerY = (rRect.top + rRect.bottom) / 2;
++				if (
++					rRect.bottom <= lRect.top + 6 ||
++					rRect.top >= lRect.bottom - 6 ||
++					centerY < lRect.top - 2 ||
++					centerY > lRect.bottom + 2
++				) {
++					pendingModelForGroup = null;
++					return false;
++				}
++			}
++		}
++
++		const subW = Math.min(352, window.innerWidth - 16);
++		const estimatedH = Math.min(360, 72 + pendingModelForGroup.groups.length * 48);
++		const subH = submenuElement?.offsetHeight || estimatedH;
++		let left = pRect.right + 8;
++		if (left + subW > window.innerWidth - 8) {
++			left = Math.max(8, pRect.left - subW - 8);
++		}
++		const maxTop = Math.max(8, window.innerHeight - subH - 8);
++		const minTop = Math.max(8, Math.min(pRect.top, maxTop));
++		const rawTop = rRect ? rRect.top - 8 : pRect.top;
++		const top = Math.max(minTop, Math.min(rawTop, maxTop));
++		submenuStyle = `position: fixed; z-index: 10001; left: ${Math.round(left)}px; top: ${Math.round(top)}px; width: ${Math.round(subW)}px;`;
++		return true;
++	};
++
++	const positionGroupSubmenu = async () => {
++		if (!syncGroupSubmenuPosition(false)) return;
++		const targetVal = pendingModelForGroup?.item.value;
++		await tick();
++		if (pendingModelForGroup && pendingModelForGroup.item.value === targetVal) {
++			syncGroupSubmenuPosition(false);
++		}
++	};
++
++	const commitGroupAndSelect = (item: any, index: number, groupId: string) => {
++		const group = modelGroupsMap[item.value]?.find(g => g.id === groupId);
++		if (!group || !route || !revision) return;
++		route.selected = { model:item.value, key_id:group.key_id, group_id:group.group_id, revision };
++		remembered.set(item.value, group.id);
++		selectedModelGroups = { ...selectedModelGroups, [item.value]: group.id };
++		pendingModelForGroup = null;
++		applySelectItem(item, index);
++	};
++
+@@ -444,0 +619,14 @@
++		const groups = modelGroupsMap[item.value] ?? [];
++		if (!compareEnabled && groups.length > 0) {
++			if (pendingModelForGroup?.item.value === item.value && isDesktopSubmenu) {
++				pendingModelForGroup = null;
++				return;
++			}
++			pendingModelForGroup = { item, index, groups };
++			void positionGroupSubmenu();
++			return;
++		}
++		applySelectItem(item, index);
++	};
++
++	const applySelectItem = (item, index: number) => {
+@@ -904,0 +1093 @@
++		title={activeChosenGroup?.name}
+@@ -929,0 +1119 @@
++				bind:this={panelElement}
+@@ -931 +1121 @@
+-					'w-[20rem]'} max-w-[calc(100vw-1rem)] justify-start rounded-xl border border-base-100 bg-base-0 p-0.5 shadow-lg outline-hidden dark:border-base-800 dark:bg-base-850 dark:text-base-0 flex flex-col overflow-hidden"
++					'w-[22rem]'} max-w-[calc(100vw-1rem)] justify-start rounded-2xl border border-base-100 bg-base-0 p-1 shadow-xl outline-hidden dark:border-base-800 dark:bg-base-850 dark:text-base-0 flex flex-col overflow-hidden"
+@@ -934,0 +1125,37 @@
++					{#if pendingModelForGroup && !isDesktopSubmenu}
++						{@const activeGroupId = selectedModelGroups[pendingModelForGroup.item.value] }
++						<div class="flex w-full box-border flex-col p-1.5">
++							<div class="mb-1.5 flex items-center gap-2 border-b border-base-100 pb-2 dark:border-base-800">
++								<button
++									type="button"
++									class="flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[0.8125rem] text-base-600 transition hover:bg-base-100 dark:text-base-300 dark:hover:bg-base-800"
++									on:click={() => { pendingModelForGroup = null; }}
++								>← {$i18n.t('Back')}</button>
++								<div class="min-w-0 flex-1">
++									<div class="truncate text-[0.875rem] font-semibold text-base-900 dark:text-base-100">{pendingModelForGroup.item.label || pendingModelForGroup.item.value}</div>
++									<div class="text-[0.75rem] text-base-500 dark:text-base-400">{$i18n.language.startsWith('zh') ? '选择模型分组' : 'Choose a group'} · {groupSummary(pendingModelForGroup.groups)}</div>
++								</div>
++							</div>
++							<div class="max-h-72 space-y-1 overflow-y-auto pr-0.5">
++								{#each pendingModelForGroup.groups as grp (grp.id)}
++									{@const isSelected = activeGroupId === grp.id}
++									<button
++										type="button"
++										disabled={selectingGroup}
++										class="flex w-full box-border items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 text-left transition {isSelected ? 'bg-emerald-500/10 ring-1 ring-emerald-500/30 dark:bg-emerald-400/10 dark:ring-emerald-400/25' : 'hover:bg-base-100 dark:hover:bg-base-800'}"
++										on:click={() => commitGroupAndSelect(pendingModelForGroup.item, pendingModelForGroup.index, grp.id)}
++									>
++										<div class="min-w-0 flex-1">
++											<div class="line-clamp-2 break-words text-[0.84rem] font-medium leading-snug text-base-900 dark:text-base-100">{grp.name}</div>
++										</div>
++										<div class="flex shrink-0 items-center gap-1.5">
++											<span class="whitespace-nowrap rounded-md bg-emerald-500/12 px-2 py-0.5 text-[0.75rem] font-semibold tabular-nums text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300">{formatRate(grp.rate_multiplier)}</span>
++											<span class="flex size-4 shrink-0 items-center justify-center text-emerald-600 dark:text-emerald-400">
++												{#if isSelected}✓{/if}
++											</span>
++										</div>
++									</button>
++								{/each}
++							</div>
++						</div>
++					{:else}
+@@ -1060 +1287,3 @@
+-							{#if items.length === 0 && $user?.role === 'admin'}
++							{#if route && modelGroupsLoaded && availableItems.length === 0}
++								<a href="/keys" class="block p-4 text-sm underline">{$i18n.language.startsWith('zh') ? '暂无可用分组或模型，前往密钥页检查权限与额度 →' : 'No available groups or models. Check your API keys →'}</a>
++							{:else if items.length === 0 && $user?.role === 'admin'}
+@@ -1103,0 +1333 @@
++									if (pendingModelForGroup && isDesktopSubmenu) syncGroupSubmenuPosition(true);
+@@ -1113,0 +1344,3 @@
++										groupBadge={getModelBadge(item.value, modelGroupsMap, selectedModelGroups)}
++										hasSubmenu={!compareEnabled && (modelGroupsMap[item.value]?.length ?? 0) > 0}
++										submenuOpen={pendingModelForGroup?.item.value === item.value}
+@@ -1308,0 +1542 @@
++					{/if}
+@@ -1310,0 +1545,40 @@
++
++			{#if pendingModelForGroup && isDesktopSubmenu}
++				{@const activeGroupId = selectedModelGroups[pendingModelForGroup.item.value] }
++				<div
++					bind:this={submenuElement}
++					style={submenuStyle}
++					class="model-selector-child-menu box-border flex flex-col rounded-2xl border border-base-100 bg-base-0 p-2 shadow-2xl outline-hidden dark:border-base-800 dark:bg-base-850 dark:text-base-0"
++					transition:flyAndScale
++				>
++					<div class="mb-1.5 flex items-center justify-between gap-2 border-b border-base-100 px-1.5 pb-2 dark:border-base-800">
++						<div class="min-w-0 flex-1">
++							<div class="truncate text-[0.875rem] font-semibold text-base-900 dark:text-base-100">{pendingModelForGroup.item.label || pendingModelForGroup.item.value}</div>
++							<div class="text-[0.75rem] text-base-500 dark:text-base-400">{$i18n.language.startsWith('zh') ? '选择要使用的分组' : 'Choose a group'} · {groupSummary(pendingModelForGroup.groups)}</div>
++						</div>
++					</div>
++					<div class="max-h-80 space-y-1 overflow-y-auto pr-0.5">
++						{#each pendingModelForGroup.groups as grp (grp.id)}
++							{@const isSelected = activeGroupId === grp.id}
++							<button
++								type="button"
++								disabled={selectingGroup}
++								class="flex w-full box-border cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition {isSelected ? 'bg-emerald-500/10 ring-1 ring-emerald-500/30 dark:bg-emerald-400/10 dark:ring-emerald-400/25' : 'hover:bg-base-100 dark:hover:bg-base-800'}"
++								on:click={() => commitGroupAndSelect(pendingModelForGroup.item, pendingModelForGroup.index, grp.id)}
++							>
++								<div class="min-w-0 flex-1">
++									<div class="line-clamp-2 break-words text-[0.84rem] font-medium leading-snug text-base-900 dark:text-base-100">{grp.name}</div>
++								</div>
++								<div class="flex shrink-0 items-center gap-1.5">
++									<span class="whitespace-nowrap rounded-md bg-emerald-500/12 px-2 py-0.5 text-[0.75rem] font-semibold tabular-nums text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300">{formatRate(grp.rate_multiplier)}</span>
++									<span class="flex size-4 shrink-0 items-center justify-center text-emerald-600 dark:text-emerald-400">
++										{#if isSelected}
++											<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="size-4"><path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z" clip-rule="evenodd" /></svg>
++										{/if}
++									</span>
++								</div>
++							</button>
++						{/each}
++					</div>
++				</div>
++			{/if}
+diff --git a/src/lib/components/chat/Placeholder.svelte b/src/lib/components/chat/Placeholder.svelte
+index 7be86e1..2014320 100644
+--- a/src/lib/components/chat/Placeholder.svelte
++++ b/src/lib/components/chat/Placeholder.svelte
+@@ -76,0 +77 @@
++	export let mediaOptions = { imageSize: 'auto', videoResolution: '480p', videoSeconds: 8 };
+@@ -182,0 +184,2 @@
++		bind:mediaOptions
++		mediaBarPlacement="below"
+@@ -378 +381 @@
+-			class="relative text-base font-normal mx-auto @md:max-w-3xl py-3 w-full {atSelectedModel
++			class="relative z-20 text-base font-normal mx-auto @md:max-w-3xl py-3 w-full {atSelectedModel
+@@ -392 +395,4 @@
+-		<div class="mx-auto max-w-2xl mt-3" in:fade={{ duration: 200, delay: 200 }}>
++		<div
++			class="mx-auto max-w-2xl mt-3 transition-transform duration-200 ease-out {imageGenerationEnabled || videoGenerationEnabled ? 'translate-y-[3.75rem]' : ''}"
++			in:fade={{ duration: 200, delay: 200 }}
++		>
+diff --git a/src/lib/components/chat/Placeholder/FolderChatLink.svelte b/src/lib/components/chat/Placeholder/FolderChatLink.svelte
+index 12a2137..ecf36d3 100644
+--- a/src/lib/components/chat/Placeholder/FolderChatLink.svelte
++++ b/src/lib/components/chat/Placeholder/FolderChatLink.svelte
+@@ -41 +41 @@
+-		href="/c/{chatId}"
++		href="/chat/c/{chatId}"
+diff --git a/src/lib/components/chat/Placeholder/FolderChatMenu.svelte b/src/lib/components/chat/Placeholder/FolderChatMenu.svelte
+index 7535c05..dee38ad 100644
+--- a/src/lib/components/chat/Placeholder/FolderChatMenu.svelte
++++ b/src/lib/components/chat/Placeholder/FolderChatMenu.svelte
+@@ -45 +45 @@
+-					await goto('/');
++					await goto('/chat/');
+@@ -73 +73 @@
+-			if (res) void goto(`/c/${res.id}`);
++			if (res) void goto(`/chat/c/${res.id}`);
+diff --git a/src/lib/components/chat/Placeholder/FolderPlaceholder.svelte b/src/lib/components/chat/Placeholder/FolderPlaceholder.svelte
+index fce721d..9a28d00 100644
+--- a/src/lib/components/chat/Placeholder/FolderPlaceholder.svelte
++++ b/src/lib/components/chat/Placeholder/FolderPlaceholder.svelte
+@@ -1369 +1369 @@
+-									href="/workspace/knowledge"
++									href="/chat/workspace/knowledge"
+diff --git a/src/lib/components/chat/RecentChats.svelte b/src/lib/components/chat/RecentChats.svelte
+index 2b74a8a..e5aa8cd 100644
+--- a/src/lib/components/chat/RecentChats.svelte
++++ b/src/lib/components/chat/RecentChats.svelte
+@@ -35 +35 @@
+-	<h3 id="recent-chats-heading" class="mb-1 -mx-1 text-xs text-base-400 dark:text-base-500">
++	<h3 id="recent-chats-heading" class="mb-1.5 -mx-1 text-sm text-base-400 dark:text-base-500">
+@@ -44,2 +44,2 @@
+-					href="/c/{chat.id}"
+-					class="group flex items-center gap-2 h-7 -mx-2 px-2 rounded-lg text-sm transition-colors duration-75 hover:bg-base-50 dark:hover:bg-base-850"
++					href="/chat/c/{chat.id}"
++					class="group flex items-center gap-2 h-8 -mx-2 px-2 rounded-lg text-base transition-colors duration-75 hover:bg-base-50 dark:hover:bg-base-850"
+@@ -68 +68 @@
+-						<span class="shrink-0 text-xs tabular-nums text-base-400 dark:text-base-600">
++						<span class="shrink-0 text-sm tabular-nums text-base-400 dark:text-base-600">
+diff --git a/src/lib/components/chat/Settings/ArchivedChats.svelte b/src/lib/components/chat/Settings/ArchivedChats.svelte
+index 768bd0f..012f71b 100644
+--- a/src/lib/components/chat/Settings/ArchivedChats.svelte
++++ b/src/lib/components/chat/Settings/ArchivedChats.svelte
+@@ -167 +167 @@
+-			await goto('/');
++			await goto('/chat/');
+@@ -397 +397 @@
+-										goto(`/c/${chat.id}`);
++										goto(`/chat/c/${chat.id}`);
+diff --git a/src/lib/components/chat/Settings/DataControls.svelte b/src/lib/components/chat/Settings/DataControls.svelte
+index 1703c1e..bee9a62 100644
+--- a/src/lib/components/chat/Settings/DataControls.svelte
++++ b/src/lib/components/chat/Settings/DataControls.svelte
+@@ -101 +101 @@
+-		await goto('/');
++		await goto('/chat/');
+@@ -111 +111 @@
+-		await goto('/');
++		await goto('/chat/');
+diff --git a/src/lib/components/chat/ShareChatModal.svelte b/src/lib/components/chat/ShareChatModal.svelte
+index 1c68b3d..3979619 100644
+--- a/src/lib/components/chat/ShareChatModal.svelte
++++ b/src/lib/components/chat/ShareChatModal.svelte
+@@ -145 +145 @@
+-						<a href="/s/{chat.share_id}" target="_blank"
++						<a href="/chat/s/{chat.share_id}" target="_blank"
+diff --git a/src/lib/components/chat/Tabs.svelte b/src/lib/components/chat/Tabs.svelte
+index e15ae3c..80ecc8f 100644
+--- a/src/lib/components/chat/Tabs.svelte
++++ b/src/lib/components/chat/Tabs.svelte
+@@ -217 +217 @@
+-	export let mainChatHref = '/';
++	export let mainChatHref = '/chat/';
+@@ -772 +772 @@
+-		const chat = url.pathname === '/' || url.pathname.startsWith('/c/');
++		const chat = (url.pathname === '/chat' || url.pathname === '/chat/') || url.pathname.startsWith('/chat/c/');
+@@ -777,2 +777,2 @@
+-			chatId: url.pathname.startsWith('/c/')
+-				? decodeURIComponent(url.pathname.slice(3))
++			chatId: url.pathname.startsWith('/chat/c/')
++				? decodeURIComponent(url.pathname.slice('/chat/c/'.length))
+@@ -788,2 +788,2 @@
+-				(tab.kind === 'chat' && tab.chatId && url.pathname === `/c/${tab.chatId}`) ||
+-				(url.pathname === '/workspace' && tab.href?.startsWith('/workspace/'))
++				(tab.kind === 'chat' && tab.chatId && url.pathname === `/chat/c/${tab.chatId}`) ||
++				(url.pathname === '/chat/workspace' && tab.href?.startsWith('/workspace/'))
+@@ -801 +801 @@
+-		if ((url.pathname === '/' && !url.search) || request.href === mainChatHref) {
++		if (((url.pathname === '/chat' || url.pathname === '/chat/') && !url.search) || request.href === mainChatHref) {
+@@ -811 +811 @@
+-				url.pathname !== '/workspace'
++				url.pathname !== '/chat/workspace'
+@@ -840 +840 @@
+-		if (url.pathname === '/' && !url.search) {
++		if ((url.pathname === '/chat' || url.pathname === '/chat/') && !url.search) {
+@@ -852 +852 @@
+-		if (url.pathname === '/' || url.pathname.startsWith('/c/')) {
++		if ((url.pathname === '/chat' || url.pathname === '/chat/') || url.pathname.startsWith('/chat/c/')) {
+@@ -1866 +1866 @@
+-				if (!mainTabFolder || !to.url.pathname.startsWith('/c/')) focusMainChat();
++				if (!mainTabFolder || !to.url.pathname.startsWith('/chat/c/')) focusMainChat();
+@@ -1969 +1969 @@
+-							? `/c/${active.chatId}`
++							? `/chat/c/${active.chatId}`
+@@ -1973 +1973,2 @@
+-			const url = new URL(href, location.origin);
++			const normalizedHref = href.startsWith('/') && !href.startsWith('/chat') ? `/chat${href}` : href;
++			const url = new URL(normalizedHref, location.origin);
+diff --git a/src/lib/components/chat/Tabs/tabs.ts b/src/lib/components/chat/Tabs/tabs.ts
+index 729bb0d..335e257 100644
+--- a/src/lib/components/chat/Tabs/tabs.ts
++++ b/src/lib/components/chat/Tabs/tabs.ts
+@@ -345 +345 @@ export function pageTabKey(url: URL): string | null {
+-	if (url.pathname.startsWith('/workspace/functions')) return null;
++	if (url.pathname.startsWith('/chat/workspace/functions')) return null;
+diff --git a/src/lib/components/comments/CommentsHost.svelte b/src/lib/components/comments/CommentsHost.svelte
+index 16379b9..4378865 100644
+--- a/src/lib/components/comments/CommentsHost.svelte
++++ b/src/lib/components/comments/CommentsHost.svelte
+@@ -24 +24 @@
+-		!$page.url.pathname.startsWith('/s/')
++		!$page.url.pathname.startsWith('/chat/s/')
+diff --git a/src/lib/components/comments/anchors.ts b/src/lib/components/comments/anchors.ts
+index e16737f..9d015b0 100644
+--- a/src/lib/components/comments/anchors.ts
++++ b/src/lib/components/comments/anchors.ts
+@@ -110 +110 @@ export function selectedComment() {
+-	if (window.location.pathname.startsWith('/s/')) return null;
++	if (window.location.pathname.startsWith('/chat/s/')) return null;
+diff --git a/src/lib/components/common/Banner.svelte b/src/lib/components/common/Banner.svelte
+index d841831..943a1e4 100644
+--- a/src/lib/components/common/Banner.svelte
++++ b/src/lib/components/common/Banner.svelte
+@@ -120 +120 @@
+-						href="/"
++						href="/chat/"
+diff --git a/src/lib/components/common/ChatParticipants.svelte b/src/lib/components/common/ChatParticipants.svelte
+index fe1e74b..e8cfd08 100644
+--- a/src/lib/components/common/ChatParticipants.svelte
++++ b/src/lib/components/common/ChatParticipants.svelte
+@@ -44 +44 @@
+-			if (!image.src.endsWith('/static/favicon.png')) {
++			if (!image.src.endsWith('/chat/static/favicon.png')) {
+diff --git a/src/lib/components/common/Image.svelte b/src/lib/components/common/Image.svelte
+index 23d55a6..6eba1d4 100644
+--- a/src/lib/components/common/Image.svelte
++++ b/src/lib/components/common/Image.svelte
+@@ -9 +9 @@
+-	import { getContext } from 'svelte';
++	import { getContext, onDestroy } from 'svelte';
+@@ -28 +28,6 @@
+-	$: _src = safeImageUrl(src.startsWith('/') ? `${WEBUI_BASE_URL}${src}` : src, allowExternal);
++	$: _src = safeImageUrl(
++		src.startsWith('/') && (!WEBUI_BASE_URL || (src !== WEBUI_BASE_URL && !src.startsWith(`${WEBUI_BASE_URL}/`)))
++			? `${WEBUI_BASE_URL}${src}`
++			: src,
++		allowExternal
++	);
+@@ -33,0 +39,2 @@
++	let previewBlob = '';
++	let previewRequest: AbortController | null = null;
+@@ -34,0 +42,8 @@
++
++	function clearPreview() {
++		previewRequest?.abort();
++		previewRequest = null;
++		if (previewBlob) URL.revokeObjectURL(previewBlob);
++		previewBlob = '';
++	}
++
+@@ -35,0 +51 @@
++		clearPreview();
+@@ -38,0 +55 @@
++	onDestroy(clearPreview);
+@@ -40 +57,21 @@
+-	const handleError = () => {
++	async function handleError() {
++		const source = _src;
++		const filePrefix = `${WEBUI_BASE_URL}/api/v1/files/`;
++		if (!previewRequest && source.startsWith(filePrefix) && /^[\w-]+\/content$/.test(source.slice(filePrefix.length))) {
++			const request = new AbortController();
++			previewRequest = request;
++			try {
++				const response = await fetch(source, { credentials: 'same-origin', mode: 'same-origin', redirect: 'error', cache: 'no-store', signal: request.signal });
++				if (response.status === 200 && /^image\/(jpeg|png|webp|gif|avif|bmp)(;|$)/i.test(response.headers.get('Content-Type') ?? '')) {
++					const blob = await response.blob();
++					if (request.signal.aborted || source !== _src) return;
++					if (blob.size) {
++						previewBlob = URL.createObjectURL(blob);
++						return;
++					}
++				}
++			} catch {
++				if (request.signal.aborted) return;
++			}
++			if (source !== _src || request.signal.aborted) return;
++		}
+@@ -44 +81 @@
+-	};
++	}
+@@ -48 +85 @@
+-	<ImagePreview bind:show={showImagePreview} src={_src} {alt} />
++	<ImagePreview bind:show={showImagePreview} src={previewBlob || _src} {alt} />
+@@ -74 +111 @@
+-				src={_src}
++				src={previewBlob || _src}
+diff --git a/src/lib/components/home/HomeLayout.svelte b/src/lib/components/home/HomeLayout.svelte
+index bfeb950..5108072 100644
+--- a/src/lib/components/home/HomeLayout.svelte
++++ b/src/lib/components/home/HomeLayout.svelte
+@@ -59 +59 @@
+-						href="/playground/notes">{$i18n.t('Notes')}</a
++						href="/chat/playground/notes">{$i18n.t('Notes')}</a
+@@ -66 +66 @@
+-						href="/playground/completions">{$i18n.t('Calendar')}</a
++						href="/chat/playground/completions">{$i18n.t('Calendar')}</a
+diff --git a/src/lib/components/layout/ChatsModal.svelte b/src/lib/components/layout/ChatsModal.svelte
+index e2acb24..de49f7e 100644
+--- a/src/lib/components/layout/ChatsModal.svelte
++++ b/src/lib/components/layout/ChatsModal.svelte
+@@ -473 +473 @@
+-														<a href="/c/{chat.id}" target="_blank">
++														<a href="/chat/c/{chat.id}" target="_blank">
+diff --git a/src/lib/components/layout/InboxHost.svelte b/src/lib/components/layout/InboxHost.svelte
+index a1c6cd8..1255666 100644
+--- a/src/lib/components/layout/InboxHost.svelte
++++ b/src/lib/components/layout/InboxHost.svelte
+@@ -67 +67 @@
+-			await goto(`/c/${encodeURIComponent(current.resource_id!)}?${query}`, { state });
++			await goto(`/chat/c/${encodeURIComponent(current.resource_id!)}?${query}`, { state });
+@@ -73 +73 @@
+-			await goto(`/channels/${encodeURIComponent(current.resource_id!)}?${query}`, { state });
++			await goto(`/chat/channels/${encodeURIComponent(current.resource_id!)}?${query}`, { state });
+@@ -80 +80 @@
+-			await goto(`/calendar?event=${encodeURIComponent(current.object_id!)}`, { state });
++			await goto(`/chat/calendar?event=${encodeURIComponent(current.object_id!)}`, { state });
+diff --git a/src/lib/components/layout/Sidebar.svelte b/src/lib/components/layout/Sidebar.svelte
+index dad09ca..32fafcc 100644
+--- a/src/lib/components/layout/Sidebar.svelte
++++ b/src/lib/components/layout/Sidebar.svelte
+@@ -135 +135 @@
+-	const DEFAULT_PINNED_ITEMS = ['notes', 'workspace'];
++	const DEFAULT_PINNED_ITEMS = ['notes'];
+@@ -226 +226 @@
+-					await goto('/');
++					await goto('/chat/');
+@@ -332 +332 @@
+-			if ($page.url.pathname.startsWith('/folders/')) void goto('/');
++			if ($page.url.pathname.startsWith('/chat/folders/')) void goto('/chat/');
+@@ -1026,2 +1026,2 @@
+-		if (link.pathname.startsWith('/c/') && link.pathname !== `/c/${$chatId}`) return;
+-		if (link.pathname === '/' && !link.search) return;
++		if (link.pathname.startsWith('/chat/c/') && link.pathname !== `/chat/c/${$chatId}`) return;
++		if ((link.pathname === '/chat' || link.pathname === '/chat/') && !link.search) return;
+@@ -1046,2 +1046,2 @@
+-			url.pathname.startsWith('/c/') ||
+-			(url.pathname === '/' && !url.search)
++			url.pathname.startsWith('/chat/c/') ||
++			((url.pathname === '/chat' || url.pathname === '/chat/') && !url.search)
+@@ -1069 +1069 @@
+-		else await goto('/');
++		else await goto('/chat/');
+@@ -1126 +1126 @@
+-			if (!openSidebarPage(`/channels/${res.id}`, res.name)) goto(`/channels/${res.id}`);
++			if (!openSidebarPage(`/channels/${res.id}`, res.name)) goto(`/chat/channels/${res.id}`);
+@@ -1255 +1255 @@
+-								href="/"
++								href="/chat/"
+@@ -1392 +1392 @@
+-				: `bg-base-50 dark:bg-base-950 z-50 ${$showSidebar ? '' : 'pointer-events-none'}`} shrink-0 text-base-700 dark:text-base-300 text-[0.8125rem] leading-5 fixed top-0 left-0 overflow-x-hidden
++				: `bg-base-50 dark:bg-base-950 z-50 ${$showSidebar ? '' : 'pointer-events-none'}`} shrink-0 text-base-700 dark:text-base-300 text-[0.9375rem] leading-5 fixed top-0 left-0 overflow-x-hidden
+@@ -1411 +1411 @@
+-						href="/"
++						href="/chat/"
+@@ -1427 +1427 @@
+-					<a href="/" class="flex min-w-0 flex-1 px-0.5" on:click={newChatHandler}>
++					<a href="/chat/" class="flex min-w-0 flex-1 px-0.5" on:click={newChatHandler}>
+@@ -1433 +1433 @@
+-							class=" self-center truncate font-normal text-base-700 dark:text-base-200"
++							class=" self-center truncate text-[1rem] font-medium text-base-700 dark:text-base-200"
+@@ -1435 +1435 @@
+-							{$WEBUI_NAME}
++							{($config?.name || $WEBUI_NAME || '').replace(/\s*\(Open WebUI\)\s*$/i, '')}
+@@ -1495,0 +1496,19 @@
++					<div class="px-2 pt-1.5 pb-1">
++						<a
++							href="/dashboard"
++							class="flex items-center gap-3 rounded-2xl border border-base-200/80 dark:border-base-800 bg-base-0 dark:bg-base-900/70 px-3 py-2.5 shadow-2xs hover:bg-base-50 dark:hover:bg-base-850 transition"
++						>
++							<div class="flex size-9 shrink-0 items-center justify-center rounded-full bg-gray-900 text-white dark:bg-white dark:text-gray-900">
++								<svg class="size-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
++									<path d="M3 10.5L12 3l9 7.5" />
++									<path d="M5.5 9.5V20h13V9.5" />
++									<path d="M9.5 20v-6h5v6" />
++								</svg>
++							</div>
++							<div class="min-w-0 flex-1">
++								<div class="text-[1rem] font-semibold leading-tight text-base-900 dark:text-base-100">{$i18n.language.startsWith('zh') ? '工作台' : 'Dashboard'}</div>
++								<div class="mt-0.5 truncate text-[0.845rem] text-base-500 dark:text-base-400">{$i18n.language.startsWith('zh') ? '管理你的订阅与余额' : 'Subscriptions and balance'}</div>
++							</div>
++						</a>
++					</div>
++
+@@ -1501 +1520 @@
+-								href="/"
++								href="/chat/"
+@@ -1511 +1530 @@
+-									<div class=" self-center text-[0.8125rem] leading-5">{$i18n.t('New Chat')}</div>
++									<div class=" self-center text-[0.9375rem] leading-5">{$i18n.t('New Chat')}</div>
+@@ -1533 +1552 @@
+-									<div class=" self-center text-[0.8125rem] leading-5">{$i18n.t('Search')}</div>
++									<div class=" self-center text-[0.9375rem] leading-5">{$i18n.t('Search')}</div>
+@@ -1570 +1589 @@
+-												<div class=" self-center text-[0.8125rem] leading-5">
++												<div class=" self-center text-[0.9375rem] leading-5">
+@@ -1578,0 +1598,36 @@
++
++						<div class="px-1 flex justify-center text-base-700 dark:text-base-300">
++							<a
++								href="/purchase"
++								class="grow flex items-center justify-between rounded-xl px-2 py-1.5 transition hover:bg-base-100 dark:hover:bg-base-900"
++							>
++								<span class="flex items-center space-x-2">
++									<span class="self-center flex size-4 shrink-0 items-center justify-center">
++										<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
++											<circle cx="12" cy="12" r="9" />
++											<path d="M12 7v10M9.5 9.5c0-1.1 1.1-2 2.5-2s2.5.9 2.5 2-1.1 2-2.5 2-2.5.9-2.5 2 1.1 2 2.5 2 2.5-.9 2.5-2" />
++										</svg>
++									</span>
++									<span class="self-center text-[0.9375rem] leading-5">{$i18n.language.startsWith('zh') ? '充值/订阅' : 'Billing'}</span>
++								</span>
++								<span class="rounded-md bg-blue-500/12 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-blue-600 dark:text-blue-400">NEW</span>
++							</a>
++						</div>
++
++						<div class="px-1 flex justify-center text-base-700 dark:text-base-300">
++							<a
++								href="/dashboard"
++								class="grow flex items-center justify-between rounded-xl px-2 py-1.5 transition hover:bg-base-100 dark:hover:bg-base-900"
++							>
++								<span class="flex items-center space-x-2">
++									<span class="self-center flex size-4 shrink-0 items-center justify-center">
++										<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
++											<path d="M6 3h12l4 6-10 12L2 9l4-6z" />
++											<path d="M2 9h20M12 21L8 9l4-6 4 6-4 12z" />
++										</svg>
++									</span>
++									<span class="self-center text-[0.9375rem] leading-5">{$i18n.language.startsWith('zh') ? '活动福利' : 'Rewards'}</span>
++								</span>
++								<span class="rounded-md bg-blue-500/12 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-blue-600 dark:text-blue-400">NEW</span>
++							</a>
++						</div>
+@@ -1601 +1656 @@
+-									if (!openSidebarPage(`/notes/${note.id}`, note.title)) goto(`/notes/${note.id}`);
++									if (!openSidebarPage(`/notes/${note.id}`, note.title)) goto(`/chat/notes/${note.id}`);
+@@ -2147 +2202,6 @@
+-									<div class=" self-center font-normal truncate">{$user?.name}</div>
++									<div class=" self-center text-[0.9375rem] font-normal truncate flex-1 text-left">{$user?.name}</div>
++									<a
++										href="/purchase"
++										on:click|stopPropagation
++										class="ml-2 shrink-0 rounded-full bg-gray-900 px-3 py-1 text-[0.875rem] font-medium text-white hover:bg-gray-800 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-200 transition"
++									>升级</a>
+diff --git a/src/lib/components/layout/Sidebar/ChannelItem.svelte b/src/lib/components/layout/Sidebar/ChannelItem.svelte
+index 02f1385..c092745 100644
+--- a/src/lib/components/layout/Sidebar/ChannelItem.svelte
++++ b/src/lib/components/layout/Sidebar/ChannelItem.svelte
+@@ -126 +126 @@
+-		href="/channels/{channel.id}"
++		href="/chat/channels/{channel.id}"
+diff --git a/src/lib/components/layout/Sidebar/ChatItem.svelte b/src/lib/components/layout/Sidebar/ChatItem.svelte
+index 0e7eec6..fec8a2b 100644
+--- a/src/lib/components/layout/Sidebar/ChatItem.svelte
++++ b/src/lib/components/layout/Sidebar/ChatItem.svelte
+@@ -224 +224 @@
+-			void goto(`/c/${id}`);
++			void goto(`/chat/c/${id}`);
+@@ -314 +314 @@
+-			goto(`/c/${res.id}`);
++			goto(`/chat/c/${res.id}`);
+@@ -367 +367 @@
+-				await goto('/');
++				await goto('/chat/');
+@@ -391 +391 @@
+-				await goto('/');
++				await goto('/chat/');
+@@ -798 +798 @@
+-					href="/c/{id}"
++					href="/chat/c/{id}"
+@@ -827 +827 @@
+-						href="/c/{id}"
++						href="/chat/c/{id}"
+diff --git a/src/lib/components/layout/Sidebar/PinnedModelItem.svelte b/src/lib/components/layout/Sidebar/PinnedModelItem.svelte
+index 9d873c2..eec43e1 100644
+--- a/src/lib/components/layout/Sidebar/PinnedModelItem.svelte
++++ b/src/lib/components/layout/Sidebar/PinnedModelItem.svelte
+@@ -36 +36 @@
+-			href="/?model={model?.id}"
++			href="/chat/?model={model?.id}"
+diff --git a/src/lib/components/layout/Sidebar/RecursiveFolder.svelte b/src/lib/components/layout/Sidebar/RecursiveFolder.svelte
+index 019deee..34e1d9b 100644
+--- a/src/lib/components/layout/Sidebar/RecursiveFolder.svelte
++++ b/src/lib/components/layout/Sidebar/RecursiveFolder.svelte
+@@ -640 +640 @@
+-		await goto(`/folders/${folderId}`, { keepFocus: true });
++		await goto(`/chat/folders/${folderId}`, { keepFocus: true });
+@@ -655 +655 @@
+-		else await goto(`/notes/${note.id}`);
++		else await goto(`/chat/notes/${note.id}`);
+diff --git a/src/lib/components/layout/Sidebar/UserMenu.svelte b/src/lib/components/layout/Sidebar/UserMenu.svelte
+index 41344ba..8e1d685 100644
+--- a/src/lib/components/layout/Sidebar/UserMenu.svelte
++++ b/src/lib/components/layout/Sidebar/UserMenu.svelte
+@@ -3,2 +3 @@
+-	import HotkeyHint from '$lib/components/common/HotkeyHint.svelte';
+-	import { createEventDispatcher, getContext, onMount, tick } from 'svelte';
++	import { createEventDispatcher, getContext, tick } from 'svelte';
+@@ -8,6 +6,0 @@
+-	import { fade, slide } from 'svelte/transition';
+-
+-	import { getUsage } from '$lib/apis';
+-	import { getLogoutRedirectUrl, getSessionUser, userSignOut } from '$lib/apis/auths';
+-
+-	import { showSettings, mobile, showSidebar, user, config, settings } from '$lib/stores';
+@@ -14,0 +8,2 @@
++	import { getSessionUser } from '$lib/apis/auths';
++	import { showSettings, mobile, showSidebar, user } from '$lib/stores';
+@@ -19 +13,0 @@
+-	import Tooltip from '$lib/components/common/Tooltip.svelte';
+@@ -21,0 +16 @@
++	import ArchiveBox from '$lib/components/icons/ArchiveBox.svelte';
+@@ -23,2 +17,0 @@
+-	import ClockIcon from './icons/Clock.svelte';
+-	import CodeIcon from './icons/Code.svelte';
+@@ -26 +18,0 @@
+-	import HelpCircleIcon from './icons/HelpCircle.svelte';
+@@ -28 +19,0 @@
+-	import MapIcon from './icons/Map.svelte';
+@@ -30,2 +20,0 @@
+-	import PinIcon from './icons/Pin.svelte';
+-	import PinSlashIcon from './icons/PinSlash.svelte';
+@@ -33,6 +21,0 @@
+-	import KeyIcon from './icons/Key.svelte';
+-	import UserIcon from './icons/User.svelte';
+-	import WorkspaceIcon from './icons/Workspace.svelte';
+-	import XMarkIcon from './icons/XMark.svelte';
+-	import { updateUserStatus, updateUserSettings } from '$lib/apis/users';
+-	import { toast } from 'svelte-sonner';
+@@ -44,7 +26,0 @@
+-	let confirmSignOut = false;
+-	const signOut = async () => {
+-		const res = await userSignOut();
+-		localStorage.removeItem('token');
+-		location.href = getLogoutRedirectUrl(res?.redirect_url);
+-		show = false;
+-	};
+@@ -52 +27,0 @@
+-
+@@ -55,2 +30 @@
+-
+-	export let className = 'w-[15rem]';
++	export let className = 'w-[17rem]';
+@@ -58 +31,0 @@
+-
+@@ -60,0 +34 @@
++	let confirmSignOut = false;
+@@ -62 +35,0 @@
+-	let shiftKey = false;
+@@ -66,6 +39,10 @@
+-	const DEFAULT_PINNED_ITEMS = ['notes', 'workspace'];
+-
+-	$: pinnedItems = $settings?.pinnedMenuItems ?? DEFAULT_PINNED_ITEMS;
+-
+-	const isPinned = (id: string) => {
+-		return pinnedItems.includes(id);
++	const signOut = async () => {
++		const token = localStorage.getItem('token');
++		await fetch('/api/v1/web-chat/logout', {
++			method: 'POST',
++			headers: { Authorization: 'Bearer ' + token },
++			credentials: 'same-origin'
++		}).catch(() => {});
++		localStorage.removeItem('token');
++		show = false;
++		location.href = '/keys';
+@@ -74,9 +51,2 @@
+-	const togglePin = async (id: string) => {
+-		let updated;
+-		if (isPinned(id)) {
+-			updated = pinnedItems.filter((item) => item !== id);
+-		} else {
+-			updated = [...pinnedItems, id];
+-		}
+-		await settings.set({ ...$settings, pinnedMenuItems: updated });
+-		await updateUserSettings(localStorage.token, { ui: { pinnedMenuItems: updated } });
++	const handleDropdownChange = (state) => {
++		dispatch('change', state);
+@@ -85,8 +55,6 @@
+-	let usage = null;
+-	const getUsageInfo = async () => {
+-		const res = await getUsage(localStorage.token).catch((error) => {
+-			console.error('Error fetching usage info:', error);
+-		});
+-
+-		if (res) {
+-			usage = res;
++	const navigateTo = async (href: string, e: MouseEvent) => {
++		if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
++		e.preventDefault();
++		show = false;
++		if (appLayout?.openPageTab) {
++			appLayout.openPageTab(href);
+@@ -94 +62 @@
+-			usage = null;
++			goto(href);
+@@ -96,8 +64,3 @@
+-	};
+-
+-	const handleDropdownChange = (state) => {
+-		dispatch('change', state);
+-
+-		// Fetch usage info when dropdown opens, if user has permission
+-		if (state && ($config?.features?.enable_public_active_users_count || role === 'admin')) {
+-			getUsageInfo();
++		if ($mobile) {
++			await tick();
++			showSidebar.set(false);
+@@ -108,12 +70,0 @@
+-<svelte:window
+-	on:keydown={(e) => {
+-		if (e.key === 'Shift') shiftKey = true;
+-	}}
+-	on:keyup={(e) => {
+-		if (e.key === 'Shift') shiftKey = false;
+-	}}
+-	on:blur={() => {
+-		shiftKey = false;
+-	}}
+-/>
+-
+@@ -131 +82 @@
+-		<DropdownMenu className="{className} font-sans text-xs">
++		<DropdownMenu className="{className} font-sans rounded-2xl p-2 shadow-lg">
+@@ -133 +84 @@
+-				<div>
++				<div class="px-1.5 pt-1 pb-2">
+@@ -135,2 +85,0 @@
+-						role="menuitem"
+-						class="flex h-[1.6875rem] items-center gap-2 rounded-xl px-2 text-xs w-full hover:bg-base-50/60 dark:hover:bg-base-800/60 transition cursor-pointer select-none text-left"
+@@ -137,0 +87 @@
++						class="flex w-full items-center gap-3 rounded-xl px-1 py-1 text-left hover:bg-base-50/70 dark:hover:bg-base-800/60 transition"
+@@ -141 +90,0 @@
+-
+@@ -148,89 +97,8 @@
+-						<div class="self-center shrink-0 size-4.5 flex items-center justify-center">
+-							<img
+-								src={`${WEBUI_API_BASE_URL}/users/${$user.id}/profile/image`}
+-								alt=""
+-								class="size-4.5 rounded-full object-cover"
+-							/>
+-						</div>
+-						<div class="self-center min-w-0 flex-1 truncate">{$user.name}</div>
+-
+-						{#if showActiveUsers && ($config?.features?.enable_public_active_users_count || role === 'admin') && usage?.user_count}
+-							<Tooltip
+-								content={usage?.model_ids && usage?.model_ids.length > 0
+-									? `${$i18n.t('Running')}: ${usage.model_ids.join(', ')} ✨`
+-									: $i18n.t('Active Users')}
+-							>
+-								<div
+-									class="ml-auto flex shrink-0 items-center justify-end gap-1 rounded-full px-1.5 py-0.5 text-[0.6875rem] leading-none text-base-500 dark:text-base-400"
+-									on:mouseenter={() => {
+-										if ($config?.features?.enable_public_active_users_count || role === 'admin') {
+-											getUsageInfo();
+-										}
+-									}}
+-								>
+-									<span class="size-1.5 rounded-full bg-green-500" />
+-									<span>{usage.user_count}</span>
+-								</div>
+-							</Tooltip>
+-						{/if}
+-					</button>
+-				</div>
+-			{/if}
+-
+-			{#if profile}
+-				{#if $user?.status_emoji || $user?.status_message}
+-					<div class="user-menu-status">
+-						<div
+-							class="user-menu-row flex items-center w-full rounded-xl hover:bg-base-50/60 dark:hover:bg-base-800/60 transition-colors"
+-						>
+-							<button
+-								role="menuitem"
+-								class="flex flex-1 min-w-0 h-[1.6875rem] gap-2 rounded-xl px-2 cursor-pointer select-none text-xs items-center text-left"
+-								type="button"
+-								on:click={() => {
+-									show = false;
+-									showUserStatusModal = true;
+-								}}
+-							>
+-								{#if $user?.status_emoji}
+-									<div class="self-center shrink-0 size-4.5 flex items-center justify-center">
+-										<Emoji className="size-3.5" shortCode={$user?.status_emoji} />
+-									</div>
+-								{/if}
+-
+-								<Tooltip
+-									content={$user?.status_message}
+-									className="self-center line-clamp-2 flex-1 text-left"
+-								>
+-									{$user?.status_message}
+-								</Tooltip>
+-							</button>
+-
+-							<div class="self-center mr-2">
+-								<Tooltip content={$i18n.t('Clear status')}>
+-									<button
+-										role="menuitem"
+-										aria-label={$i18n.t('Clear status')}
+-										class="flex size-5 items-center justify-center"
+-										type="button"
+-										on:click={async (e) => {
+-											e.preventDefault();
+-											e.stopPropagation();
+-											e.stopImmediatePropagation();
+-
+-											const res = await updateUserStatus(localStorage.token, {
+-												status_emoji: '',
+-												status_message: ''
+-											});
+-
+-											if (res) {
+-												toast.success($i18n.t('Status cleared successfully'));
+-												user.set(await getSessionUser(localStorage.token));
+-											} else {
+-												toast.error($i18n.t('Failed to clear status'));
+-											}
+-										}}
+-									>
+-										<XMarkIcon className="size-3.5 opacity-50" strokeWidth="1.5" />
+-									</button>
+-								</Tooltip>
++						<img
++							src={`${WEBUI_API_BASE_URL}/users/${$user.id}/profile/image`}
++							alt=""
++							class="size-10 shrink-0 rounded-full object-cover"
++						/>
++						<div class="min-w-0 flex-1">
++							<div class="truncate text-[1rem] font-medium leading-snug text-base-900 dark:text-base-100">
++								{$user.name}
+@@ -238,15 +106,3 @@
+-						</div>
+-					</div>
+-				{:else}
+-					<div class="user-menu-status">
+-						<button
+-							role="menuitem"
+-							class="w-full h-[1.6875rem] gap-2 rounded-xl px-2 hover:bg-base-50/60 dark:hover:bg-base-800/60 transition cursor-pointer select-none text-xs flex items-center text-left"
+-							type="button"
+-							on:click={() => {
+-								show = false;
+-								showUserStatusModal = true;
+-							}}
+-						>
+-							<div class="self-center shrink-0 size-4.5 flex items-center justify-center">
+-								<EmojiFaceIcon className="size-3.5" strokeWidth="1.5" />
++							<div class="mt-0.5 flex items-center gap-1.5 text-[0.8125rem] text-base-500 dark:text-base-400">
++								<span class="inline-block size-2 rounded-full bg-green-500"></span>
++								<span>在线</span>
+@@ -254,34 +109,0 @@
+-							<div class="self-center truncate">{$i18n.t('Update your status')}</div>
+-						</button>
+-					</div>
+-				{/if}
+-			{/if}
+-
+-			{#if profile}
+-				<hr class="border-base-50/30 dark:border-base-800/30 my-0.5 mx-1 p-0" />
+-			{/if}
+-
+-			{#if $user?.role === 'admin' || $user?.permissions?.workspace?.models || $user?.permissions?.workspace?.knowledge || $user?.permissions?.workspace?.prompts || $user?.permissions?.workspace?.tools || $user?.permissions?.workspace?.skills}
+-				<div
+-					class="user-menu-row flex items-center w-full rounded-xl hover:bg-base-50/60 dark:hover:bg-base-800/60 transition-colors"
+-				>
+-					<a
+-						role="menuitem"
+-						href="/workspace"
+-						draggable="false"
+-						class="flex flex-1 min-w-0 h-[1.6875rem] items-center gap-2 rounded-xl px-2 text-[0.8125rem] cursor-pointer select-none"
+-						on:click={async (e) => {
+-							if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
+-							e.preventDefault();
+-							show = false;
+-							if (appLayout?.openPageTab)
+-								appLayout.openPageTab({ href: '/workspace', label: $i18n.t('Workspace') });
+-							else goto('/workspace');
+-							if ($mobile) {
+-								await tick();
+-								showSidebar.set(false);
+-							}
+-						}}
+-					>
+-						<div class="self-center">
+-							<WorkspaceIcon className="size-3.5" strokeWidth="1.5" />
+@@ -289,262 +111 @@
+-						<div class="self-center truncate">{$i18n.t('Workspace')}</div>
+-					</a>
+-					{#if shiftKey}
+-						<Tooltip
+-							content={pinnedItems.includes('workspace')
+-								? $i18n.t('Unpin from Sidebar')
+-								: $i18n.t('Pin to Sidebar')}
+-						>
+-							<button
+-								aria-label={pinnedItems.includes('workspace')
+-									? $i18n.t('Unpin from Sidebar')
+-									: $i18n.t('Pin to Sidebar')}
+-								role="menuitem"
+-								type="button"
+-								class="p-1 mr-1 rounded-lg hover:bg-base-100/60 dark:hover:bg-base-700/60 transition"
+-								on:click|preventDefault|stopPropagation={() => togglePin('workspace')}
+-							>
+-								{#if pinnedItems.includes('workspace')}
+-									<PinSlashIcon className="size-3.5" strokeWidth="1.5" />
+-								{:else}
+-									<PinIcon className="size-3.5" strokeWidth="1.5" />
+-								{/if}
+-							</button>
+-						</Tooltip>
+-					{/if}
+-				</div>
+-			{/if}
+-
+-			{#if ($config?.features?.enable_notes ?? false) && ($user?.role === 'admin' || ($user?.permissions?.features?.notes ?? true))}
+-				<div
+-					class="user-menu-row flex items-center w-full rounded-xl hover:bg-base-50/60 dark:hover:bg-base-800/60 transition-colors"
+-				>
+-					<a
+-						role="menuitem"
+-						href="/notes"
+-						draggable="false"
+-						class="flex flex-1 min-w-0 h-[1.6875rem] items-center gap-2 rounded-xl px-2 text-[0.8125rem] cursor-pointer select-none"
+-						on:click={async (e) => {
+-							if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
+-							e.preventDefault();
+-							show = false;
+-							if (appLayout?.openPageTab)
+-								appLayout.openPageTab({ href: '/notes', label: $i18n.t('Notes') });
+-							else goto('/notes');
+-							if ($mobile) {
+-								await tick();
+-								showSidebar.set(false);
+-							}
+-						}}
+-					>
+-						<div class="self-center">
+-							<NotesIcon className="size-3.5" strokeWidth="1.5" />
+-						</div>
+-						<div class="self-center truncate">{$i18n.t('Notes')}</div>
+-					</a>
+-					{#if shiftKey}
+-						<Tooltip
+-							content={pinnedItems.includes('notes')
+-								? $i18n.t('Unpin from Sidebar')
+-								: $i18n.t('Pin to Sidebar')}
+-						>
+-							<button
+-								aria-label={pinnedItems.includes('notes')
+-									? $i18n.t('Unpin from Sidebar')
+-									: $i18n.t('Pin to Sidebar')}
+-								role="menuitem"
+-								type="button"
+-								class="p-1 mr-1 rounded-lg hover:bg-base-100/60 dark:hover:bg-base-700/60 transition"
+-								on:click|preventDefault|stopPropagation={() => togglePin('notes')}
+-							>
+-								{#if pinnedItems.includes('notes')}
+-									<PinSlashIcon className="size-3.5" strokeWidth="1.5" />
+-								{:else}
+-									<PinIcon className="size-3.5" strokeWidth="1.5" />
+-								{/if}
+-							</button>
+-						</Tooltip>
+-					{/if}
+-				</div>
+-			{/if}
+-
+-			{#if $config?.features?.enable_calendar && ($user?.role === 'admin' || $user?.permissions?.features?.calendar)}
+-				<div
+-					class="user-menu-row flex items-center w-full rounded-xl hover:bg-base-50/60 dark:hover:bg-base-800/60 transition-colors"
+-				>
+-					<a
+-						role="menuitem"
+-						href="/calendar"
+-						draggable="false"
+-						class="flex flex-1 min-w-0 h-[1.6875rem] items-center gap-2 rounded-xl px-2 text-[0.8125rem] cursor-pointer select-none"
+-						on:click={async (e) => {
+-							if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
+-							e.preventDefault();
+-							show = false;
+-							if (appLayout?.openPageTab)
+-								appLayout.openPageTab({ href: '/calendar', label: $i18n.t('Calendar') });
+-							else goto('/calendar');
+-							if ($mobile) {
+-								await tick();
+-								showSidebar.set(false);
+-							}
+-						}}
+-					>
+-						<div class="self-center">
+-							<CalendarIcon className="size-3.5" strokeWidth="1.5" />
+-						</div>
+-						<div class="self-center truncate">{$i18n.t('Calendar')}</div>
+-					</a>
+-					{#if shiftKey}
+-						<Tooltip
+-							content={pinnedItems.includes('calendar')
+-								? $i18n.t('Unpin from Sidebar')
+-								: $i18n.t('Pin to Sidebar')}
+-						>
+-							<button
+-								aria-label={pinnedItems.includes('calendar')
+-									? $i18n.t('Unpin from Sidebar')
+-									: $i18n.t('Pin to Sidebar')}
+-								role="menuitem"
+-								type="button"
+-								class="p-1 mr-1 rounded-lg hover:bg-base-100/60 dark:hover:bg-base-700/60 transition"
+-								on:click|preventDefault|stopPropagation={() => togglePin('calendar')}
+-							>
+-								{#if pinnedItems.includes('calendar')}
+-									<PinSlashIcon className="size-3.5" strokeWidth="1.5" />
+-								{:else}
+-									<PinIcon className="size-3.5" strokeWidth="1.5" />
+-								{/if}
+-							</button>
+-						</Tooltip>
+-					{/if}
+-				</div>
+-			{/if}
+-
+-			{#if $config?.features?.enable_automations && ($user?.role === 'admin' || $user?.permissions?.features?.automations)}
+-				<div
+-					class="user-menu-row flex items-center w-full rounded-xl hover:bg-base-50/60 dark:hover:bg-base-800/60 transition-colors"
+-				>
+-					<a
+-						role="menuitem"
+-						href="/automations"
+-						draggable="false"
+-						class="flex flex-1 min-w-0 h-[1.6875rem] items-center gap-2 rounded-xl px-2 text-[0.8125rem] cursor-pointer select-none"
+-						on:click={async (e) => {
+-							if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
+-							e.preventDefault();
+-							show = false;
+-							if (appLayout?.openPageTab)
+-								appLayout.openPageTab({ href: '/automations', label: $i18n.t('Automations') });
+-							else goto('/automations');
+-							if ($mobile) {
+-								await tick();
+-								showSidebar.set(false);
+-							}
+-						}}
+-					>
+-						<div class="self-center">
+-							<ClockIcon className="size-3.5" strokeWidth="1.5" />
+-						</div>
+-						<div class="self-center truncate">{$i18n.t('Automations')}</div>
+-					</a>
+-					{#if shiftKey}
+-						<Tooltip
+-							content={pinnedItems.includes('automations')
+-								? $i18n.t('Unpin from Sidebar')
+-								: $i18n.t('Pin to Sidebar')}
+-						>
+-							<button
+-								aria-label={pinnedItems.includes('automations')
+-									? $i18n.t('Unpin from Sidebar')
+-									: $i18n.t('Pin to Sidebar')}
+-								role="menuitem"
+-								type="button"
+-								class="p-1 mr-1 rounded-lg hover:bg-base-100/60 dark:hover:bg-base-700/60 transition"
+-								on:click|preventDefault|stopPropagation={() => togglePin('automations')}
+-							>
+-								{#if pinnedItems.includes('automations')}
+-									<PinSlashIcon className="size-3.5" strokeWidth="1.5" />
+-								{:else}
+-									<PinIcon className="size-3.5" strokeWidth="1.5" />
+-								{/if}
+-							</button>
+-						</Tooltip>
+-					{/if}
+-				</div>
+-			{/if}
+-
+-			{#if role === 'admin'}
+-				<div
+-					class="user-menu-row flex items-center w-full rounded-xl hover:bg-base-50/60 dark:hover:bg-base-800/60 transition-colors"
+-				>
+-					<a
+-						role="menuitem"
+-						href="/playground"
+-						draggable="false"
+-						class="flex flex-1 min-w-0 h-[1.6875rem] items-center gap-2 rounded-xl px-2 text-[0.8125rem] cursor-pointer select-none"
+-						on:click={async (e) => {
+-							if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
+-							e.preventDefault();
+-							show = false;
+-							if (appLayout?.openPageTab)
+-								appLayout.openPageTab({ href: '/playground', label: $i18n.t('Playground') });
+-							else goto('/playground');
+-							if ($mobile) {
+-								await tick();
+-								showSidebar.set(false);
+-							}
+-						}}
+-					>
+-						<div class="self-center">
+-							<CodeIcon className="size-3.5" strokeWidth="1.5" />
+-						</div>
+-						<div class="self-center truncate">{$i18n.t('Playground')}</div>
+-					</a>
+-					{#if shiftKey}
+-						<Tooltip
+-							content={pinnedItems.includes('playground')
+-								? $i18n.t('Unpin from Sidebar')
+-								: $i18n.t('Pin to Sidebar')}
+-						>
+-							<button
+-								aria-label={pinnedItems.includes('playground')
+-									? $i18n.t('Unpin from Sidebar')
+-									: $i18n.t('Pin to Sidebar')}
+-								role="menuitem"
+-								type="button"
+-								class="p-1 mr-1 rounded-lg hover:bg-base-100/60 dark:hover:bg-base-700/60 transition"
+-								on:click|preventDefault|stopPropagation={() => togglePin('playground')}
+-							>
+-								{#if pinnedItems.includes('playground')}
+-									<PinSlashIcon className="size-3.5" strokeWidth="1.5" />
+-								{:else}
+-									<PinIcon className="size-3.5" strokeWidth="1.5" />
+-								{/if}
+-							</button>
+-						</Tooltip>
+-					{/if}
+-				</div>
+-			{/if}
+-
+-			{#if help}
+-				<hr class="border-base-50/30 dark:border-base-800/30 my-0.5 mx-1 p-0" />
+-
+-				<!-- {$i18n.t('Help')} -->
+-
+-				{#if $user?.role === 'admin'}
+-					<a
+-						role="menuitem"
+-						href="https://docs.openwebui.com"
+-						target="_blank"
+-						draggable="false"
+-						class="flex h-[1.6875rem] items-center gap-2 rounded-xl px-2 text-[0.8125rem] w-full hover:bg-base-50/60 dark:hover:bg-base-800/60 transition cursor-pointer select-none"
+-						id="chat-share-button"
+-						on:click={() => {
+-							show = false;
+-						}}
+-					>
+-						<div class="self-center">
+-							<HelpCircleIcon className="size-3.5" />
+-						</div>
+-						<div class=" self-center truncate">{$i18n.t('Documentation')}</div>
+-					</a>
++					</button>
+@@ -552,2 +113 @@
+-					<!-- Releases -->
+-					<a
++					<button
+@@ -555,5 +115,2 @@
+-						href="https://github.com/open-webui/open-webui/releases"
+-						target="_blank"
+-						draggable="false"
+-						class="flex h-[1.6875rem] items-center gap-2 rounded-xl px-2 text-[0.8125rem] w-full hover:bg-base-50/60 dark:hover:bg-base-800/60 transition cursor-pointer select-none"
+-						id="chat-share-button"
++						type="button"
++						class="mt-2.5 flex w-full items-center justify-center gap-2 rounded-xl bg-base-100/80 dark:bg-base-800/80 px-3 py-2 text-[0.875rem] text-base-700 dark:text-base-200 hover:bg-base-200/70 dark:hover:bg-base-700/80 transition cursor-pointer select-none"
+@@ -561,0 +119 @@
++							showUserStatusModal = true;
+@@ -564,28 +122,8 @@
+-						<div class="self-center">
+-							<MapIcon className="size-3.5" />
+-						</div>
+-						<div class=" self-center truncate">{$i18n.t('Releases')}</div>
+-					</a>
+-				{/if}
+-
+-				<button
+-					role="menuitem"
+-					class="flex h-[1.6875rem] items-center gap-2 rounded-xl px-2 text-[0.8125rem] w-full hover:bg-base-50/60 dark:hover:bg-base-800/60 transition cursor-pointer select-none"
+-					type="button"
+-					id="chat-share-button"
+-					on:click={async () => {
+-						show = false;
+-						showSettings.set('shortcuts');
+-
+-						if ($mobile) {
+-							await tick();
+-							showSidebar.set(false);
+-						}
+-					}}
+-				>
+-					<div class="self-center">
+-						<KeyIcon className="size-3.5" />
+-					</div>
+-					<div class=" self-center truncate">{$i18n.t('Keyboard')}</div>
+-					<HotkeyHint name="showShortcuts" className="ms-auto" />
+-				</button>
++						{#if $user?.status_emoji}
++							<Emoji className="size-4" shortCode={$user.status_emoji} />
++						{:else}
++							<EmojiFaceIcon className="size-4" strokeWidth="1.6" />
++						{/if}
++						<span class="truncate">{$user?.status_message || '更新您的状态'}</span>
++					</button>
++				</div>
+@@ -594,27 +132 @@
+-			<hr class="border-base-50/30 dark:border-base-800/30 my-0.5 mx-1 p-0" />
+-
+-			{#if role === 'admin'}
+-				<a
+-					role="menuitem"
+-					href="/admin"
+-					draggable="false"
+-					class="flex h-[1.6875rem] items-center gap-2 rounded-xl px-2 text-[0.8125rem] w-full hover:bg-base-50/60 dark:hover:bg-base-800/60 transition cursor-pointer select-none"
+-					on:click={async (e) => {
+-						if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) {
+-							return;
+-						}
+-						e.preventDefault();
+-						show = false;
+-						goto('/admin');
+-						if ($mobile) {
+-							await tick();
+-							showSidebar.set(false);
+-						}
+-					}}
+-				>
+-					<div class="self-center">
+-						<UserIcon className="size-3.5" strokeWidth="1.5" />
+-					</div>
+-					<div class=" self-center truncate">{$i18n.t('Admin Panel')}</div>
+-				</a>
+-			{/if}
++			<hr class="border-base-100 dark:border-base-800 my-1 mx-1" />
+@@ -624 +135,0 @@
+-				class="flex h-[1.6875rem] items-center gap-2 rounded-xl px-2 text-[0.8125rem] w-full hover:bg-base-50/60 dark:hover:bg-base-800/60 transition cursor-pointer select-none"
+@@ -625,0 +137 @@
++				class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-[0.9375rem] text-base-800 dark:text-base-100 hover:bg-base-100/80 dark:hover:bg-base-800/70 transition cursor-pointer select-none"
+@@ -628 +139,0 @@
+-
+@@ -629,0 +141,9 @@
++					if ($mobile) {
++						await tick();
++						showSidebar.set(false);
++					}
++				}}
++			>
++				<Settings className="size-4.5 shrink-0" strokeWidth="1.6" />
++				<span class="truncate">{$i18n.t('Settings')}</span>
++			</button>
+@@ -630,0 +151,7 @@
++			<button
++				role="menuitem"
++				type="button"
++				class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-[0.9375rem] text-base-800 dark:text-base-100 hover:bg-base-100/80 dark:hover:bg-base-800/70 transition cursor-pointer select-none"
++				on:click={async () => {
++					show = false;
++					await showSettings.set('archived_chats');
+@@ -637,5 +164,2 @@
+-				<div class="self-center">
+-					<Settings className="size-3.5" strokeWidth="1.5" />
+-				</div>
+-				<div class=" self-center truncate">{$i18n.t('Settings')}</div>
+-				<HotkeyHint name="openSettings" className="ms-auto" />
++				<ArchiveBox className="size-4.5 shrink-0" strokeWidth="1.6" />
++				<span class="truncate">已归档对话</span>
+@@ -643,0 +168,26 @@
++			<hr class="border-base-100 dark:border-base-800 my-1 mx-1" />
++
++			<a
++				role="menuitem"
++				href="/chat/notes"
++				draggable="false"
++				class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-[0.9375rem] text-base-800 dark:text-base-100 hover:bg-base-100/80 dark:hover:bg-base-800/70 transition cursor-pointer select-none"
++				on:click={(e) => navigateTo('/chat/notes', e)}
++			>
++				<NotesIcon className="size-4.5 shrink-0" strokeWidth="1.6" />
++				<span class="truncate">笔记</span>
++			</a>
++
++			<a
++				role="menuitem"
++				href="/chat/calendar"
++				draggable="false"
++				class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-[0.9375rem] text-base-800 dark:text-base-100 hover:bg-base-100/80 dark:hover:bg-base-800/70 transition cursor-pointer select-none"
++				on:click={(e) => navigateTo('/chat/calendar', e)}
++			>
++				<CalendarIcon className="size-4.5 shrink-0" strokeWidth="1.6" />
++				<span class="truncate">日程</span>
++			</a>
++
++			<hr class="border-base-100 dark:border-base-800 my-1 mx-1" />
++
+@@ -646 +195,0 @@
+-				class="flex h-[1.6875rem] items-center gap-2 rounded-xl px-2 text-[0.8125rem] w-full hover:bg-base-50/60 dark:hover:bg-base-800/60 transition cursor-pointer select-none"
+@@ -647,0 +197 @@
++				class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-[0.9375rem] text-base-800 dark:text-base-100 hover:bg-base-100/80 dark:hover:bg-base-800/70 transition cursor-pointer select-none"
+@@ -654,4 +204,2 @@
+-				<div class="self-center">
+-					<LogOutIcon className="size-3.5" strokeWidth="1.5" />
+-				</div>
+-				<div class=" self-center truncate">{$i18n.t('Sign Out')}</div>
++				<LogOutIcon className="size-4.5 shrink-0" strokeWidth="1.6" />
++				<span class="truncate">登出</span>
+diff --git a/src/lib/components/notes/CreateNote.svelte b/src/lib/components/notes/CreateNote.svelte
+index cd6cf6e..d54f0ff 100644
+--- a/src/lib/components/notes/CreateNote.svelte
++++ b/src/lib/components/notes/CreateNote.svelte
+@@ -22 +22 @@
+-			goto(`/notes/${res.id}`, { replaceState: true });
++			goto(`/chat/notes/${res.id}`, { replaceState: true });
+@@ -33 +33 @@
+-	on:cancel={() => goto('/notes', { replaceState: true })}
++	on:cancel={() => goto('/chat/notes', { replaceState: true })}
+diff --git a/src/lib/components/notes/NoteEditor.svelte b/src/lib/components/notes/NoteEditor.svelte
+index c5db830..435f824 100644
+--- a/src/lib/components/notes/NoteEditor.svelte
++++ b/src/lib/components/notes/NoteEditor.svelte
+@@ -468 +468 @@
+-			goto('/');
++			goto('/chat/');
+@@ -953 +953 @@ ${content}
+-			goto('/notes');
++			goto('/chat/notes');
+@@ -1178 +1178 @@ ${content}
+-									on:click={() => goto('/notes')}
++									on:click={() => goto('/chat/notes')}
+diff --git a/src/lib/components/notes/Notes.svelte b/src/lib/components/notes/Notes.svelte
+index 8710f12..c2b2a2c 100644
+--- a/src/lib/components/notes/Notes.svelte
++++ b/src/lib/components/notes/Notes.svelte
+@@ -287 +287 @@
+-		if (res) goto(`/notes/${res.id}`);
++		if (res) goto(`/chat/notes/${res.id}`);
+diff --git a/src/lib/components/notes/NotesPage.svelte b/src/lib/components/notes/NotesPage.svelte
+index d72f08e..c60b942 100644
+--- a/src/lib/components/notes/NotesPage.svelte
++++ b/src/lib/components/notes/NotesPage.svelte
+@@ -39 +39 @@
+-		if (res) goto(`/notes/${res.id}`, { replaceState: true });
++		if (res) goto(`/chat/notes/${res.id}`, { replaceState: true });
+diff --git a/src/lib/components/playground/Chat.svelte b/src/lib/components/playground/Chat.svelte
+index f3afc49..83b6f8e 100644
+--- a/src/lib/components/playground/Chat.svelte
++++ b/src/lib/components/playground/Chat.svelte
+@@ -310 +310 @@
+-			await goto('/');
++			await goto('/chat/');
+diff --git a/src/lib/components/playground/Completions.svelte b/src/lib/components/playground/Completions.svelte
+index 2132781..0f7a5a5 100644
+--- a/src/lib/components/playground/Completions.svelte
++++ b/src/lib/components/playground/Completions.svelte
+@@ -110 +110 @@
+-			await goto('/');
++			await goto('/chat/');
+diff --git a/src/lib/components/playground/Images.svelte b/src/lib/components/playground/Images.svelte
+index 77c26aa..c4a37d9 100644
+--- a/src/lib/components/playground/Images.svelte
++++ b/src/lib/components/playground/Images.svelte
+@@ -119 +119 @@
+-			await goto('/');
++			await goto('/chat/');
+diff --git a/src/lib/components/playground/Playground.svelte b/src/lib/components/playground/Playground.svelte
+index b78db96..0d722ed 100644
+--- a/src/lib/components/playground/Playground.svelte
++++ b/src/lib/components/playground/Playground.svelte
+@@ -60 +60 @@
+-						href="/playground">{$i18n.t('Chat')}</a
++						href="/chat/playground">{$i18n.t('Chat')}</a
+@@ -67 +67 @@
+-						href="/playground/notes">{$i18n.t('Notes')}</a
++						href="/chat/playground/notes">{$i18n.t('Notes')}</a
+@@ -75 +75 @@
+-						href="/playground/completions">{$i18n.t('Completions')}</a
++						href="/chat/playground/completions">{$i18n.t('Completions')}</a
+@@ -83 +83 @@
+-						href="/playground/images">{$i18n.t('Images')}</a
++						href="/chat/playground/images">{$i18n.t('Images')}</a
+diff --git a/src/lib/components/workspace/Knowledge.svelte b/src/lib/components/workspace/Knowledge.svelte
+index 4f66f63..ca3a75d 100644
+--- a/src/lib/components/workspace/Knowledge.svelte
++++ b/src/lib/components/workspace/Knowledge.svelte
+@@ -253 +253 @@
+-		goto(`/workspace/knowledge/${item.id}`);
++		goto(`/chat/workspace/knowledge/${item.id}`);
+diff --git a/src/lib/components/workspace/Knowledge/KnowledgeBase.svelte b/src/lib/components/workspace/Knowledge/KnowledgeBase.svelte
+index a24053c..7605968 100644
+--- a/src/lib/components/workspace/Knowledge/KnowledgeBase.svelte
++++ b/src/lib/components/workspace/Knowledge/KnowledgeBase.svelte
+@@ -875 +875 @@
+-			goto('/workspace/knowledge');
++			goto('/chat/workspace/knowledge');
+@@ -981 +981 @@
+-				on:click={() => goto('/workspace/knowledge')}
++				on:click={() => goto('/chat/workspace/knowledge')}
+diff --git a/src/lib/components/workspace/Knowledge/KnowledgeEditor.svelte b/src/lib/components/workspace/Knowledge/KnowledgeEditor.svelte
+index 7b9af6b..1252c5f 100644
+--- a/src/lib/components/workspace/Knowledge/KnowledgeEditor.svelte
++++ b/src/lib/components/workspace/Knowledge/KnowledgeEditor.svelte
+@@ -24 +24 @@
+-	export let onBack = () => goto('/workspace/knowledge');
++	export let onBack = () => goto('/chat/workspace/knowledge');
+@@ -26 +26 @@
+-	export let onSaved = (knowledge) => goto(`/workspace/knowledge/${knowledge.id}`);
++	export let onSaved = (knowledge) => goto(`/chat/workspace/knowledge/${knowledge.id}`);
+diff --git a/src/lib/components/workspace/Models.svelte b/src/lib/components/workspace/Models.svelte
+index 941cd3d..097446a 100644
+--- a/src/lib/components/workspace/Models.svelte
++++ b/src/lib/components/workspace/Models.svelte
+@@ -165 +165 @@
+-			goto(`/workspace/models/edit?id=${encodeURIComponent(model.id)}`);
++			goto(`/chat/workspace/models/edit?id=${encodeURIComponent(model.id)}`);
+@@ -271 +271 @@
+-		goto('/workspace/models/create');
++		goto('/chat/workspace/models/create');
+@@ -931 +931 @@
+-														goto(`/workspace/models/edit?id=${encodeURIComponent(model.id)}`);
++														goto(`/chat/workspace/models/edit?id=${encodeURIComponent(model.id)}`);
+diff --git a/src/lib/components/workspace/Models/CreateModel.svelte b/src/lib/components/workspace/Models/CreateModel.svelte
+index eb248c1..a3a18cd 100644
+--- a/src/lib/components/workspace/Models/CreateModel.svelte
++++ b/src/lib/components/workspace/Models/CreateModel.svelte
+@@ -58 +58 @@
+-					await goto('/workspace/models');
++					await goto('/chat/workspace/models');
+@@ -114 +114 @@
+-			await goto('/workspace/models');
++			await goto('/chat/workspace/models');
+diff --git a/src/lib/components/workspace/Models/EditModel.svelte b/src/lib/components/workspace/Models/EditModel.svelte
+index 31160e8..df89c7a 100644
+--- a/src/lib/components/workspace/Models/EditModel.svelte
++++ b/src/lib/components/workspace/Models/EditModel.svelte
+@@ -27 +27 @@
+-				goto('/workspace/models');
++				goto('/chat/workspace/models');
+@@ -33 +33 @@
+-				goto('/workspace/models');
++				goto('/chat/workspace/models');
+@@ -36 +36 @@
+-			goto('/workspace/models');
++			goto('/chat/workspace/models');
+@@ -47 +47 @@
+-				await goto('/workspace/models');
++				await goto('/chat/workspace/models');
+@@ -67 +67 @@
+-			await goto('/workspace/models');
++			await goto('/chat/workspace/models');
+diff --git a/src/lib/components/workspace/Models/Knowledge.svelte b/src/lib/components/workspace/Models/Knowledge.svelte
+index 6e50f5b..7079dc7 100644
+--- a/src/lib/components/workspace/Models/Knowledge.svelte
++++ b/src/lib/components/workspace/Models/Knowledge.svelte
+@@ -319 +319 @@
+-						href="/workspace/knowledge"
++						href="/chat/workspace/knowledge"
+diff --git a/src/lib/components/workspace/Prompts.svelte b/src/lib/components/workspace/Prompts.svelte
+index 70b29fc..d707b4a 100644
+--- a/src/lib/components/workspace/Prompts.svelte
++++ b/src/lib/components/workspace/Prompts.svelte
+@@ -178 +178 @@
+-		goto(`/workspace/prompts/${prompt.id}`);
++		goto(`/chat/workspace/prompts/${prompt.id}`);
+@@ -718 +718 @@
+-													goto(`/workspace/prompts/${prompt.id}`);
++													goto(`/chat/workspace/prompts/${prompt.id}`);
+diff --git a/src/lib/components/workspace/Prompts/EditPrompt.svelte b/src/lib/components/workspace/Prompts/EditPrompt.svelte
+index a0aa597..1f9522b 100644
+--- a/src/lib/components/workspace/Prompts/EditPrompt.svelte
++++ b/src/lib/components/workspace/Prompts/EditPrompt.svelte
+@@ -60 +60 @@
+-				goto('/workspace/prompts');
++				goto('/chat/workspace/prompts');
+@@ -63 +63 @@
+-			goto('/workspace/prompts');
++			goto('/chat/workspace/prompts');
+diff --git a/src/lib/components/workspace/Prompts/PromptEditor.svelte b/src/lib/components/workspace/Prompts/PromptEditor.svelte
+index c751751..ec88ab5 100644
+--- a/src/lib/components/workspace/Prompts/PromptEditor.svelte
++++ b/src/lib/components/workspace/Prompts/PromptEditor.svelte
+@@ -465 +465 @@
+-					on:click={() => goto('/workspace/prompts')}
++					on:click={() => goto('/chat/workspace/prompts')}
+diff --git a/src/lib/components/workspace/Skills.svelte b/src/lib/components/workspace/Skills.svelte
+index 28d5de7..5ba7d58 100644
+--- a/src/lib/components/workspace/Skills.svelte
++++ b/src/lib/components/workspace/Skills.svelte
+@@ -249 +249 @@
+-		goto(`/workspace/skills/edit?id=${encodeURIComponent(skill.id)}`);
++		goto(`/chat/workspace/skills/edit?id=${encodeURIComponent(skill.id)}`);
+@@ -265 +265 @@
+-			await goto(`/workspace/skills/edit?id=${result.id}`);
++			await goto(`/chat/workspace/skills/edit?id=${result.id}`);
+@@ -617 +617 @@
+-														goto(`/workspace/skills/edit?id=${encodeURIComponent(skill.id)}`);
++														goto(`/chat/workspace/skills/edit?id=${encodeURIComponent(skill.id)}`);
+diff --git a/src/lib/components/workspace/Skills/EditSkill.svelte b/src/lib/components/workspace/Skills/EditSkill.svelte
+index 453b9da..864e102 100644
+--- a/src/lib/components/workspace/Skills/EditSkill.svelte
++++ b/src/lib/components/workspace/Skills/EditSkill.svelte
+@@ -43 +43 @@
+-				goto('/workspace/skills');
++				goto('/chat/workspace/skills');
+@@ -46 +46 @@
+-			goto('/workspace/skills');
++			goto('/chat/workspace/skills');
+diff --git a/src/lib/components/workspace/Skills/SkillEditor.svelte b/src/lib/components/workspace/Skills/SkillEditor.svelte
+index 38d00f5..d3df6ab 100644
+--- a/src/lib/components/workspace/Skills/SkillEditor.svelte
++++ b/src/lib/components/workspace/Skills/SkillEditor.svelte
+@@ -230 +230 @@
+-			await goto(`/workspace/skills/edit?id=${result.id}`);
++			await goto(`/chat/workspace/skills/edit?id=${result.id}`);
+@@ -285 +285 @@
+-				if (!edit) await goto(`/workspace/skills/edit?id=${result.id}`);
++				if (!edit) await goto(`/chat/workspace/skills/edit?id=${result.id}`);
+@@ -367 +367 @@
+-					goto('/workspace/skills');
++					goto('/chat/workspace/skills');
+diff --git a/src/lib/components/workspace/Tools.svelte b/src/lib/components/workspace/Tools.svelte
+index 7b5d6b0..c6dedf0 100644
+--- a/src/lib/components/workspace/Tools.svelte
++++ b/src/lib/components/workspace/Tools.svelte
+@@ -214 +214 @@
+-		goto(`/workspace/tools/edit?id=${encodeURIComponent(tool.id)}`);
++		goto(`/chat/workspace/tools/edit?id=${encodeURIComponent(tool.id)}`);
+@@ -260 +260 @@
+-			goto('/workspace/tools/create');
++			goto('/chat/workspace/tools/create');
+@@ -359 +359 @@
+-		goto('/workspace/tools/create');
++		goto('/chat/workspace/tools/create');
+@@ -650 +650 @@
+-													goto(`/workspace/tools/edit?id=${encodeURIComponent(tool.id)}`);
++													goto(`/chat/workspace/tools/edit?id=${encodeURIComponent(tool.id)}`);
+diff --git a/src/lib/components/workspace/Tools/CreateTool.svelte b/src/lib/components/workspace/Tools/CreateTool.svelte
+index e48ee92..b452d8a 100644
+--- a/src/lib/components/workspace/Tools/CreateTool.svelte
++++ b/src/lib/components/workspace/Tools/CreateTool.svelte
+@@ -56 +56 @@
+-			await goto('/workspace/tools');
++			await goto('/chat/workspace/tools');
+diff --git a/src/lib/components/workspace/Tools/EditTool.svelte b/src/lib/components/workspace/Tools/EditTool.svelte
+index 7ce0d60..3ab7fb9 100644
+--- a/src/lib/components/workspace/Tools/EditTool.svelte
++++ b/src/lib/components/workspace/Tools/EditTool.svelte
+@@ -55 +55 @@
+-			// await goto('/workspace/tools');
++			// await goto('/chat/workspace/tools');
+@@ -67 +67 @@
+-				goto('/workspace/tools');
++				goto('/chat/workspace/tools');
+@@ -73 +73 @@
+-				goto('/workspace/tools');
++				goto('/chat/workspace/tools');
+diff --git a/src/lib/components/workspace/Tools/ToolkitEditor.svelte b/src/lib/components/workspace/Tools/ToolkitEditor.svelte
+index a389138..6437125 100644
+--- a/src/lib/components/workspace/Tools/ToolkitEditor.svelte
++++ b/src/lib/components/workspace/Tools/ToolkitEditor.svelte
+@@ -338 +338 @@ class Tools:
+-						goto('/workspace/tools');
++						goto('/chat/workspace/tools');
+diff --git a/src/lib/components/workspace/Workspace.svelte b/src/lib/components/workspace/Workspace.svelte
+index 3f31d48..2cb45f9 100644
+--- a/src/lib/components/workspace/Workspace.svelte
++++ b/src/lib/components/workspace/Workspace.svelte
+@@ -52 +52 @@
+-	$: if (loaded && $pageUrl.pathname.startsWith('/workspace')) {
++	$: if (loaded && $pageUrl.pathname.startsWith('/chat/workspace')) {
+@@ -97 +97 @@
+-				goto('/', { replaceState: true });
++				goto('/chat/', { replaceState: true });
+@@ -102 +102 @@
+-				goto('/', { replaceState: true });
++				goto('/chat/', { replaceState: true });
+@@ -107 +107 @@
+-				goto('/', { replaceState: true });
++				goto('/chat/', { replaceState: true });
+@@ -112 +112 @@
+-				goto('/', { replaceState: true });
++				goto('/chat/', { replaceState: true });
+@@ -114 +114 @@
+-				goto('/', { replaceState: true });
++				goto('/chat/', { replaceState: true });
+@@ -180 +180 @@
+-									href="/workspace/models"
++									href="/chat/workspace/models"
+@@ -198 +198 @@
+-									href="/workspace/knowledge"
++									href="/chat/workspace/knowledge"
+@@ -216 +216 @@
+-									href="/workspace/prompts"
++									href="/chat/workspace/prompts"
+@@ -234 +234 @@
+-									href="/workspace/skills"
++									href="/chat/workspace/skills"
+@@ -252 +252 @@
+-									href="/workspace/tools"
++									href="/chat/workspace/tools"
+diff --git a/src/lib/components/workspace/WorkspaceRedirect.svelte b/src/lib/components/workspace/WorkspaceRedirect.svelte
+index 547978f..64b3996 100644
+--- a/src/lib/components/workspace/WorkspaceRedirect.svelte
++++ b/src/lib/components/workspace/WorkspaceRedirect.svelte
+@@ -11 +11 @@
+-				goto('/workspace/models', { replaceState: true });
++				goto('/chat/workspace/models', { replaceState: true });
+@@ -13 +13 @@
+-				goto('/workspace/knowledge', { replaceState: true });
++				goto('/chat/workspace/knowledge', { replaceState: true });
+@@ -15 +15 @@
+-				goto('/workspace/prompts', { replaceState: true });
++				goto('/chat/workspace/prompts', { replaceState: true });
+@@ -17 +17 @@
+-				goto('/workspace/tools', { replaceState: true });
++				goto('/chat/workspace/tools', { replaceState: true });
+@@ -19 +19 @@
+-				goto('/workspace/skills', { replaceState: true });
++				goto('/chat/workspace/skills', { replaceState: true });
+@@ -21 +21 @@
+-				goto('/', { replaceState: true });
++				goto('/chat/', { replaceState: true });
+@@ -24 +24 @@
+-			goto('/workspace/models', { replaceState: true });
++			goto('/chat/workspace/models', { replaceState: true });
+diff --git a/src/lib/constants.ts b/src/lib/constants.ts
+index 9d45f56..5357e3f 100644
+--- a/src/lib/constants.ts
++++ b/src/lib/constants.ts
+@@ -10 +10 @@ export const WEBUI_HOSTNAME = '';
+-export const WEBUI_BASE_URL = '';
++export const WEBUI_BASE_URL = '/chat';
+diff --git a/src/lib/i18n/locales/zh-CN/translation.json b/src/lib/i18n/locales/zh-CN/translation.json
+index 9a0d8cd..204ca6b 100644
+--- a/src/lib/i18n/locales/zh-CN/translation.json
++++ b/src/lib/i18n/locales/zh-CN/translation.json
+@@ -5031 +5031 @@
+-	"Video Generation": "",
++	"Video Generation": "视频生成",
+diff --git a/src/lib/utils/tether.ts b/src/lib/utils/tether.ts
+index 4add966..a430dbf 100644
+--- a/src/lib/utils/tether.ts
++++ b/src/lib/utils/tether.ts
+@@ -43 +43 @@ export function applyTetherToken(access: { token: string; expiresAt: number | nu
+-			if (location.pathname.endsWith('/auth')) await goto('/');
++			if (location.pathname.endsWith('/auth')) await goto('/chat/');
+@@ -105 +105 @@ export async function initializeTether(fetcher: typeof fetch): Promise<() => voi
+-			void goto('/').catch((error) => complete(error.message || 'Could not open chat.'));
++			void goto('/chat/').catch((error) => complete(error.message || 'Could not open chat.'));
+diff --git a/src/routes/(app)/+layout.svelte b/src/routes/(app)/+layout.svelte
+index 6013fd4..9b2ae76 100644
+--- a/src/routes/(app)/+layout.svelte
++++ b/src/routes/(app)/+layout.svelte
+@@ -221 +221 @@
+-		await goto(`/auth?redirect=${encodeURIComponent(currentUrl)}`);
++		await goto(`/chat/auth?redirect=${encodeURIComponent(currentUrl)}`);
+@@ -248 +248 @@
+-			await goto(`/c/${nextChat.id}`);
++			await goto(`/chat/c/${nextChat.id}`);
+@@ -363 +363 @@
+-					await goto('/');
++					await goto('/chat/');
+@@ -399 +399 @@
+-		if ($user?.role === 'admin' && ($settings?.showChangelog ?? true)) {
++		if (false && $user?.role === 'admin' && ($settings?.showChangelog ?? true)) {
+diff --git a/src/routes/(app)/admin/+layout.svelte b/src/routes/(app)/admin/+layout.svelte
+index 13c3052..247241d 100644
+--- a/src/routes/(app)/admin/+layout.svelte
++++ b/src/routes/(app)/admin/+layout.svelte
+@@ -17 +17 @@
+-			await goto('/', { replaceState: true });
++			await goto('/chat/', { replaceState: true });
+@@ -22 +22 @@
+-			await goto('/admin', { replaceState: true });
++			await goto('/chat/admin', { replaceState: true });
+@@ -76 +76 @@
+-							href="/admin">{$i18n.t('Users')}</a
++							href="/chat/admin">{$i18n.t('Users')}</a
+@@ -84 +84 @@
+-							href="/admin/evaluations">{$i18n.t('Evaluations')}</a
++							href="/chat/admin/evaluations">{$i18n.t('Evaluations')}</a
+@@ -93 +93 @@
+-								href="/admin/functions">{$i18n.t('Functions')}</a
++								href="/chat/admin/functions">{$i18n.t('Functions')}</a
+@@ -102 +102 @@
+-							href="/admin/settings"
++							href="/chat/admin/settings"
+diff --git a/src/routes/(app)/admin/+page.svelte b/src/routes/(app)/admin/+page.svelte
+index c6aad81..dacefaf 100644
+--- a/src/routes/(app)/admin/+page.svelte
++++ b/src/routes/(app)/admin/+page.svelte
+@@ -6 +6 @@
+-		goto('/admin/users', { replaceState: true });
++		goto('/chat/admin/users', { replaceState: true });
+diff --git a/src/routes/(app)/admin/analytics/+page.svelte b/src/routes/(app)/admin/analytics/+page.svelte
+index 302f4c4..22717de 100644
+--- a/src/routes/(app)/admin/analytics/+page.svelte
++++ b/src/routes/(app)/admin/analytics/+page.svelte
+@@ -8 +8 @@
+-			goto('/admin', { replaceState: true });
++			goto('/chat/admin', { replaceState: true });
+@@ -10 +10 @@
+-			goto('/?settings=admin%3Aanalytics', { replaceState: true });
++			goto('/chat/?settings=admin%3Aanalytics', { replaceState: true });
+diff --git a/src/routes/(app)/admin/analytics/[tab]/+page.svelte b/src/routes/(app)/admin/analytics/[tab]/+page.svelte
+index 302f4c4..22717de 100644
+--- a/src/routes/(app)/admin/analytics/[tab]/+page.svelte
++++ b/src/routes/(app)/admin/analytics/[tab]/+page.svelte
+@@ -8 +8 @@
+-			goto('/admin', { replaceState: true });
++			goto('/chat/admin', { replaceState: true });
+@@ -10 +10 @@
+-			goto('/?settings=admin%3Aanalytics', { replaceState: true });
++			goto('/chat/?settings=admin%3Aanalytics', { replaceState: true });
+diff --git a/src/routes/(app)/admin/evaluations/+page.svelte b/src/routes/(app)/admin/evaluations/+page.svelte
+index 8913071..6ad42fe 100644
+--- a/src/routes/(app)/admin/evaluations/+page.svelte
++++ b/src/routes/(app)/admin/evaluations/+page.svelte
+@@ -6 +6 @@
+-		goto('/admin/evaluations/leaderboard', { replaceState: true });
++		goto('/chat/admin/evaluations/leaderboard', { replaceState: true });
+diff --git a/src/routes/(app)/admin/functions/+page.svelte b/src/routes/(app)/admin/functions/+page.svelte
+index bb38a08..20b4b18 100644
+--- a/src/routes/(app)/admin/functions/+page.svelte
++++ b/src/routes/(app)/admin/functions/+page.svelte
+@@ -11 +11 @@
+-			await goto('/admin', { replaceState: true });
++			await goto('/chat/admin', { replaceState: true });
+diff --git a/src/routes/(app)/admin/functions/create/+page.svelte b/src/routes/(app)/admin/functions/create/+page.svelte
+index 313446c..0054cb1 100644
+--- a/src/routes/(app)/admin/functions/create/+page.svelte
++++ b/src/routes/(app)/admin/functions/create/+page.svelte
+@@ -56 +56 @@
+-			await goto('/admin/functions');
++			await goto('/chat/admin/functions');
+@@ -62 +62 @@
+-			goto('/admin', { replaceState: true });
++			goto('/chat/admin', { replaceState: true });
+diff --git a/src/routes/(app)/admin/functions/edit/+page.svelte b/src/routes/(app)/admin/functions/edit/+page.svelte
+index 0a94bc8..061f5bd 100644
+--- a/src/routes/(app)/admin/functions/edit/+page.svelte
++++ b/src/routes/(app)/admin/functions/edit/+page.svelte
+@@ -62 +62 @@
+-			goto('/admin', { replaceState: true });
++			goto('/chat/admin', { replaceState: true });
+@@ -72 +72 @@
+-				goto('/admin/functions');
++				goto('/chat/admin/functions');
+diff --git a/src/routes/(app)/admin/settings/+page.svelte b/src/routes/(app)/admin/settings/+page.svelte
+index e015a1c..881d805 100644
+--- a/src/routes/(app)/admin/settings/+page.svelte
++++ b/src/routes/(app)/admin/settings/+page.svelte
+@@ -6 +6 @@
+-		goto('/?settings=admin%3Ageneral', { replaceState: true });
++		goto('/chat/?settings=admin%3Ageneral', { replaceState: true });
+diff --git a/src/routes/(app)/admin/settings/[tab]/+page.svelte b/src/routes/(app)/admin/settings/[tab]/+page.svelte
+index 440fee4..7cb0989 100644
+--- a/src/routes/(app)/admin/settings/[tab]/+page.svelte
++++ b/src/routes/(app)/admin/settings/[tab]/+page.svelte
+@@ -15 +15 @@
+-		goto(`/?${params.toString()}`, { replaceState: true });
++		goto(`/chat/?${params.toString()}`, { replaceState: true });
+diff --git a/src/routes/(app)/admin/users/+page.svelte b/src/routes/(app)/admin/users/+page.svelte
+index ebf29a7..b8fd952 100644
+--- a/src/routes/(app)/admin/users/+page.svelte
++++ b/src/routes/(app)/admin/users/+page.svelte
+@@ -6 +6 @@
+-		await goto('/admin/users/overview', { replaceState: true });
++		await goto('/chat/admin/users/overview', { replaceState: true });
+diff --git a/src/routes/(app)/notes/+layout.svelte b/src/routes/(app)/notes/+layout.svelte
+index 01ed3c7..9da40a6 100644
+--- a/src/routes/(app)/notes/+layout.svelte
++++ b/src/routes/(app)/notes/+layout.svelte
+@@ -18 +18 @@
+-			goto('/');
++			goto('/chat/');
+diff --git a/src/routes/(app)/workspace/functions/create/+page.svelte b/src/routes/(app)/workspace/functions/create/+page.svelte
+index 932d288..657c7c4 100644
+--- a/src/routes/(app)/workspace/functions/create/+page.svelte
++++ b/src/routes/(app)/workspace/functions/create/+page.svelte
+@@ -6 +6 @@
+-		goto('/admin/functions/create', { replaceState: true });
++		goto('/chat/admin/functions/create', { replaceState: true });
+diff --git a/src/routes/(app)/workspace/tools/+page.svelte b/src/routes/(app)/workspace/tools/+page.svelte
+index bffba3d..86059e8 100644
+--- a/src/routes/(app)/workspace/tools/+page.svelte
++++ b/src/routes/(app)/workspace/tools/+page.svelte
+@@ -10 +10 @@
+-			goto('/workspace', { replaceState: true });
++			goto('/chat/workspace', { replaceState: true });
+diff --git a/src/routes/+layout.svelte b/src/routes/+layout.svelte
+index 4c4f0e2..fb0c8fd 100644
+--- a/src/routes/+layout.svelte
++++ b/src/routes/+layout.svelte
+@@ -191 +191 @@
+-		const _socket = io(`${WEBUI_BASE_URL}` || undefined, {
++		const _socket = io(undefined, {
+@@ -196 +196 @@
+-			path: '/ws/socket.io',
++			path: '/chat/ws/socket.io',
+@@ -518 +518 @@
+-						goto('/calendar');
++						goto('/chat/calendar');
+@@ -594 +594 @@
+-								goto(`/c/${event.chat_id}`);
++								goto(`/chat/c/${event.chat_id}`);
+@@ -855 +855 @@
+-			await goto('/');
++			await goto('/chat/');
+@@ -1185 +1185 @@
+-			await goto(`/error`);
++			await goto(`/chat/error`);
+@@ -1287 +1287 @@
+-		href="/opensearch.xml"
++		href="/chat/opensearch.xml"
+diff --git a/src/routes/auth/sessions/[id]/+page.svelte b/src/routes/auth/sessions/[id]/+page.svelte
+index 81b9191..786575d 100644
+--- a/src/routes/auth/sessions/[id]/+page.svelte
++++ b/src/routes/auth/sessions/[id]/+page.svelte
+@@ -28 +28 @@
+-					await goto('/auth?redirect=' + encodeURIComponent(continuation));
++					await goto('/chat/auth?redirect=' + encodeURIComponent(continuation));
+diff --git a/src/routes/error/+page.svelte b/src/routes/error/+page.svelte
+index 89b3841..47df64b 100644
+--- a/src/routes/error/+page.svelte
++++ b/src/routes/error/+page.svelte
+@@ -14 +14 @@
+-		if ($config) return goto('/');
++		if ($config) return goto('/chat/');
+diff --git a/src/routes/s/[id]/+page.svelte b/src/routes/s/[id]/+page.svelte
+index 1fd99a4..c580056 100644
+--- a/src/routes/s/[id]/+page.svelte
++++ b/src/routes/s/[id]/+page.svelte
+@@ -75 +75 @@
+-			await goto('/');
++			await goto('/chat/');
+@@ -77 +77 @@
+-			await goto(`/auth?redirect=${encodeURIComponent($page.url.pathname)}`);
++			await goto(`/chat/auth?redirect=${encodeURIComponent($page.url.pathname)}`);
+@@ -119 +119 @@
+-			await goto(`/c/${chat.id}${$page.url.search}`, { replaceState: true });
++			await goto(`/chat/c/${chat.id}${$page.url.search}`, { replaceState: true });
+@@ -174 +174 @@
+-				await goto(`/c/${result.id}`);
++				await goto(`/chat/c/${result.id}`);
+@@ -200 +200 @@
+-			goto(`/c/${res.id}`);
++			goto(`/chat/c/${res.id}`);
+diff --git a/src/routes/watch/+page.svelte b/src/routes/watch/+page.svelte
+index 78eab5b..dc0fad2 100644
+--- a/src/routes/watch/+page.svelte
++++ b/src/routes/watch/+page.svelte
+@@ -16 +16 @@
+-			goto(`/?youtube=${encodeURIComponent(videoId)}`);
++			goto(`/chat/?youtube=${encodeURIComponent(videoId)}`);
+@@ -19 +19 @@
+-			goto('/');
++			goto('/chat/');
+diff --git a/svelte.config.js b/svelte.config.js
+index 80e37b4..996a127 100644
+--- a/svelte.config.js
++++ b/svelte.config.js
+@@ -11,0 +12 @@ const config = {
++		paths: { base: '/chat' },
