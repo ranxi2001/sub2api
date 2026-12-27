@@ -896,7 +896,7 @@ describe('admin UsageView errors tab filter forwarding', () => {
     vi.advanceTimersByTime(120)
     await flushPromises()
     return wrapper
-  }
+  })
 
   const deferErrorList = () => {
     type Page = { items: { id: number }[]; total: number }

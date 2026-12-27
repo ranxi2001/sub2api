@@ -65,8 +65,6 @@
   "pnpm": {
     "overrides": {
       "js-cookie": "3.0.7",
-      "follow-redirects@<1.16.2": "1.16.2",
-      "source-map-js@<1.2.2": "1.2.2",
       "form-data@<4.0.6": ">=4.0.6",
       "postcss@<8.5.18": ">=8.5.18",
       "dompurify@<3.5.0": ">=3.5.0",
