@@ -47,6 +47,7 @@ func sendUpstreamRoute(account *Account, req *http.Request, cfg *config.Config, 
 		}
 	}
 	req = req.WithContext(context.WithValue(req.Context(), upstreamRouteSentKey{}, failoverProtocol(req)))
+	recordRoutedUpstreamEndpoint(req)
 	if err := route.rewrite(req, account.GetCredential("api_key"), validateURL); err != nil {
 		return nil, err
 	}

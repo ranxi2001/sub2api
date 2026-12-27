@@ -118,6 +118,22 @@ export function findUpstreamRouteProblem(rows: UpstreamRouteRow[]): { index: num
   return null
 }
 
+const isImageModel = (model: string) => /image|banana/i.test(model)
+
+/**
+ * The formats an earlier rule for all models takes away from a rule. A rule for
+ * every format is the usual last resort, so it only counts when nothing is left.
+ */
+export function shadowedFormats(rows: UpstreamRouteRow[], index: number): APIFormat[] {
+  const row = rows[index]
+  const models = splitModels(row.models)
+  const image = models.length > 0 && models.every(isImageModel)
+  const formats = (row.from.length ? row.from : API_FORMATS).filter(from => convertsAPIFormat(from, row.to, image))
+  const taken = formats.filter(from => rows.slice(0, index).some(earlier =>
+    !splitModels(earlier.models).length && (!earlier.from.length || earlier.from.includes(from)) && convertsAPIFormat(from, earlier.to, image)))
+  return row.from.length || taken.length === formats.length ? taken : []
+}
+
 /** Case-insensitive; * matches any run of characters. Keep in step with matchModelWildcard. */
 function matchesModel(pattern: string, model: string): boolean {
   const parts = pattern.toLowerCase().split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
@@ -131,7 +147,7 @@ function matchesModel(pattern: string, model: string): boolean {
  */
 export function resolveUpstreamRoute(rows: UpstreamRouteRow[], from: APIFormat, model = ''): { index: number; to: APIFormat } | null {
   const name = model.trim()
-  const image = /image|banana/i.test(name)
+  const image = isImageModel(name)
   const index = rows.findIndex(row => {
     const models = splitModels(row.models)
     return (!models.length || (name !== '' && models.some(pattern => matchesModel(pattern, name)))) &&

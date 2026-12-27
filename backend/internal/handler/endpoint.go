@@ -347,6 +347,11 @@ func GetInboundEndpoint(c *gin.Context) string {
 // 仅在没有任何实际出站记录时才回退到 DeriveUpstreamEndpoint，且推导值只是
 // 兜底，不代表真实出站。
 func GetUpstreamEndpoint(c *gin.Context, platform string) string {
+	// An account route converts below the forwarders, so it knows the endpoint
+	// that was really called.
+	if endpoint := service.RoutedUpstreamEndpoint(c); endpoint != "" {
+		return endpoint
+	}
 	// 实际 forwarder 在发送前写入的端点拥有最高优先级，对所有平台生效
 	// （含 composite 组与 api_protocol adaptive 的真实 path）。
 	if endpoint := service.GetOpsUpstreamEndpoint(c); endpoint != "" {

@@ -1128,6 +1128,7 @@ export default {
         resultDefault: '按账号原来的方式',
         resultSame: '原样转发',
         resultConvert: '转换成 {format}',
+        shadowed: '前面有一条不限模型的规则，已经接走了 {formats} 的请求，这一条对它们不生效。把这条上移即可。',
         fixProblems: '上游接口规则有误，请先改正标红的规则',
         problems: {
           conversion: '这两种接口之间不能转换。OpenAI Images 只能和 Gemini 生图互转。',

@@ -7,6 +7,7 @@ import {
   findUpstreamRouteProblem,
   readUpstreamRoutes,
   resolveUpstreamRoute,
+  shadowedFormats,
   supportsUpstreamRoutes
 } from '../upstreamRoutes'
 
@@ -56,6 +57,20 @@ describe('upstream routes', () => {
     expect(resolveUpstreamRoute(rows, 'openai_images', 'gpt-4')).toBeNull()
     const images = [emptyUpstreamRoute({ from: ['gemini', 'openai_images'], models: '*image*', to: 'openai_images' })]
     expect(resolveUpstreamRoute(images, 'gemini', 'gemini-3-pro-image')).toEqual({ index: 0, to: 'openai_images' })
+  })
+
+  it('finds rules that an earlier general rule makes useless', () => {
+    const general = emptyUpstreamRoute({ from: ['responses', 'gemini'], to: 'chat_completions' })
+    const at = (row: Parameters<typeof emptyUpstreamRoute>[0]) => shadowedFormats([general, emptyUpstreamRoute(row)], 1)
+    expect(at({ from: ['responses', 'anthropic'], models: 'gpt-*', to: 'same' })).toEqual(['responses'])
+    expect(at({ to: 'chat_completions' }), 'a last resort for the remaining formats').toEqual([])
+    expect(at({ from: ['gemini', 'openai_images'], models: '*image*, *banana*', to: 'gemini' }), 'pictures skip text conversions').toEqual([])
+    expect(shadowedFormats([emptyUpstreamRoute({ models: 'gpt-*' }), general], 1)).toEqual([])
+    expect(shadowedFormats([emptyUpstreamRoute({ to: 'same' }), emptyUpstreamRoute({ to: 'gemini' })], 1)).toEqual([...API_FORMATS])
+    for (const build of Object.values(UPSTREAM_ROUTE_TEMPLATES)) {
+      const rows = build()
+      expect(rows.flatMap((_, index) => shadowedFormats(rows, index))).toEqual([])
+    }
   })
 
   it('ships templates the server accepts', () => {

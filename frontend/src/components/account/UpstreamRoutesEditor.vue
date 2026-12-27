@@ -111,6 +111,9 @@
         <p v-if="problem?.index === index" class="text-xs text-red-600 dark:text-red-400" role="alert">
           {{ t(`admin.accounts.upstreamRoutes.problems.${problem.problem}`) }}
         </p>
+        <p v-else-if="shadowed[index].length" class="text-xs text-amber-700 dark:text-amber-300" :data-testid="`upstream-route-${index}-shadowed`">
+          {{ t('admin.accounts.upstreamRoutes.shadowed', { formats: shadowed[index].map(format => API_FORMAT_LABELS[format]).join(', ') }) }}
+        </p>
       </li>
     </ol>
     <p v-else class="rounded-lg border border-dashed border-gray-200 px-3 py-2 text-xs text-gray-500 dark:border-dark-600 dark:text-gray-400">
@@ -173,6 +176,7 @@ import {
   emptyUpstreamRoute,
   findUpstreamRouteProblem,
   resolveUpstreamRoute,
+  shadowedFormats,
   type APIFormat,
   type UpstreamRouteRow
 } from '@/utils/upstreamRoutes'
@@ -193,6 +197,7 @@ const template = ref('')
 const getRowKey = createStableObjectKeyResolver<UpstreamRouteRow>('upstream-route')
 const full = computed(() => props.modelValue.length >= MAX_UPSTREAM_ROUTES)
 const problem = computed(() => findUpstreamRouteProblem(props.modelValue))
+const shadowed = computed(() => props.modelValue.map((_, index) => shadowedFormats(props.modelValue, index)))
 const previewModel = ref('')
 const results = computed(() => API_FORMATS.map(from => ({ from, route: resolveUpstreamRoute(props.modelValue, from, previewModel.value) })))
 const hiddenRules = computed(() => !previewModel.value.trim() && props.modelValue.some(row => row.models.trim()))

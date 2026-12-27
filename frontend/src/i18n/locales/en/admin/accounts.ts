@@ -1004,6 +1004,7 @@ export default {
         resultDefault: 'Forwarded as before',
         resultSame: 'Forwarded unchanged',
         resultConvert: 'Converted to {format}',
+        shadowed: 'An earlier rule for all models already takes {formats} requests, so this rule never applies to them. Move it up.',
         fixProblems: 'Fix the upstream API rules marked in red first',
         problems: {
           conversion: 'These APIs cannot be converted into each other. OpenAI Images only converts to and from Gemini images.',

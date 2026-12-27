@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai_compat"
+	"github.com/gin-gonic/gin"
 )
 
 const (
@@ -290,21 +293,79 @@ func matchModelWildcard(pattern, model string) bool {
 
 // ---- Request scope ----
 
-type clientAPIFormatKey struct{}
+type clientAPIRequestKey struct{}
+
+// clientAPIRequest belongs to one customer request.
+type clientAPIRequest struct {
+	format string
+	// endpoint is what the latest routed attempt called upstream. The route is
+	// applied below the forwarders, whose own records name the format they built.
+	endpoint atomic.Pointer[string]
+}
 
 // WithClientAPIFormat records the format the customer called. Bridges between
 // handlers change the body, never this value.
 func WithClientAPIFormat(ctx context.Context, format string) context.Context {
-	return context.WithValue(ctx, clientAPIFormatKey{}, format)
+	return context.WithValue(ctx, clientAPIRequestKey{}, &clientAPIRequest{format: format})
+}
+
+func clientAPIRequestFrom(ctx context.Context) *clientAPIRequest {
+	if ctx == nil {
+		return nil
+	}
+	request, _ := ctx.Value(clientAPIRequestKey{}).(*clientAPIRequest)
+	return request
 }
 
 func clientAPIFormat(ctx context.Context, fallback string) string {
-	if ctx != nil {
-		if format, _ := ctx.Value(clientAPIFormatKey{}).(string); format != "" {
-			return format
-		}
+	if request := clientAPIRequestFrom(ctx); request != nil && request.format != "" {
+		return request.format
 	}
 	return fallback
+}
+
+// RoutedUpstreamEndpoint returns the endpoint the latest attempt called along an
+// account route, or "" when no route applied.
+func RoutedUpstreamEndpoint(c *gin.Context) string {
+	if c == nil || c.Request == nil {
+		return ""
+	}
+	if request := clientAPIRequestFrom(c.Request.Context()); request != nil {
+		if endpoint := request.endpoint.Load(); endpoint != nil {
+			return *endpoint
+		}
+	}
+	return ""
+}
+
+func clearRoutedUpstreamEndpoint(c *gin.Context) {
+	if c == nil || c.Request == nil {
+		return
+	}
+	if request := clientAPIRequestFrom(c.Request.Context()); request != nil {
+		request.endpoint.Store(nil)
+	}
+}
+
+// recordRoutedUpstreamEndpoint expects the standard address, before a custom one
+// replaces it. Usage statistics group by this value, so it holds no model name.
+func recordRoutedUpstreamEndpoint(req *http.Request) {
+	request := clientAPIRequestFrom(req.Context())
+	if request == nil {
+		return
+	}
+	if strings.Contains(req.URL.Path, "/v1beta/models/") {
+		endpoint := "/v1beta/models"
+		request.endpoint.Store(&endpoint)
+		return
+	}
+	for _, path := range []string{"/chat/completions", "/responses", "/messages", "/images/generations", "/images/edits"} {
+		if strings.HasSuffix(req.URL.Path, path) {
+			endpoint := "/v1" + path
+			request.endpoint.Store(&endpoint)
+			return
+		}
+	}
 }
 
 // withUpstreamRoute returns a request-local copy of the account bound to its

@@ -290,6 +290,7 @@ func serveGeminiViaImages(c *gin.Context, model, path, contentType string, body 
 	requestmodel.ResetRequestBody(call, body)
 	writer := newImageBridgeWriter(client)
 	c.Request, c.Writer = call, writer
+	setActualUpstreamEndpoint(c, path) // Unless the forwarder knows better, as with OAuth accounts.
 	serve(c)
 	c.Request, c.Writer = original, client
 	writer.copyHeadersTo(client.Header())

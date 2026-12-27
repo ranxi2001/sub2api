@@ -71,6 +71,13 @@ describe('UpstreamRoutesEditor', () => {
     expect(wrapper.get('[data-testid="upstream-routes-result"]').text()).toContain('resultConvert {"format":"Responses"}')
   })
 
+  it('warns about a rule that never applies until it moves up', async () => {
+    const { wrapper } = mountEditor([emptyUpstreamRoute({ to: 'chat_completions' }), emptyUpstreamRoute({ from: ['responses'], models: 'gpt-5*', to: 'same' })])
+    expect(wrapper.get('[data-testid="upstream-route-1-shadowed"]').text()).toContain('Responses')
+    await wrapper.get('[data-testid="upstream-route-1"] button[title$="moveUp"]').trigger('click')
+    expect(wrapper.find('[data-testid$="-shadowed"]').exists()).toBe(false)
+  })
+
   it('shows where one model goes', async () => {
     const { wrapper } = mountEditor([emptyUpstreamRoute({ models: '*image*', to: 'gemini' })])
     const result = wrapper.get('[data-testid="upstream-routes-result"]')
