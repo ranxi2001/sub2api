@@ -23,7 +23,7 @@ const (
 	streamReadFailoverDelta   = `data: {"type":"response.output_text.delta","delta":"partial"}` + "\n\n"
 )
 
-var errStreamReadFailoverHTTP2 = errors.New("stream error: stream ID 5; INTERNAL_ERROR; received from peer")
+var errStreamReadFailoverHTTP2 = errors.New("stream error: stream ID 5; INTERNAL_ERROR")
 
 func newStreamReadFailoverContext(ctx context.Context, path string) (*gin.Context, *httptest.ResponseRecorder) {
 	gin.SetMode(gin.TestMode)
@@ -66,9 +66,9 @@ func TestChatStreamReadErrorBeforeOutputFailsOver(t *testing.T) {
 		keepalive int
 		code      string
 	}{
-		{"http2 reset, no event", "", errStreamReadFailoverHTTP2, 0, OpenAIUpstreamHTTP2StreamErrorCode},
-		{"http2 reset, buffered role chunk", streamReadFailoverCreated, errStreamReadFailoverHTTP2, 0, OpenAIUpstreamHTTP2StreamErrorCode},
-		{"http2 reset, keepalive loop", streamReadFailoverCreated, errStreamReadFailoverHTTP2, 30, OpenAIUpstreamHTTP2StreamErrorCode},
+		{"http2 read error, no event", "", errStreamReadFailoverHTTP2, 0, OpenAIUpstreamHTTP2StreamErrorCode},
+		{"http2 read error, buffered role chunk", streamReadFailoverCreated, errStreamReadFailoverHTTP2, 0, OpenAIUpstreamHTTP2StreamErrorCode},
+		{"http2 read error, keepalive loop", streamReadFailoverCreated, errStreamReadFailoverHTTP2, 30, OpenAIUpstreamHTTP2StreamErrorCode},
 		{"unexpected EOF", streamReadFailoverCreated, io.ErrUnexpectedEOF, 0, OpenAIUpstreamStreamReadErrorCode},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

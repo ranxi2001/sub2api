@@ -125,13 +125,6 @@ func projectOpenAIOAuthReasoningMetadata(body []byte) ([]byte, error) {
 	return sjson.SetRawBytes(body, "input", encoded)
 }
 
-func normalizeOpenAIResponsesReasoningContentReplayProtected(body []byte, protected bool) ([]byte, bool, error) {
-	if protected {
-		return body, false, nil
-	}
-	return normalizeOpenAIResponsesReasoningContentReplay(body)
-}
-
 func normalizeOpenAIAPIKeyStoreFalseReasoningReplayProtected(body []byte, knownStoreFalse, protected bool) ([]byte, bool, error) {
 	if protected {
 		return body, false, nil

@@ -371,6 +371,12 @@ type ResponsesRequest struct {
 	Stop json.RawMessage `json:"stop,omitempty"`
 }
 
+func (req *ResponsesRequest) UnmarshalJSON(data []byte) error {
+	type wire ResponsesRequest
+	req.chatInputAudio = nil
+	return json.Unmarshal(data, (*wire)(req))
+}
+
 // DeepSeekRequestFields have the same object representation in all three protocols.
 type DeepSeekRequestFields struct {
 	SafetyCheck json.RawMessage `json:"safety_check,omitempty"`

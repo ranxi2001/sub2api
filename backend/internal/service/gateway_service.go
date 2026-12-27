@@ -1781,7 +1781,7 @@ func (s *GatewayService) listModelCatalogAccounts(ctx context.Context, groupID *
 // GetAvailableModels uses the same platform pool as OpenAI-compatible scheduling.
 // Group allowlists and channel restrictions still apply after the catalog lookup.
 func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64, platform string) []string {
-	legacy := s.cachedAvailableModels(ctx, groupID, platform)
+	legacy := s.cachedAvailableModels(ctx, groupID, platform, simpleModeAccountScope(ctx, s.cfg) && domain.UsesOpenAIGateway(platform))
 	catalog, err := s.readGatewayModelCatalog(ctx, groupID, platform)
 	if err != nil {
 		return legacy
@@ -1799,13 +1799,19 @@ func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64,
 // by resolveCompositeModelOwnership: account-derived models only, without the
 // shared catalog direct-model merge applied by GetAvailableModels.
 func (s *GatewayService) GetCompositePlatformModels(ctx context.Context, groupID *int64, platform string) []string {
-	return s.cachedAvailableModels(ctx, groupID, platform)
+	return s.cachedAvailableModels(ctx, groupID, platform, false)
 }
 
-func (s *GatewayService) cachedAvailableModels(ctx context.Context, groupID *int64, platform string) []string {
+func (s *GatewayService) cachedAvailableModels(ctx context.Context, groupID *int64, platform string, shared bool) []string {
+	listAccounts := func() ([]Account, error) {
+		if shared {
+			return s.accountRepo.ListSchedulableByPlatform(ctx, platform)
+		}
+		return s.listModelCatalogAccounts(ctx, groupID)
+	}
 	// The shared catalog is keyed by group/platform, not by account policy.
 	if len(apiKeyAccountIDs(ctx)) > 0 {
-		accounts, err := s.listModelCatalogAccounts(ctx, groupID)
+		accounts, err := listAccounts()
 		if err != nil {
 			return []string{}
 		}
@@ -1821,15 +1827,15 @@ func (s *GatewayService) cachedAvailableModels(ctx context.Context, groupID *int
 	s.modelCatalogMu.RUnlock()
 	if s.modelsListCache != nil {
 		if cached, found := s.modelsListCache.Get(cacheKey); found {
-			if models, ok := cached.([]string); ok {
+			if entry, ok := cached.(modelsListCacheEntry); ok && entry.shared == shared {
 				modelsListCacheHitTotal.Add(1)
-				return cloneModelCatalogSlice(models)
+				return cloneModelCatalogSlice(entry.models)
 			}
 		}
 	}
 	modelsListCacheMissTotal.Add(1)
 
-	accounts, err := s.listModelCatalogAccounts(ctx, groupID)
+	accounts, err := listAccounts()
 	if err != nil || len(accounts) == 0 {
 		return nil
 	}
@@ -1838,7 +1844,7 @@ func (s *GatewayService) cachedAvailableModels(ctx context.Context, groupID *int
 	s.modelCatalogMu.RLock()
 	defer s.modelCatalogMu.RUnlock()
 	if s.modelsListCache != nil && generation == s.modelsListGeneration {
-		s.modelsListCache.Set(cacheKey, cloneModelCatalogSlice(models), s.modelsListCacheTTL)
+		s.modelsListCache.Set(cacheKey, modelsListCacheEntry{models: cloneModelCatalogSlice(models), shared: shared}, s.modelsListCacheTTL)
 		modelsListCacheStoreTotal.Add(1)
 	}
 	return models

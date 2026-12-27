@@ -937,10 +937,10 @@ func normalizeOpenAIResponsesReasoningContentReplay(body []byte) ([]byte, bool, 
 	if !input.IsArray() {
 		return body, false, nil
 	}
-	return normalizeOpenAIResponsesReasoningContentReplayWithInput(body, input)
+	return normalizeOpenAIResponsesReasoningContentReplayWithInput(body, input, true)
 }
 
-func normalizeOpenAIResponsesReasoningContentReplayWithInput(body []byte, input gjson.Result) ([]byte, bool, error) {
+func normalizeOpenAIResponsesReasoningContentReplayWithInput(body []byte, input gjson.Result, stripContent bool) ([]byte, bool, error) {
 	if !input.IsArray() {
 		return body, false, nil
 	}
@@ -955,7 +955,7 @@ func normalizeOpenAIResponsesReasoningContentReplayWithInput(body []byte, input 
 			return true
 		}
 		content := item.Get("content")
-		if item.Get("status").Exists() || (content.IsArray() && gjsonArrayHasElements(content)) {
+		if item.Get("status").Exists() || (stripContent && content.IsArray() && gjsonArrayHasElements(content)) {
 			needsNormalization = true
 			return false
 		}
@@ -986,7 +986,7 @@ func normalizeOpenAIResponsesReasoningContentReplayWithInput(body []byte, input 
 			changed = true
 		}
 		content, ok := item["content"].([]any)
-		if !ok || len(content) == 0 {
+		if !stripContent || !ok || len(content) == 0 {
 			continue
 		}
 		delete(item, "content")
@@ -2058,8 +2058,9 @@ func normalizeOpenAIResponsesCompatibilityBodyWithOptions(body []byte, account *
 		normalized = next
 		changed = true
 	}
-	if !opts.PreserveInput && shouldNormalizeOpenAIResponsesReasoningContentReplay(account) {
-		if next, normalizedReasoningContent, err := normalizeOpenAIResponsesReasoningContentReplay(normalized); err != nil {
+	if !opts.PreserveInput {
+		input := parseRawJSONView(normalized).Get("input")
+		if next, normalizedReasoningContent, err := normalizeOpenAIResponsesReasoningContentReplayWithInput(normalized, input, shouldNormalizeOpenAIResponsesReasoningContentReplay(account)); err != nil {
 			return body, false, err
 		} else if normalizedReasoningContent {
 			normalized = next

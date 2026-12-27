@@ -89,10 +89,14 @@ func TestOpenAIRequestScoped403PreservesRequestFailover(t *testing.T) {
 				context.Background(), ctx, h.account,
 				newOpenAIUpstreamErrorResponse(http.StatusForbidden, body), []byte(body), "", "test-model",
 			)
-			require.NotNil(t, failover, "only credential penalties change, not the current request's failover")
-			require.Equal(t, http.StatusForbidden, failover.StatusCode)
-			require.Equal(t, body, string(failover.ResponseBody))
-			require.False(t, failover.RetryableOnSameAccount)
+			if body == relayContentPolicy403 {
+				require.Nil(t, failover, "a content safety refusal must not be replayed on another account")
+			} else {
+				require.NotNil(t, failover, "expected request failover for %s", body)
+				require.Equal(t, http.StatusForbidden, failover.StatusCode)
+				require.Equal(t, body, string(failover.ResponseBody))
+				require.False(t, failover.RetryableOnSameAccount)
+			}
 			require.Nil(t, GetOpsCyberPolicy(ctx), "an entitlement denial must not become a user cyber_policy violation")
 			h.requireNoAccountPenalty(t)
 			require.False(t, gateway.isOpenAIAccountRuntimeBlocked(h.account))

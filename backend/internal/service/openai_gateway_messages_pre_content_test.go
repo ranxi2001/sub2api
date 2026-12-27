@@ -76,8 +76,8 @@ func TestForwardAsAnthropic_PreContentReadErrorFailsOver(t *testing.T) {
 		keepalive int
 		code      string
 	}{
-		{"http2 reset", errStreamReadFailoverHTTP2, 0, OpenAIUpstreamHTTP2StreamErrorCode},
-		{"http2 reset, keepalive loop", errStreamReadFailoverHTTP2, 30, OpenAIUpstreamHTTP2StreamErrorCode},
+		{"http2 read error", errStreamReadFailoverHTTP2, 0, OpenAIUpstreamHTTP2StreamErrorCode},
+		{"http2 read error, keepalive loop", errStreamReadFailoverHTTP2, 30, OpenAIUpstreamHTTP2StreamErrorCode},
 		{"unexpected EOF", io.ErrUnexpectedEOF, 0, OpenAIUpstreamStreamReadErrorCode},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

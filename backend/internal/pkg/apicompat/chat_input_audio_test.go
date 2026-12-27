@@ -185,6 +185,28 @@ func TestChatInputAudioTrustCannotBeForgedOrSerialized(t *testing.T) {
 	check(converted, []string{"audio/wav", "application/pdf", "audio/wav", "application/pdf"})
 }
 
+func TestChatInputAudioGeminiCarrierRequiresOriginalPart(t *testing.T) {
+	var chat ChatCompletionsRequest
+	require.NoError(t, json.Unmarshal([]byte(`{"model":"gemini-3.1-pro-high","messages":[{"role":"user","content":[{"type":"file","file":{"file_data":"data:audio/wav;base64,YXVkaW8="}},{"type":"input_audio","input_audio":{"format":"wav","data":"YXVkaW8="}}]}]}`), &chat))
+	request, err := ChatCompletionsToResponsesForGemini(&chat)
+	require.NoError(t, err)
+	check := func(want string) {
+		t.Helper()
+		converted, err := ResponsesToAnthropicRequestWithOptions(request, ResponsesToAnthropicOptions{GeminiAudioCarrier: true})
+		require.NoError(t, err)
+		var parts []AnthropicContentBlock
+		require.NoError(t, json.Unmarshal(converted.Messages[0].Content, &parts))
+		require.Len(t, parts, 2)
+		require.Equal(t, "document", parts[0].Type)
+		require.Equal(t, want, parts[1].Type)
+	}
+	check("image")
+	encoded, err := json.Marshal(request)
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(encoded, request))
+	check("document")
+}
+
 func TestChatInputAudioDoesNotValidateNonAudioSiblings(t *testing.T) {
 	for _, content := range []string{`[null]`, `[{"type":"text","text":null}]`, `[{"type":"file","file":null}]`, `[{"type":"image_url","image_url":{}}]`, `[{"type":"unknown"}]`} {
 		t.Run(content, func(t *testing.T) {

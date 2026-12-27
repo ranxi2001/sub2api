@@ -12,7 +12,8 @@ import (
 // ResponsesToAnthropicOptions separates actual Anthropic targets from callers
 // that use Anthropic blocks only as an intermediate representation.
 type ResponsesToAnthropicOptions struct {
-	PreserveFileIDs bool
+	PreserveFileIDs    bool
+	GeminiAudioCarrier bool
 	// StrictMedia validates MIME and encoding for an actual Anthropic target.
 	// Leave false when these blocks are only an intermediate representation.
 	StrictMedia bool
@@ -319,7 +320,7 @@ func convertResponsesInputToAnthropicWithOptions(instructions string, inputRaw j
 
 	for itemIndex, item := range items {
 		var audioParts map[int]string
-		if len(audioInputs) > 0 {
+		if opts.GeminiAudioCarrier && !opts.NativeTarget && !opts.StrictMedia && item.Role == "user" && len(audioInputs) > 0 {
 			audioParts = audioInputs[0][itemIndex]
 		}
 		if item.Role == "assistant" || item.Type == "function_call" || item.Type == "reasoning" {
@@ -443,7 +444,7 @@ func convertResponsesInputToAnthropicWithOptions(instructions string, inputRaw j
 			if item.Content == nil {
 				continue
 			}
-			content, err := convertResponsesUserToAnthropicContent(item.Content, opts, audioParts)
+			content, err := convertResponsesUserToAnthropicContent(item.Content, opts)
 			if err != nil {
 				return nil, nil, err
 			}

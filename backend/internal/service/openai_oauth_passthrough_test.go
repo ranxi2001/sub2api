@@ -3030,7 +3030,7 @@ func TestOpenAIGatewayService_OAuthPassthrough_PopulatesUpstreamModel(t *testing
 			require.NoError(t, err)
 			require.NotNil(t, result)
 			require.Equal(t, "gpt-6.3-astra", result.Model)
-			require.Equal(t, "gpt-6.3-astra", result.UpstreamModel)
+			require.Empty(t, result.UpstreamModel)
 			require.Equal(t, "gpt-6.3-astra", result.UpstreamResponseModel)
 			opsModel, exists := c.Get(OpsUpstreamModelKey)
 			require.True(t, exists)

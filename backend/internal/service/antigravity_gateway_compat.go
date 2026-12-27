@@ -233,7 +233,7 @@ func convertAntigravityCompatResponsesToAnthropic(request *apicompat.ResponsesRe
 			request.Input = rewritten
 		}
 	}
-	return apicompat.ResponsesToAnthropicRequest(request)
+	return apicompat.ResponsesToAnthropicRequestWithOptions(request, apicompat.ResponsesToAnthropicOptions{GeminiAudioCarrier: true})
 }
 
 func preserveChatCompletionTokenLimit(request *apicompat.ChatCompletionsRequest, claudeRequest *apicompat.AnthropicRequest) {
@@ -364,7 +364,7 @@ func (s *AntigravityGatewayService) buildAntigravityCompatGeminiBody(
 	mappedModel string,
 ) ([]byte, error) {
 	if strings.HasPrefix(strings.ToLower(mappedModel), "gemini-") {
-		body, err := buildGeminiGenerateContent(claudeBody, mappedModel, false, nil)
+		body, err := buildGeminiGenerateContent(claudeBody, mappedModel, geminiHistoryOptions{inlinePDF: true}, nil)
 		if err != nil {
 			return nil, err
 		}

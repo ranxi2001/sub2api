@@ -806,12 +806,6 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 		}
 	}
 
-	if result != nil && result.ImageCount <= 0 {
-		if p := s.resolveOpenAIChannelPricing(ctx, billingModel, apiKey); p != nil && p.Mode == BillingModeImage {
-			return &CostBreakdown{BillingMode: string(BillingModeImage)}, nil
-		}
-	}
-
 	// Token path (optional search surcharge is additive — never replaces token cost).
 	var tokenCost *CostBreakdown
 	var lastErr error

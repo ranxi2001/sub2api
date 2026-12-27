@@ -21,7 +21,7 @@ func TestProbeOpenAIAPIKeyResponsesSupportCodexProbeHeaders(t *testing.T) {
 		name, baseURL, wantURL string
 		wantCodex              bool
 	}{
-		{"official endpoint omits Codex identity", "https://api.openai.com", "https://api.openai.com/v1/responses", false},
+		{"official endpoint uses forward identity without probe extras", "https://api.openai.com", "https://api.openai.com/v1/responses", false},
 		{"cascaded relay keeps Codex identity", "https://compat-upstream.example/v1", "https://compat-upstream.example/v1/responses", true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -65,7 +65,12 @@ func testProbeCodexHeaders(t *testing.T, baseURL, wantURL string, wantCodex bool
 	if wantCodex {
 		requireOpenAICodexProbeHeaders(t, upstream.lastReq.Header)
 	} else {
-		requireNoOpenAICodexProbeHeaders(t, upstream.lastReq.Header)
+		identity := resolveCodexOutboundIdentity(account.GetOpenAIUserAgent())
+		require.Equal(t, identity.userAgent, upstream.lastReq.UserAgent())
+		require.Equal(t, identity.originator, upstream.lastReq.Header.Get("Originator"))
+		require.Equal(t, identity.version, upstream.lastReq.Header.Get("Version"))
+		require.Empty(t, upstream.lastReq.Header.Get("OpenAI-Beta"))
+		require.Empty(t, upstream.lastReq.Header.Get("X-Codex-Window-ID"))
 	}
 	updates := <-updateCalls
 	require.Equal(t, true, updates[openai_compat.ExtraKeyResponsesSupported])

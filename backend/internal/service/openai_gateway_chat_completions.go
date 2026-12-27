@@ -499,48 +499,76 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	}
 
 	// 6. Build upstream request
-	upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
-	cancelUpstream := func() {}
-	if clientStream {
-		upstreamCtx, cancelUpstream = context.WithCancel(upstreamCtx)
-	}
-	defer cancelUpstream()
-	upstreamReq, err := s.buildUpstreamRequest(upstreamCtx, c, account, responsesBody, token, true, promptCacheKey, false)
-	releaseUpstreamCtx()
-	if err != nil {
-		return nil, fmt.Errorf("build upstream request: %w", err)
-	}
-
-	if promptCacheKey != "" {
-		if session := s.harvestPinnedSessionForModel(ctx, account, upstreamModel); session != "" {
-			upstreamReq.Header.Set("session_id", session)
-		} else {
-			apiKeyID := getAPIKeyIDFromContext(c)
-			sessionKey := promptCacheKey
-			if !compatPromptCacheTenantIsolated {
-				sessionKey = isolateOpenAIUpstreamSessionID(apiKeyID, codexAccountIdentitySource(c, account), promptCacheKey)
-			}
-			upstreamReq.Header.Set("session_id", generateSessionUUID(sessionKey))
-		}
-	}
-
 	// 7. Send request
 	proxyURL := ""
 	if account.ProxyID != nil && account.Proxy != nil {
 		proxyURL = account.Proxy.URL()
 	}
-	resp, err := s.doOpenAIUpstream(upstreamReq, proxyURL, account)
-	if err != nil {
-		return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
-	}
+	rejectedFieldRetryState := openAIResponsesRejectedFieldRetryStateForRequest(c, responsesBody)
+	var resp *http.Response
+	var respBody []byte
+	var upstreamMsg string
+	var completeErrorBody bool
+	cancelUpstream := func() {}
 	defer func() {
 		cancelUpstream()
-		_ = resp.Body.Close()
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
+		}
 	}()
+	for {
+		upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
+		if clientStream {
+			upstreamCtx, cancelUpstream = context.WithCancel(upstreamCtx)
+		}
+		upstreamReq, err := s.buildUpstreamRequest(upstreamCtx, c, account, responsesBody, token, true, promptCacheKey, false)
+		releaseUpstreamCtx()
+		if err != nil {
+			return nil, fmt.Errorf("build upstream request: %w", err)
+		}
+
+		if promptCacheKey != "" {
+			if session := s.harvestPinnedSessionForModel(ctx, account, upstreamModel); session != "" {
+				upstreamReq.Header.Set("session_id", session)
+			} else {
+				apiKeyID := getAPIKeyIDFromContext(c)
+				sessionKey := promptCacheKey
+				if !compatPromptCacheTenantIsolated {
+					sessionKey = isolateOpenAIUpstreamSessionID(apiKeyID, codexAccountIdentitySource(c, account), promptCacheKey)
+				}
+				upstreamReq.Header.Set("session_id", generateSessionUUID(sessionKey))
+			}
+		}
+
+		resp, err = s.doOpenAIUpstream(upstreamReq, proxyURL, account)
+		if err != nil {
+			return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
+		}
+		if resp.StatusCode < 400 {
+			break
+		}
+		respBody, upstreamMsg, completeErrorBody = s.readOpenAIUpstreamErrorWithCompleteness(resp)
+		if resp.StatusCode != http.StatusBadRequest || !completeErrorBody {
+			break
+		}
+		if isControlledExperiment(ctx) {
+			break
+		}
+		retryBody, reason, changed, retryErr := normalizeOpenAIResponsesRejectedFieldRetryBody(resp.StatusCode, responsesBody, respBody)
+		if retryErr != nil {
+			return nil, fmt.Errorf("normalize rejected Responses field retry body: %w", retryErr)
+		}
+		if !changed || !rejectedFieldRetryState.Allow(retryBody) {
+			break
+		}
+		cancelUpstream()
+		responsesBody = retryBody
+		logger.L().Info("openai chat_completions: retrying after Responses field rejection",
+			zap.Int64("account_id", account.ID), zap.String("reason", reason))
+	}
 
 	// 8. Handle error response with failover
 	if resp.StatusCode >= 400 {
-		respBody, upstreamMsg, completeErrorBody := s.readOpenAIUpstreamErrorWithCompleteness(resp)
 		if completeErrorBody {
 			if failure := s.observeMediaRejection(ctx, c, account, responsesBody, resp.StatusCode, resp.Header, respBody, true); failure != nil {
 				return nil, failure

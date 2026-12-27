@@ -48,7 +48,7 @@ func newGrokCompactV2TestContext(body []byte, nativeV2 bool) (*gin.Context, *htt
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(body))
-	c.Set("api_key", &APIKey{ID: 9, Group: &Group{Platform: PlatformGrok}})
+	c.Set("api_key", &APIKey{ID: 9, AllowLongContext: true, Group: &Group{Platform: PlatformGrok}})
 	if nativeV2 {
 		MarkOpenAINativeCompactionV2(c)
 	}
