@@ -100,6 +100,7 @@ export const NEW_FEATURE_NOTICES = {
   modelPlazaCurrency: 'model-plaza-display-currency-20261121',
   modelPlazaMode: 'model-plaza-v2-initial-announcement',
   modelPlazaPerformance: 'model-plaza-group-performance-v1',
+  modelPlazaDetails: 'model-plaza-specifications-and-samples-20261227',
   exaSearch: 'exa-search-provider',
   claudeWindowCost: 'claude-window-cost-estimate',
   openaiVideos: 'openai-videos-endpoint-capability',

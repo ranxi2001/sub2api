@@ -649,6 +649,8 @@ func (st *catalogState) referenceStatus() []catalogReference {
 
 type catalogRow struct {
 	Model string `json:"model"`
+	// Facts are the automatic specifications, before the profile's own values.
+	Facts ModelFacts `json:"facts"`
 	catalogCard
 }
 
@@ -680,7 +682,9 @@ func (s *PricingService) PriceCatalog(ctx context.Context, billing *BillingServi
 		if profile := st.Active.Profiles[n]; profile != nil {
 			c.Profile = profile
 		}
-		rows = append(rows, catalogRow{n, c})
+		facts := s.automaticModelFacts(n)
+		facts.Scores = nil
+		rows = append(rows, catalogRow{n, facts, c})
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Model < rows[j].Model })
 	return map[string]any{"status": st, "reference_sources": st.referenceStatus(), "reference_urls": defaultCatalogReferences(st.URL), "managed": managed, "rows": rows, "changes": st.changes()}, nil

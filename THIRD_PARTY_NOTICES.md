@@ -23,3 +23,16 @@ frontend with the existing frontend build commands, then build the server
 from `backend` with `go build -tags embed ./cmd/server`. Keep the local
 `backend/third_party/glebarez-go-sqlite` adapter in source distributions: it reuses
 Sub2API's modernc SQLite driver to avoid duplicate SQL driver registration.
+
+# Model benchmark data
+
+`backend/internal/service/modelfacts/benchmarks.json` is a reduced copy of
+`models.json` from https://github.com/shirosoralumie648/newapi-model-kb, licensed
+under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Prices, comments
+and derived tiers were left out, effort variants were merged into one entry, and
+two OpenAI context sizes were changed to the published window;
+`update.py` in the same directory repeats these steps.
+
+Scores and output speeds in it were collected from Artificial Analysis
+(https://artificialanalysis.ai). The model plaza names that source, its version
+and its date wherever it shows them. Keep this credit when changing the page.

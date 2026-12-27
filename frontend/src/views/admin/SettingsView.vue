@@ -92,6 +92,12 @@
                   class="settings-tab-badge"
                 />
                 <NewFeatureBadge
+                  v-if="tab.key === 'features' && form.model_plaza_mode === 'v2'"
+                  :notice-id="NEW_FEATURE_NOTICES.modelPlazaDetails"
+                  :user-id="authStore.user?.id"
+                  class="settings-tab-badge"
+                />
+                <NewFeatureBadge
                   v-if="tab.key === 'gateway'"
                   :notice-id="NEW_FEATURE_NOTICES.openai409OmitEncryptedHistory"
                   :user-id="authStore.user?.id"
@@ -8209,6 +8215,12 @@
                 :user-id="authStore.user?.id"
                 class="ml-2 align-middle"
               />
+              <NewFeatureBadge
+                v-if="!form.model_plaza_enabled && form.model_plaza_mode === 'v2'"
+                :notice-id="NEW_FEATURE_NOTICES.modelPlazaDetails"
+                :user-id="authStore.user?.id"
+                class="ml-2 align-middle"
+              />
             </h2>
             <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
               {{ t('admin.settings.features.modelPlaza.description') }}
@@ -8269,6 +8281,25 @@
                 id="model-plaza-performance-enabled"
                 v-model="form.model_plaza_performance_enabled"
                 aria-describedby="model-plaza-performance-hint"
+              />
+            </div>
+
+            <div v-if="form.model_plaza_enabled && form.model_plaza_mode === 'v2'" id="model-plaza-scores" class="flex items-center justify-between gap-4">
+              <div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <label for="model-plaza-scores-enabled" class="text-sm font-medium text-gray-700 dark:text-gray-300">
+                    {{ t('admin.settings.features.modelPlaza.scores') }}
+                  </label>
+                  <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.modelPlazaDetails" :user-id="authStore.user?.id" />
+                </div>
+                <p id="model-plaza-scores-hint" class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                  {{ t('admin.settings.features.modelPlaza.scoresHint') }}
+                </p>
+              </div>
+              <Toggle
+                id="model-plaza-scores-enabled"
+                v-model="form.model_plaza_scores_enabled"
+                aria-describedby="model-plaza-scores-hint"
               />
             </div>
 
@@ -11195,6 +11226,7 @@ type SettingsForm = Omit<
   channel_monitor_hide_user_ranking: boolean;
   model_plaza_mode: ModelPlazaMode;
   model_plaza_performance_enabled: boolean;
+  model_plaza_scores_enabled: boolean;
   smtp_password: string;
   resend_api_key: string;
   turnstile_secret_key: string;
@@ -11251,6 +11283,7 @@ const channelMonitorModes = ['v1', 'v2', 'v3'] as const
 const modelPlazaModes = ['v1', 'v2'] as const
 let loadedModelPlazaMode: ModelPlazaMode = 'v1'
 let loadedPlazaPerformance = false
+let loadedPlazaScores = true
 let loadedPlazaCurrency = defaultPlazaCurrencySettings()
 
 function applyModelPlazaSettings(settings: SystemSettings) {
@@ -11258,6 +11291,8 @@ function applyModelPlazaSettings(settings: SystemSettings) {
   form.model_plaza_mode = loadedModelPlazaMode
   loadedPlazaPerformance = settings.model_plaza_performance_enabled === true
   form.model_plaza_performance_enabled = loadedPlazaPerformance
+  loadedPlazaScores = settings.model_plaza_scores_enabled !== false
+  form.model_plaza_scores_enabled = loadedPlazaScores
   loadedPlazaCurrency = settings.model_plaza_currency ?? defaultPlazaCurrencySettings()
 }
 
@@ -11596,6 +11631,7 @@ const form = reactive<SettingsForm>({
   model_plaza_enabled: false,
   model_plaza_mode: 'v1',
   model_plaza_performance_enabled: false,
+  model_plaza_scores_enabled: true,
   model_plaza_require_auth: false,
   model_plaza_description: '',
   model_plaza_usd_to_cny_rate: 7,
@@ -13616,6 +13652,10 @@ async function saveSettings() {
     if (form.model_plaza_enabled && form.model_plaza_mode === 'v2' &&
         form.model_plaza_performance_enabled !== loadedPlazaPerformance) {
       payload.model_plaza_performance_enabled = form.model_plaza_performance_enabled;
+    }
+    if (form.model_plaza_enabled && form.model_plaza_mode === 'v2' &&
+        form.model_plaza_scores_enabled !== loadedPlazaScores) {
+      payload.model_plaza_scores_enabled = form.model_plaza_scores_enabled;
     }
 
     // 仅当 openai_fast_policy_settings 已成功从后端加载时才回写，

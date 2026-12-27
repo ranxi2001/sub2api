@@ -3,6 +3,7 @@ package service
 import (
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	_ "time/tzdata" // consistent IANA rules on minimal gateway images
@@ -19,6 +20,12 @@ type CatalogProfile struct {
 	Endpoints   []string `json:"endpoints,omitempty"`
 	Status      string   `json:"status,omitempty"`
 	Description string   `json:"description,omitempty"`
+	// Specifications replace the automatic ones. Empty keeps the automatic value.
+	ContextTokens   int      `json:"context_tokens,omitempty"`
+	MaxOutputTokens int      `json:"max_output_tokens,omitempty"`
+	Input           []string `json:"input,omitempty"`
+	Output          []string `json:"output,omitempty"`
+	Capabilities    []string `json:"capabilities,omitempty"`
 }
 
 var catalogIconID = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,39}$`)
@@ -38,6 +45,21 @@ func normalizeCatalogProfile(p *CatalogProfile) error {
 	case "", "active", "preview", "hidden":
 	default:
 		return invalidCatalog("Unknown catalog display status.")
+	}
+	if p.ContextTokens < 0 || p.ContextTokens > 1e9 || p.MaxOutputTokens < 0 || p.MaxOutputTokens > 1e9 {
+		return invalidCatalog("Token limits must be between 0 and 1000000000.")
+	}
+	for _, field := range []struct {
+		values *[]string
+		known  []string
+	}{{&p.Input, modelModalities}, {&p.Output, modelModalities}, {&p.Capabilities, modelCapabilities}} {
+		cleaned := pickKnown(field.known, *field.values)
+		for _, value := range *field.values {
+			if !slices.Contains(cleaned, value) {
+				return invalidCatalog("Unknown modality or capability.")
+			}
+		}
+		*field.values = cleaned
 	}
 	for _, list := range []*[]string{&p.Tags, &p.Endpoints} {
 		if len(*list) > 32 {
