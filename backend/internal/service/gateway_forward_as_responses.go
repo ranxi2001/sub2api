@@ -72,7 +72,8 @@ func (s *GatewayService) ForwardAsResponses(
 		return nil, err
 	}
 
-	normalizedBody, normalized, err := normalizeResponsesLegacyIngress(body, legacyResponsesIngressOptions{})
+	ingressModel := resolveAnthropicResponsesModel(account, gjson.GetBytes(body, "model").String())
+	normalizedBody, normalized, err := normalizeOpenAIResponsesLegacyIngressForUpstream(s.cfg, body, ingressModel)
 	if err != nil {
 		return nil, err
 	}

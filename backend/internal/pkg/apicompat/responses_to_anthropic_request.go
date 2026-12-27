@@ -91,7 +91,7 @@ func responsesToAnthropicRequest(req *ResponsesRequest, opts ResponsesToAnthropi
 	isHaiku55 := claude.IsHaiku55(req.Model)
 	isFableOrMythos52 := claude.IsFable52(req.Model) || claude.IsMythos52(req.Model)
 	isAdaptiveModel := claude.PreservesThinkingSignatures(req.Model)
-	system, messages, err := convertResponsesInputToAnthropicWithOptions(req.Instructions, req.Input, isAdaptiveModel, opts)
+	system, messages, err := convertResponsesInputToAnthropicWithOptions(req.Instructions, req.Input, isAdaptiveModel, opts, req.chatInputAudio)
 	if err != nil {
 		return nil, err
 	}
@@ -286,7 +286,7 @@ func convertResponsesInputToAnthropic(instructions string, inputRaw json.RawMess
 	return convertResponsesInputToAnthropicWithOptions(instructions, inputRaw, preserveThinking, ResponsesToAnthropicOptions{})
 }
 
-func convertResponsesInputToAnthropicWithOptions(instructions string, inputRaw json.RawMessage, preserveThinking bool, opts ResponsesToAnthropicOptions) (json.RawMessage, []AnthropicMessage, error) {
+func convertResponsesInputToAnthropicWithOptions(instructions string, inputRaw json.RawMessage, preserveThinking bool, opts ResponsesToAnthropicOptions, audioInputs ...map[int]map[int]string) (json.RawMessage, []AnthropicMessage, error) {
 	var systemParts []string
 	var systemBlocks []AnthropicContentBlock
 	if strings.TrimSpace(instructions) != "" {
@@ -317,7 +317,11 @@ func convertResponsesInputToAnthropicWithOptions(instructions string, inputRaw j
 	// turn's messages remain a prefix of the next one (prompt caching).
 	seenModelOutput := false
 
-	for _, item := range items {
+	for itemIndex, item := range items {
+		var audioParts map[int]string
+		if len(audioInputs) > 0 {
+			audioParts = audioInputs[0][itemIndex]
+		}
 		if item.Role == "assistant" || item.Type == "function_call" || item.Type == "reasoning" {
 			seenModelOutput = true
 		}
@@ -401,7 +405,7 @@ func convertResponsesInputToAnthropicWithOptions(instructions string, inputRaw j
 			}
 
 		case item.Role == "user":
-			content, err := convertResponsesUserToAnthropicContent(item.Content, opts)
+			content, err := convertResponsesUserToAnthropicContent(item.Content, opts, audioParts)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -439,7 +443,7 @@ func convertResponsesInputToAnthropicWithOptions(instructions string, inputRaw j
 			if item.Content == nil {
 				continue
 			}
-			content, err := convertResponsesUserToAnthropicContent(item.Content, opts)
+			content, err := convertResponsesUserToAnthropicContent(item.Content, opts, audioParts)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -683,7 +687,7 @@ func anthropicContentIsOnlyBlankText(content json.RawMessage) bool {
 	return true
 }
 
-func convertResponsesUserToAnthropicContent(raw json.RawMessage, opts ResponsesToAnthropicOptions) (json.RawMessage, error) {
+func convertResponsesUserToAnthropicContent(raw json.RawMessage, opts ResponsesToAnthropicOptions, audioParts ...map[int]string) (json.RawMessage, error) {
 	if len(raw) == 0 {
 		return json.Marshal("") // empty string content
 	}
@@ -702,7 +706,7 @@ func convertResponsesUserToAnthropicContent(raw json.RawMessage, opts ResponsesT
 	}
 
 	var blocks []AnthropicContentBlock
-	for _, p := range parts {
+	for partIndex, p := range parts {
 		switch p.Type {
 		case "input_text", "text":
 			if p.Text != "" {
@@ -718,6 +722,9 @@ func convertResponsesUserToAnthropicContent(raw json.RawMessage, opts ResponsesT
 				return nil, err
 			}
 			if block != nil {
+				if p.Type == "input_file" && len(audioParts) > 0 && audioParts[0][partIndex] != "" && audioParts[0][partIndex] == p.FileData {
+					block.Type = "image"
+				}
 				block.CacheControl = p.CacheControl
 				blocks = append(blocks, *block)
 			}

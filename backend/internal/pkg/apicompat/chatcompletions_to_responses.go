@@ -149,7 +149,7 @@ func chatCompletionsToResponses(req *ChatCompletionsRequest, minOutputTokens int
 	if err := openai.ValidateGPT61SolReasoningEffort(req.Model, req.ReasoningEffort); err != nil {
 		return nil, err
 	}
-	input, _, err := convertChatMessagesToResponsesInput(req.Messages, anthropicBridge, replayAnthropicThinking)
+	input, messageInputIndexes, err := convertChatMessagesToResponsesInput(req.Messages, anthropicBridge, replayAnthropicThinking)
 	if err != nil {
 		return nil, err
 	}
@@ -158,8 +158,18 @@ func chatCompletionsToResponses(req *ChatCompletionsRequest, minOutputTokens int
 	if err != nil {
 		return nil, err
 	}
+	var inputAudio map[int]map[int]string
+	for messageIndex := range req.Messages {
+		if audioParts := messageAudio[messageIndex]; len(audioParts) > 0 {
+			if inputAudio == nil {
+				inputAudio = make(map[int]map[int]string)
+			}
+			inputAudio[messageInputIndexes[messageIndex]] = audioParts
+		}
+	}
 
 	out := &ResponsesRequest{
+		chatInputAudio:        inputAudio,
 		Model:                 req.Model,
 		Instructions:          req.Instructions,
 		Input:                 inputJSON,
