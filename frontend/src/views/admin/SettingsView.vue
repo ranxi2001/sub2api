@@ -169,6 +169,12 @@
                   :user-id="authStore.user?.id"
                   class="settings-tab-badge"
                 />
+                <NewFeatureBadge
+                  v-if="tab.key === 'payment'"
+                  :notice-id="NEW_FEATURE_NOTICES.liandongDirectPayment"
+                  :user-id="authStore.user?.id"
+                  class="settings-tab-badge"
+                />
               </template>
             </div>
           </nav>
@@ -9849,6 +9855,8 @@
             </div>
           </div>
 
+          <LiandongSettingsCard :user-id="authStore.user?.id" v-model="liandong" :proxies="webSearchProxies" />
+
           <!-- 充值优惠阶梯（独立卡片，与服务商管理同级） -->
           <RechargeBonusTierEditor
             v-if="form.payment_enabled"
@@ -10524,6 +10532,8 @@ import RequestTimezoneSettings from "@/components/settings/RequestTimezoneSettin
 import AccountPerformanceSettings from "@/components/settings/AccountPerformanceSettings.vue";
 import RequestFailoverSettings from "@/components/settings/RequestFailoverSettings.vue";
 import Toggle from "@/components/common/Toggle.vue";
+import LiandongSettingsCard from "@/components/admin/settings/LiandongSettingsCard.vue";
+import { createLiandongForm, liandongPayload } from "@/components/admin/settings/liandongForm";
 import ProxySelector from "@/components/common/ProxySelector.vue";
 import ImageUpload from "@/components/common/ImageUpload.vue";
 import BackupSettings from "@/views/admin/BackupView.vue";
@@ -11334,6 +11344,7 @@ function platformQuotaRows(map: DefaultPlatformQuotasMap | undefined): string[] 
   return listPlatformIds().filter((platform) => !!map?.[platform]);
 }
 
+const liandong = ref(createLiandongForm());
 const form = reactive<SettingsForm>({
   excel_bps_enabled: true,
   prism_browser_enabled: false,
@@ -12042,15 +12053,16 @@ async function testWebSearchProvider() {
 
 async function loadWebSearchConfig() {
   try {
-    const [resp, proxiesResp] = await Promise.all([
+    const [resp] = await Promise.all([
       adminAPI.settings.getWebSearchEmulationConfig(),
-      adminAPI.proxies.list().catch(() => ({ items: [] as Proxy[] })),
+      adminAPI.proxies.getAll().then(proxies => {
+        webSearchProxies.value = proxies;
+      }).catch(() => { webSearchProxies.value = []; }),
     ]);
     if (resp) {
       webSearchConfig.enabled = resp.enabled || false;
       webSearchConfig.providers = resp.providers || [];
     }
-    webSearchProxies.value = proxiesResp.items || [];
   } catch (err: unknown) {
     // 404 is expected when config hasn't been created yet; show error for other failures
     const status = (err as { status?: number })?.status;
@@ -12752,12 +12764,13 @@ async function loadSettings() {
   loadFailed.value = false;
   try {
     const settings = await adminAPI.settings.getSettings();
+    liandong.value = createLiandongForm(settings);
     savedPaymentFeeRate.value = settings.payment_recharge_fee_rate ?? 0;
     settings.payment_load_balance_strategy =
       settings.payment_load_balance_strategy || "round-robin";
     // Only assign non-null values from backend (null means unconfigured, keep defaults)
     for (const [key, value] of Object.entries(settings)) {
-      if (!key.startsWith("openai_codex_ticket_") && value !== null && value !== undefined) {
+      if (!key.startsWith("liandong_") && !key.startsWith("openai_codex_ticket_") && value !== null && value !== undefined) {
         (form as Record<string, unknown>)[key] = value;
       }
     }
@@ -13580,6 +13593,7 @@ async function saveSettings() {
         codexWhitelistRows.value,
       ),
       // Payment configuration
+      ...liandongPayload(liandong.value),
       catfk_enabled: form.catfk_enabled,
       catfk_shop_url: form.catfk_shop_url,
       payment_enabled: form.payment_enabled,
@@ -13821,6 +13835,7 @@ async function saveSettings() {
     const updated = await settingsStepUp.run(() =>
       adminAPI.settings.updateSettings(payload),
     );
+    liandong.value = createLiandongForm(updated);
     savedBalanceMergeEnabled = !!updated.balance_merge_settlement_enabled;
     balanceMergeUserIDsText.value = (updated.balance_merge_settlement_user_ids ?? []).join(", ");
     savedPaymentFeeRate.value = updated.payment_recharge_fee_rate ?? savedPaymentFeeRate.value;

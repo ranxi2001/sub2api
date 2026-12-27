@@ -12,7 +12,7 @@
           <thead>
             <tr class="muted text-left">
               <th class="py-1.5 pr-3 font-medium">{{ r('tiers') }}</th>
-              <th v-for="key in columns" :key="key" class="whitespace-nowrap py-1.5 pl-3 text-right font-medium">{{ r('prices.' + key) }}</th>
+              <th v-for="key in columns" :key="key" class="whitespace-nowrap py-1.5 pl-3 text-right font-medium">{{ columnName(key) }}</th>
             </tr>
           </thead>
           <tbody>
@@ -21,7 +21,7 @@
                 <span class="font-medium">{{ tier.name }}</span>
                 <span v-if="tier.when" class="muted block">{{ tier.when }}</span>
               </th>
-              <td v-for="key in columns" :key="key" :data-label="r('prices.' + key)" class="py-2 pl-3 text-right font-mono tabular-nums">{{ price(tier.prices, key) }}</td>
+              <td v-for="key in columns" :key="key" :data-label="columnName(key)" class="py-2 pl-3 text-right font-mono tabular-nums">{{ price(tier.prices, key) }}</td>
             </tr>
           </tbody>
         </table>
@@ -49,12 +49,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { PlazaPriceRules } from '@/api/modelPlaza'
+import type { PlazaModel, PlazaPriceRules } from '@/api/modelPlaza'
 import { describeConditions } from '@/utils/priceRules'
 import { formatPlazaPrice, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
 import { adjustmentEffect } from './plazaCatalog'
 
-const props = defineProps<{ rules: PlazaPriceRules; priceDisplay?: PlazaPriceDisplay; scale: number }>()
+const props = defineProps<{ rules: PlazaPriceRules; priceDisplay?: PlazaPriceDisplay; scale: number; unit?: PlazaModel['price_unit'] }>()
 const { t, locale } = useI18n()
 const r = (key: string) => t('modelPlaza.rules.' + key)
 const general: Record<string, string> = {
@@ -63,13 +63,20 @@ const general: Record<string, string> = {
 }
 const all = computed(() => [props.rules.base, ...(props.rules.tiers ?? []).map(tier => tier.prices)])
 // The four general prices, then every price that some tier sets separately.
-const columns = computed(() => ['input', 'output', 'read', 'write', ...Object.keys(general).filter(key => all.value.some(prices => key in prices))])
+const columns = computed(() => {
+  const flat = all.value.some(prices => 'per_request' in prices) ? ['per_request'] : []
+  // A model that is only charged per second or request has no token prices.
+  if (flat.length && all.value.every(prices => Object.entries(prices).every(([key, value]) => key === 'per_request' || !value))) return flat
+  return ['input', 'output', 'read', 'write', ...Object.keys(general).filter(key => all.value.some(prices => key in prices)), ...flat]
+})
+const columnName = (key: string) => key !== 'per_request' ? r('prices.' + key)
+  : t(props.unit ? 'modelPlaza.table.billedPer.' + props.unit : 'modelPlaza.table.perRequest')
 const tierRows = computed(() => [
   ...(props.rules.tiers ?? []).map(tier => ({ name: tier.name, when: describeConditions(tier.when, t, locale.value), prices: tier.prices })),
   { name: r('base'), when: '', prices: props.rules.base }
 ])
 const price = (prices: Record<string, number>, key: string) =>
-  formatPlazaPrice(prices[key] ?? prices[general[key]] ?? 0, props.scale, 'credit', props.priceDisplay)
+  formatPlazaPrice(prices[key] ?? prices[general[key]] ?? 0, key === 'per_request' ? 1 : props.scale, 'credit', props.priceDisplay)
 const usesClock = computed(() => [...(props.rules.tiers ?? []), ...(props.rules.adjustments ?? [])]
   .some(rule => rule.when?.some(item => ['time', 'date', 'weekday'].includes(item.field))))
 </script>

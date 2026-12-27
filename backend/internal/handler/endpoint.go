@@ -86,6 +86,10 @@ const (
 func NormalizeInboundEndpoint(path string) string {
 	path = strings.TrimSpace(path)
 	switch {
+	case service.IsCustomAPIPath(path):
+		// Without the rest of the path, which can have task IDs.
+		id, _, _ := strings.Cut(strings.TrimPrefix(path, service.CustomAPIPath), "/")
+		return service.CustomAPIPath + id
 	case strings.Contains(path, "/contents/generations/tasks"):
 		return EndpointSeedanceTasks
 	case strings.Contains(path, EndpointResponsesInputTokens) || isResponsesInputTokensAliasPath(path):

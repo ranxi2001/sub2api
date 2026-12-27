@@ -117,6 +117,8 @@ export interface PlazaModel {
   profile?: { provider?: string; display_name?: string; icon?: string; tags?: string[]; endpoints?: string[]; status?: 'active'|'preview'|'hidden'; description?: string }
   provider?: string
   tariff_mode?: 'token'|'expression'|'per_request'|'rules'
+  /** What a price per request pays for, when it is not one request. */
+  price_unit?: 'second'|'minute'|'image'|'video'|'character'|'other'
   price_rules?: PlazaPriceRules
   name: string
   platform: string

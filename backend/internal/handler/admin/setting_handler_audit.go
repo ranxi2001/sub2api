@@ -517,6 +517,33 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if before.CatfkShopURL != after.CatfkShopURL {
 		changed = append(changed, "catfk_shop_url")
 	}
+	if before.LiandongEnabled != after.LiandongEnabled {
+		changed = append(changed, "liandong_enabled")
+	}
+	if before.LiandongDisplayName != after.LiandongDisplayName {
+		changed = append(changed, "liandong_display_name")
+	}
+	if before.LiandongShopURL != after.LiandongShopURL {
+		changed = append(changed, "liandong_shop_url")
+	}
+	if before.LiandongMerchantToken != after.LiandongMerchantToken {
+		changed = append(changed, "liandong_merchant_token")
+	}
+	if before.LiandongMerchantCookie != after.LiandongMerchantCookie {
+		changed = append(changed, "liandong_merchant_cookie")
+	}
+	if before.LiandongProxyID != after.LiandongProxyID {
+		changed = append(changed, "liandong_proxy_id")
+	}
+	if before.LiandongProxyURL != after.LiandongProxyURL {
+		changed = append(changed, "liandong_proxy_url")
+	}
+	if before.LiandongGoodsMap != after.LiandongGoodsMap {
+		changed = append(changed, "liandong_goods_map")
+	}
+	if before.LiandongSyncPricing != after.LiandongSyncPricing {
+		changed = append(changed, "liandong_sync_pricing")
+	}
 	if before.CustomMenuItems != after.CustomMenuItems {
 		changed = append(changed, "custom_menu_items")
 	}

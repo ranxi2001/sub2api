@@ -1,6 +1,7 @@
 import { apiClient } from '../client'
 import type { ModelFacts } from '../modelPlaza'
 import type { PriceRules } from '@/utils/priceRules'
+import type { CustomApiUnit } from './customUpstream'
 
 export type PriceSource = 'builtin' | 'synced' | 'manual' | 'file'
 export interface PriceProfile {
@@ -21,6 +22,8 @@ export interface PriceProfile {
 export interface PriceTariff {
   mode: 'token' | 'per_request' | 'expression' | 'rules'
   per_request?: number
+  /** What per_request pays for, when it is not one request. */
+  unit?: CustomApiUnit
   write_5m?: number
   write_30m?: number
   write_12h?: number

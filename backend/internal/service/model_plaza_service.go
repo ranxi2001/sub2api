@@ -34,6 +34,7 @@ type PlazaModel struct {
 	Profile           *CatalogProfile
 	Provider          string
 	TariffMode        string
+	PriceUnit         string // 按次价格实际对应的单位（秒、张等），空表示每次
 	PriceRules        *PlazaPriceRules
 	Name              string
 	Platform          string
@@ -406,7 +407,7 @@ func (s *ModelPlazaService) plazaQuote(ctx context.Context, g *Group, prices *ch
 				if card.operatorRule.err != nil || plazaHostedClaudeAlias(key) {
 					return PlazaModel{}, false
 				}
-				m.TariffMode = card.operatorRule.tariff.Mode
+				m.TariffMode, m.PriceUnit = card.operatorRule.tariff.Mode, card.operatorRule.tariff.Unit
 				m.TokenRates = publicTokenRates(card)
 				if m.TariffMode == "rules" {
 					m.PriceRules = card.operatorRule.publicRules(card.basePricing(), timezone.Now())

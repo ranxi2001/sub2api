@@ -22,6 +22,7 @@ import openaiAuth from './openaiAuth'
 import upstreamEntities from './upstreamEntities'
 import channelConfig from './channelConfig'
 import priceCatalog from './priceCatalog'
+import customUpstream from './customUpstream'
 import mediaGeneration from './mediaGeneration'
 import profitOps from './profitOps'
 import upstreamOps from './upstreamOps'
@@ -96,6 +97,7 @@ export default {
   upstreamOps,
   channelConfig,
   priceCatalog,
+  customUpstream,
   mediaGeneration,
   profitOps,
   userRecharges,

@@ -130,7 +130,7 @@ const r = (key: string) => t('priceCatalog.rules.' + key)
 const extraLabels: Record<typeof extraPrices[number], string> = {
   write_5m: 'write5m', write_30m: 'write30m', write_1h: 'write1h', write_12h: 'write12h',
   image_input: 'imageInput', image_cached: 'imageCached', image_output: 'imageOutput',
-  audio_input: 'audioInput', audio_cached: 'audioCached', audio_output: 'audioOutput'
+  audio_input: 'audioInput', audio_cached: 'audioCached', audio_output: 'audioOutput', per_request: 'flatPrice'
 }
 const general: Partial<Record<RulePrice, RulePrice>> = {
   write_5m: 'write', write_30m: 'write', write_1h: 'write', write_12h: 'write',

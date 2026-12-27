@@ -366,6 +366,8 @@ GET	/api/v1/admin/groups/capacity-summary	read	admin	none	false	true	-
 GET	/api/v1/admin/groups/live-capability	read	admin	none	false	true	-
 PUT	/api/v1/admin/groups/sort-order	write	admin	none	false	true	-
 GET	/api/v1/admin/groups/usage-summary	read	admin	none	false	true	-
+POST	/api/v1/admin/liandong/probe	write	admin	none	false	true	-
+POST	/api/v1/admin/liandong/sync-pricing	write	admin	none	false	true	-
 GET	/api/v1/admin/lottery/invitations	read	admin	none	false	true	-
 GET	/api/v1/admin/lottery/ledger	read	admin	none	false	true	lottery.read
 GET	/api/v1/admin/lottery/pools	read	admin	none	false	true	lottery.read
@@ -892,6 +894,16 @@ POST	/api/v1/payment/webhook/wxpay	public	handler	none	false	false	-
 GET	/api/v1/plugin-ui/:token/*path	capability	handler	none	false	false	-
 GET	/api/v1/admin/collaboration/settings	read	admin	none	false	true	-
 PUT	/api/v1/admin/collaboration/settings	write	admin	route	false	true	-
+GET	/api/v1/admin/custom-apis	read	admin	none	false	true	-
+PUT	/api/v1/admin/custom-apis	write	admin	none	false	true	-
+GET	/api/v1/admin/custom-apis/accounts	read	admin	none	false	true	-
+PUT	/api/v1/admin/custom-apis/accounts	write	admin	none	false	true	-
+POST	/api/v1/admin/custom-apis/read	write	admin	none	false	true	-
+GET	/api/v1/admin/custom-apis/tasks	read	admin	none	false	true	-
+POST	/api/v1/admin/custom-apis/test	write	admin	none	false	true	-
+GET	/api/v1/admin/request-rewrites	read	admin	none	false	true	-
+PUT	/api/v1/admin/request-rewrites	write	admin	none	false	true	-
+POST	/api/v1/admin/request-rewrites/preview	write	admin	none	false	true	-
 GET	/api/v1/admin/subsites	read	admin	none	false	true	-
 GET	/api/v1/admin/subsites/settings	read	admin	none	false	true	-
 GET	/api/v1/admin/subsites/commissions	read	admin	none	false	true	-

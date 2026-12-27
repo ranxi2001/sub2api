@@ -550,6 +550,7 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 		return nil, err
 	}
 	sendRequest := func(value any) error {
+		value = rewriteUpstreamValue(ctx, account, wsURL, value)
 		if err := validateOpenAIWSRegionalPayload(ctx, value); err != nil {
 			return err
 		}
