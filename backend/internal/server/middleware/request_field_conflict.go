@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -11,6 +12,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
+
+// PricingRequestCapture keeps the request fields that the active price rules
+// read. The body is nil when it is missing or not JSON.
+type PricingRequestCapture func(ctx context.Context, header http.Header, body []byte) context.Context
 
 // RejectConflictingRequestFields 拒绝「同名字段重复声明」的网关请求。
 //
@@ -32,16 +37,29 @@ import (
 //     conflicting_request_fields，请求不会进入合成路由、调度和计费。
 //
 // Responses WebSocket 的帧不经过这里，由 ResponsesWebSocket 对每一帧执行同一规则。
-func RejectConflictingRequestFields() gin.HandlerFunc {
+//
+// captures 在放行时执行，取走计费规则用到的字段：此时没有重复字段，请求体也还没有被改写。
+func RejectConflictingRequestFields(captures ...PricingRequestCapture) gin.HandlerFunc {
+	proceed := func(c *gin.Context, body []byte) {
+		if c.Request != nil {
+			if !requestmodel.LooksLikeJSON(body) {
+				body = nil
+			}
+			for _, capture := range captures {
+				c.Request = c.Request.WithContext(capture(c.Request.Context(), c.Request.Header, body))
+			}
+		}
+		c.Next()
+	}
 	return func(c *gin.Context) {
 		if c.Request == nil || c.Request.Body == nil || c.Request.Body == http.NoBody || IsExplicitVideoUpload(c) {
-			c.Next()
+			proceed(c, nil)
 			return
 		}
 		switch c.Request.Method {
 		case http.MethodPost, http.MethodPut, http.MethodPatch:
 		default:
-			c.Next()
+			proceed(c, nil)
 			return
 		}
 
@@ -60,7 +78,7 @@ func RejectConflictingRequestFields() gin.HandlerFunc {
 
 		field, conflict := requestmodel.ConflictingField(c.GetHeader("Content-Type"), body)
 		if !conflict {
-			c.Next()
+			proceed(c, body)
 			return
 		}
 		MarkIngressRejected(c, IngressRejectConflictingRequestFields)

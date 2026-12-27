@@ -111,7 +111,7 @@ func TestCatalogTariffFixedAndOverrides(t *testing.T) {
 }
 
 func TestCatalogExpressionRestricted(t *testing.T) {
-	for _, expression := range []string{"", "unknown", "true", "p[1]", "os.Exit(0)", "float64(0)", "1/0", "base/p", "1/1e-30", "//x\n1", "p<<1", "choose(hour>8, base, leak)", "base;0", "len(\"test\")", "1e999", strings.Repeat("(1+", 30) + "1" + strings.Repeat(")", 30), strings.Repeat("1+", 600) + "1"} {
+	for _, expression := range []string{"", "unknown", "true", "p[1]", "os.Exit(0)", "float64(0)", "1/0", "base/p", "1/1e-30", "//x\n1", "p<<1", "choose(hour>8, base, leak)", "base;0", "len(\"test\")", "\"text\"", "base*\"2\"", "param(p)", "header(\"Authorization\")", "label(\"\", base)", "time_between(\"25:00\", \"08:00\")", "1e999", strings.Repeat("(1+", 70) + "1" + strings.Repeat(")", 70), strings.Repeat("1+", 1100) + "1", strings.Repeat(" ", 9000) + "1"} {
 		_, err := compileCatalogExpression(expression)
 		require.Error(t, err, expression)
 	}
@@ -131,8 +131,43 @@ func TestCatalogExpressionRestricted(t *testing.T) {
 	_, err := QuoteCatalogPrice(CatalogQuoteInput{CatalogEdit: edit, Usage: map[string]int64{"p": 3}})
 	require.Error(t, err)
 	_, billing := catalogBilling(t, edit)
-	_, err = billing.CalculateCost(edit.Model, UsageTokens{InputTokens: 3}, 1)
-	require.Error(t, err)
+	// The upstream was used, so an invalid amount falls back to the base prices.
+	bd, err := billing.CalculateCost(edit.Model, UsageTokens{InputTokens: 3}, 2)
+	require.NoError(t, err)
+	require.InDelta(t, 3e-6, bd.TotalCost, 1e-15)
+	require.InDelta(t, 6e-6, bd.ActualCost, 1e-15)
+}
+
+func TestCatalogExpressionRequiresUsableFallbackOnEvaluationError(t *testing.T) {
+	overflow := "p" + strings.Repeat("*1e12", 26)
+	for _, tc := range []struct{ name, invalid string }{
+		{"negative", "-1"},
+		{"excessive", "1e10"},
+		{"infinite", overflow},
+		{"not a number", overflow + "+1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			edit := testCatalogEdit(&CatalogTariff{Mode: "expression", Timezone: "UTC",
+				Expression: "choose(p>2," + tc.invalid + ",p-1)"})
+			edit.Input, edit.Output, edit.Read, edit.Write = catalogUSD(0), catalogUSD(0), catalogUSD(0), catalogUSD(0)
+			_, billing := catalogBilling(t, edit)
+			_, err := QuoteCatalogPrice(CatalogQuoteInput{CatalogEdit: edit, Usage: map[string]int64{"p": 3}})
+			require.Error(t, err)
+			for _, resolver := range []*ModelPricingResolver{nil, NewModelPricingResolver(nil, billing)} {
+				in := CostInput{Ctx: t.Context(), Model: edit.Model, Resolver: resolver, RateMultiplier: 2}
+				for _, tokens := range []int{1, 2} {
+					in.Tokens.InputTokens = tokens
+					cost, err := billing.CalculateCostUnified(in)
+					require.NoError(t, err)
+					require.Equal(t, float64((tokens-1)*2), cost.ActualCost, "an explicit zero is a valid price")
+				}
+				in.Tokens.InputTokens = 3
+				cost, err := billing.CalculateCostUnified(in)
+				require.ErrorIs(t, err, errUnbillableCatalogTariff)
+				require.Nil(t, cost)
+			}
+		})
+	}
 }
 
 func TestCatalogTariffMediaClampAndFallback(t *testing.T) {

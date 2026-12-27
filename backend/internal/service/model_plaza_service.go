@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 )
 
 // PlazaOfficialPricing 模型广场展示用的官方参考价（USD per token），与计费同源：
@@ -32,6 +34,7 @@ type PlazaModel struct {
 	Profile           *CatalogProfile
 	Provider          string
 	TariffMode        string
+	PriceRules        *PlazaPriceRules
 	Name              string
 	Platform          string
 	Pricing           *ChannelModelPricing
@@ -405,6 +408,10 @@ func (s *ModelPlazaService) plazaQuote(ctx context.Context, g *Group, prices *ch
 				}
 				m.TariffMode = card.operatorRule.tariff.Mode
 				m.TokenRates = publicTokenRates(card)
+				if m.TariffMode == "rules" {
+					m.PriceRules = card.operatorRule.publicRules(card.basePricing(), timezone.Now())
+					_, m.LongContextBasis = card.operatorRule.displayPrices(card.basePricing())
+				}
 				previous := m.Pricing
 				m.Pricing = catalogDisplayCard(card)
 				if override != nil {

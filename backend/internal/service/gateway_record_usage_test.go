@@ -81,6 +81,41 @@ func (s *openAIRecordUsageBestEffortLogRepoStub) Create(ctx context.Context, log
 	return false, s.createErr
 }
 
+func TestCatalogExpressionFailureStopsUsageSettlement(t *testing.T) {
+	edit := testCatalogEdit(&CatalogTariff{Mode: "expression", Timezone: "UTC", Expression: "choose(c>2,-1,1)"})
+	// Input is priced, but this output-only request has no usable fallback.
+	edit.Output = catalogUSD(0)
+	_, billing := catalogBilling(t, edit)
+	for _, platform := range []string{PlatformAnthropic, PlatformGemini, PlatformOpenAI} {
+		t.Run(platform, func(t *testing.T) {
+			logs, ledger := &openAIRecordUsageLogRepoStub{}, &openAIRecordUsageBillingRepoStub{}
+			key, user, account := &APIKey{ID: 1}, &User{ID: 2}, &Account{ID: 3, Platform: platform}
+			var err error
+			if platform == PlatformOpenAI {
+				svc := newOpenAIRecordUsageServiceWithBillingRepoForTest(logs, ledger, nil, nil, nil)
+				svc.billingService = billing
+				// A later unpriced candidate must not mask a failed tariff.
+				err = svc.RecordUsage(t.Context(), &OpenAIRecordUsageInput{
+					Result: &OpenAIForwardResult{RequestID: "catalog-failed", Model: "unpriced-alias",
+						BillingModel: edit.Model, Usage: OpenAIUsage{OutputTokens: 3}},
+					APIKey: key, User: user, Account: account,
+				})
+			} else {
+				svc := newGatewayRecordUsageServiceWithBillingRepoForTest(logs, ledger, nil, nil)
+				svc.billingService = billing
+				err = svc.RecordUsage(t.Context(), &RecordUsageInput{
+					Result: &ForwardResult{RequestID: "catalog-failed", Model: edit.Model, Usage: ClaudeUsage{OutputTokens: 3}},
+					APIKey: key, User: user, Account: account,
+				})
+			}
+			require.ErrorIs(t, err, errUnbillableCatalogTariff)
+			require.False(t, isUsagePricingUnavailableError(err))
+			require.Zero(t, ledger.calls)
+			require.Zero(t, logs.calls)
+		})
+	}
+}
+
 func TestGatewayServiceRecordUsage_BillingUsesDetachedContext(t *testing.T) {
 	usageRepo := &openAIRecordUsageLogRepoStub{inserted: false, err: context.DeadlineExceeded}
 	userRepo := &openAIRecordUsageUserRepoStub{}

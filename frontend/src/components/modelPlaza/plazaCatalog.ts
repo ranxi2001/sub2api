@@ -2,6 +2,7 @@ import type { ModelFacts, ModelPlazaGroup, ModelPlazaResponse, PlazaModel, Plaza
 import type { UserPricingInterval } from '@/api/channels'
 import type { BillingMode } from '@/constants/channel'
 import { formatPlazaPrice, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
+import type { PriceAdjustment } from '@/utils/priceRules'
 import { resolveIntervalPrices } from '@/utils/pricing'
 
 export interface PlazaOffer {
@@ -127,6 +128,19 @@ export function tokenIntervals(m: PlazaModel): UserPricingInterval[] {
 
 export function plazaClock(time: string): string {
   return time.replace(/^(\d{2}:\d{2}):00$/, '$1')
+}
+
+/** "0.5×", "+$0.01" or both. With a translator the fee says that it is per request. */
+export function adjustmentEffect(
+  rule: PriceAdjustment, display?: PlazaPriceDisplay, t?: (key: string, values: Record<string, unknown>) => string
+): string {
+  const parts: string[] = []
+  if (rule.multiplier != null) parts.push(`${rule.multiplier}×`)
+  if (rule.fee != null) {
+    const amount = formatPlazaPrice(rule.fee, 1, 'credit', display)
+    parts.push(t ? t('modelPlaza.rules.perRequest', { amount }) : `+${amount}`)
+  }
+  return parts.join(' ')
 }
 
 export interface CatalogPrice {

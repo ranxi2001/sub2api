@@ -655,8 +655,13 @@ func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, m
 		if pricing != nil {
 			baseCost = (float64(inTok)*pricing.InputPricePerToken + float64(outTok)*pricing.OutputPricePerToken) * textRate * resolvedChannelTimeMultiplier(resolved, pricingAt)
 		}
-		if useUnifiedTurnPricing && d.billing != nil {
-			best := baseCost
+		// Price rules own the amount, which can be below the base prices.
+		ruled := pricing != nil && pricing.operatorRule != nil
+		if (useUnifiedTurnPricing || ruled) && d.billing != nil {
+			best, priced := baseCost, false
+			if ruled {
+				best = 0
+			}
 			evalEffort := func(effort string) {
 				costInput := CostInput{
 					Ctx:             ctx,
@@ -674,13 +679,18 @@ func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, m
 					costInput.GroupID = &apiKey.Group.ID
 					costInput.Group = apiKey.Group
 				}
-				if b, err := d.billing.CalculateCostUnified(costInput); err == nil && b != nil && validCost(b.ActualCost) && b.ActualCost > best {
+				b, err := d.billing.CalculateCostUnified(costInput)
+				priced = priced || err == nil && b != nil
+				if err == nil && b != nil && validCost(b.ActualCost) && b.ActualCost > best {
 					best = b.ActualCost
 				}
 			}
 			evalEffort(req.ReasoningEffort)
 			if strings.EqualFold(req.ReasoningEffort, "max") {
 				evalEffort("xhigh")
+			}
+			if !priced {
+				return baseCost
 			}
 			return best
 		}

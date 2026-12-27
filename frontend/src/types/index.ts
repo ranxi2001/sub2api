@@ -2184,6 +2184,8 @@ export interface UsageLog {
   /** Final response model; only present for user rows when the channel enables expose_response_model. */
   response_model?: string | null
   service_tier?: string | null
+  /** Names of the price rules that set this charge. */
+  price_rules?: string
   reasoning_effort?: string | null
   inbound_endpoint?: string | null
   upstream_endpoint?: string | null

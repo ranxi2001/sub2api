@@ -269,6 +269,7 @@ type OpenAIForwardResult struct {
 	// Populated only by server-side asynchronous task settlement.
 	AgentPricing         *AgentBillingSnapshot `json:"-"`
 	AgentPricingCaptured bool                  `json:"-"`
+	PricingTask          *PricingTask          `json:"-"`
 	SLAExcluded          bool                  // A metered rejection must not become a successful SLA request.
 	AuthConnectionID     string
 	// RegionalMetered prevents the legacy asynchronous path from double charging.

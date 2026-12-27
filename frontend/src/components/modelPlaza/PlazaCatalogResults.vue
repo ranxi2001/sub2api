@@ -68,6 +68,7 @@
           <dd class="price"><PlazaPriceLines :price="price" /></dd>
         </div>
       </dl>
+      <PlazaRuleBadges :rules="row.rules" :price-display="priceDisplay" />
       <p v-if="row.minimum" class="text-xs text-amber-700 dark:text-amber-300">{{ row.minimum }}</p>
       <button
         type="button" class="flex w-full items-center justify-between gap-2 border-t border-gray-100 pt-2 text-xs font-medium text-gray-500 after:absolute after:inset-0 after:rounded-2xl hover:text-primary-700 focus-visible:after:ring-2 focus-visible:after:ring-primary-500 dark:border-dark-700 dark:text-dark-300"
@@ -123,6 +124,7 @@
                 <Icon name="trendingUp" size="xs" class="shrink-0" />
               </button>
               <span v-else>{{ row.group }}</span> <span v-if="row.more">+{{ row.more }}</span>
+              <PlazaRuleBadges class="mt-1.5" :rules="row.rules" :price-display="priceDisplay" />
               <select
                 v-if="row.tiers.length > 1" data-context-tier :value="row.index"
                 :aria-label="t('modelPlaza.catalog.context')" :title="row.tierHint"
@@ -171,6 +173,7 @@ import { platformBadgeLightClass, platformLabel, platformTextClass } from '@/uti
 import { formatPlazaPrice, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
 import PlazaFactsLine from './PlazaFactsLine.vue'
 import PlazaPriceLines from './PlazaPriceLines.vue'
+import PlazaRuleBadges from './PlazaRuleBadges.vue'
 import {
   billingLabels, offerMode, plazaClock, summarizeOffer, tierLabel, tokenIntervals,
   tokenPriceColumns, type CatalogEntry
@@ -214,6 +217,7 @@ const rows = computed(() => props.entries.map(entry => {
   const minimum = model.pricing?.image_minimum_charge
   return {
     entry, key, tiers, index, periods, profile: model.profile, vendor: entry.vendor, stats: model.stats, expression: mode === 'expression',
+    rules: model.price_rules,
     periodIndex: chosenPeriod.value[key] < periods.length ? chosenPeriod.value[key] : 0,
     tierHint: t(model.long_context_basis === 'marginal' ? 'modelPlaza.table.tierHintMarginal' : 'modelPlaza.table.tierHint'),
     zone: schedule?.weekdays_only
