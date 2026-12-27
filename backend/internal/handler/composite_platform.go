@@ -225,9 +225,9 @@ func stampForwardRequestedReasoningEffort(result *service.ForwardResult, request
 }
 
 func applyOpenAIReasoningEffortPolicyForRequest(c *gin.Context, apiKey *service.APIKey, body []byte) ([]byte, bool, error) {
-	requestModel := clientRequestedModel(c, gjson.GetBytes(body, "model").String())
-	bindRequestedReasoningEffort(c, body, requestModel)
-	return applyOpenAIReasoningEffortPolicyForModel(c, apiKey, body, requestModel)
+	model := strings.TrimSpace(gjson.GetBytes(body, "model").String())
+	bindRequestedReasoningEffort(c, body, model)
+	return applyBoundOpenAIReasoningEffortPolicyForRequest(c, apiKey, body, model)
 }
 
 func applyBoundOpenAIReasoningEffortPolicyForRequest(c *gin.Context, apiKey *service.APIKey, body []byte, model string) ([]byte, bool, error) {
@@ -258,7 +258,7 @@ func applyOpenAIReasoningEffortPolicyForRequestWithFields(
 ) ([]byte, bool, error) {
 	requestModel := clientRequestedModel(c, strings.TrimSpace(model))
 	bindRequestedReasoningEffortWithFields(c, body, requestModel, reasoningEffort, reasoningEffortTop, outputConfigEffort, hasExperimentalPersistent)
-	return applyOpenAIReasoningEffortPolicyForModel(c, apiKey, body, requestModel)
+	return applyBoundOpenAIReasoningEffortPolicyForRequest(c, apiKey, body, model)
 }
 
 func applyOpenAIReasoningEffortPolicyForModel(c *gin.Context, apiKey *service.APIKey, body []byte, requestModel string) ([]byte, bool, error) {
