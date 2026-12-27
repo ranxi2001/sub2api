@@ -90,6 +90,7 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	}
 	if before.RegistrationIPLimitEnabled != after.RegistrationIPLimitEnabled {
 		changed = append(changed, "registration_ip_limit_enabled")
+	}
 	if !equalStringSlice(before.FrontendURLAllowlist, after.FrontendURLAllowlist) {
 		changed = append(changed, "frontend_url_allowlist")
 	}
