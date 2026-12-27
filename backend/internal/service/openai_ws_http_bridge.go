@@ -919,7 +919,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 				isOpenAIExplicitAccountCredential401(resp.StatusCode, resp.Header, respBody)) {
 			return nil, s.handleFailoverErrorResponsePassthrough(ctx, resp, c, account, body, respBody)
 		}
-		openAISafetyHit := false
+		openAISafetyHit = false
 		if !cyberHit {
 			openAISafetyHit = MarkOpenAIUpstreamSafetyEvent(c, resp.StatusCode, respBody, resp.Header.Get("x-request-id"))
 		}
