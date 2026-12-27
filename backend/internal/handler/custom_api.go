@@ -226,7 +226,7 @@ func (h *OpenAIGatewayHandler) submitCustomAPI(c *gin.Context, reqLog *zap.Logge
 		h.acceptCustomTask(c, ctx, reqLog, api, &settle, resp, answer)
 		return
 	}
-	meter := expected
+	var meter service.CustomAPIMeter
 	if answer == nil {
 		*streamStarted = true
 		if meter, err = h.gatewayService.StreamCustomAPIResponse(c, api, expected, resp); err != nil {

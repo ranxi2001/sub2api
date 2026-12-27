@@ -244,9 +244,11 @@ func (s *CustomUpstreamService) PauseAccount(api string, account int64, resp *ht
 
 // PausedAccounts are the accounts to try last.
 func (s *CustomUpstreamService) PausedAccounts(api string) (accounts []int64) {
-	s.pauses.Range(func(key, until any) bool {
-		if pause := key.(customAPIPause); time.Now().After(until.(time.Time)) {
-			s.pauses.CompareAndDelete(key, until)
+	s.pauses.Range(func(key, value any) bool {
+		pause, _ := key.(customAPIPause)
+		until, _ := value.(time.Time)
+		if time.Now().After(until) {
+			s.pauses.CompareAndDelete(key, value)
 		} else if pause.api == api {
 			accounts = append(accounts, pause.account)
 		}

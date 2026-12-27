@@ -136,7 +136,7 @@ func (s *OpenAIGatewayService) CheckCustomAPI(ctx context.Context, config *Custo
 		out.Answer = shortCustomAnswer(answer)
 	}
 	if events := strings.HasPrefix(strings.TrimSpace(string(answer[:min(len(answer), 64)])), "data:"); events {
-		out.CustomAPIReading.State = CustomTaskSucceeded
+		out.State = CustomTaskSucceeded
 		for line := range strings.Lines(string(answer)) {
 			if data, found := strings.CutPrefix(strings.TrimSpace(line), "data:"); found {
 				out.Meter = api.Measure(out.Meter, []byte(data))
