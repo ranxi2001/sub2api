@@ -405,7 +405,7 @@ func ldScan(t *testing.T, db *dbent.Client, q string, dest ...any) {
 }
 func ldDatabase(t *testing.T, s *CatfkService, mode string) (*dbent.Client, int64) {
 	db := newPaymentConfigServiceTestClient(t)
-	for _, name := range []string{"431_catfk_orders.sql", "459_liandong_direct.sql"} {
+	for _, name := range []string{"431_catfk_orders.sql", "460_liandong_direct.sql"} {
 		raw, e := os.ReadFile("../../migrations/" + name)
 		require.NoError(t, e)
 		ldExec(t, db, string(raw))
