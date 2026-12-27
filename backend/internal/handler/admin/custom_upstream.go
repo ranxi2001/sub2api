@@ -92,3 +92,22 @@ func (h *CustomUpstreamHandler) CustomAPITasks(c *gin.Context) {
 		response.Success(c, tasks)
 	}
 }
+
+// CustomAPIAccounts lists the accounts that offer custom interfaces.
+func (h *CustomUpstreamHandler) CustomAPIAccounts(c *gin.Context) {
+	accounts, err := h.config.Accounts(c.Request.Context())
+	if !response.ErrorFrom(c, err) {
+		response.Success(c, accounts)
+	}
+}
+
+func (h *CustomUpstreamHandler) ChangeCustomAPIAccount(c *gin.Context) {
+	var in service.CustomAPIAccountChange
+	if _, ok := catalogInput(c, &in); !ok {
+		return
+	}
+	account, err := h.config.ChangeAccount(c.Request.Context(), in)
+	if !response.ErrorFrom(c, err) {
+		response.Success(c, account)
+	}
+}

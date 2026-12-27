@@ -157,6 +157,12 @@ func TestCustomAPIMeasures(t *testing.T) {
 	usage := func(usage CustomAPIUsage) *CustomAPIRoute {
 		return testCustomAPI(t, customVideoAPI, func(api *CustomAPI) { api.Usage = usage })
 	}
+	mixed := usage(CustomAPIUsage{Kind: "units", ResponsePath: "ms", RequestPath: "seconds", Divide: 1000})
+	require.Equal(t, 5.0, mixed.Expect([]byte(`{"seconds":5}`)).Units)
+	require.Equal(t, 5.5, mixed.Measure(mixed.Expect([]byte(`{"seconds":5}`)), []byte(`{"ms":5500}`)).Units)
+	require.Equal(t, 5.0, mixed.Measure(mixed.Expect([]byte(`{"seconds":5}`)), []byte(`{}`)).Units)
+	request := usage(CustomAPIUsage{Kind: "units", RequestPath: "ms", RequestDivide: 1000})
+	require.Equal(t, 3.0, request.Measure(request.Expect([]byte(`{"ms":3000}`)), []byte(`{}`)).Units)
 	millis := usage(CustomAPIUsage{Kind: "units", ResponsePath: "ms", Divide: 1000, Default: 4})
 	require.Equal(t, 6.5, millis.Measure(millis.Expect(nil), []byte(`{"ms":6500}`)).Units)
 	require.Equal(t, 4.0, millis.Measure(millis.Expect(nil), []byte(`{}`)).Units, "the default is in the final unit")
@@ -554,4 +560,100 @@ type customAPICheckAccounts struct{ AccountRepository }
 
 func (customAPICheckAccounts) GetByID(context.Context, int64) (*Account, error) {
 	return customAPIAccount(), nil
+}
+
+type customAPICapabilityAccounts struct {
+	AccountRepository
+	account *Account
+	saved   int
+}
+
+func (r *customAPICapabilityAccounts) GetByID(context.Context, int64) (*Account, error) {
+	account := *r.account
+	return &account, nil
+}
+
+func (r *customAPICapabilityAccounts) UpdateCredentials(_ context.Context, _ int64, credentials map[string]any) error {
+	r.account.Credentials, r.saved = credentials, r.saved+1
+	return nil
+}
+
+func TestCustomAPIAccounts(t *testing.T) {
+	ctx := context.Background()
+	accounts := &customAPICapabilityAccounts{account: &Account{ID: 7, Name: "ark", Platform: PlatformOpenAI, Type: AccountTypeAPIKey,
+		Credentials: map[string]any{"base_url": "https://ark.example.com", "api_key": "secret"}}}
+	settings := &customUpstreamSettings{values: map[string]string{settingCustomAPIs: "[" + customVideoAPI + "]"}}
+	service := NewCustomUpstreamService(settings, &customAPITasks{}, nil, nil, accounts)
+	change := func(enabled, only bool) (*CustomAPIAccount, error) {
+		return service.ChangeAccount(ctx, CustomAPIAccountChange{API: "seedance", AccountID: 7, Enabled: enabled, Only: only})
+	}
+	serves := func(capability OpenAIEndpointCapability) bool {
+		return accounts.account.SupportsOpenAIEndpointCapability(capability)
+	}
+
+	result, err := change(true, false)
+	require.NoError(t, err)
+	require.Equal(t, []string{"seedance"}, result.APIs)
+	require.False(t, result.Only)
+	require.True(t, serves(OpenAIEndpointCapabilityChatCompletions), "an account keeps what it did before")
+	require.True(t, serves(CustomAPICapability("seedance")))
+	require.Equal(t, "secret", accounts.account.Credentials["api_key"])
+
+	result, err = change(false, false)
+	require.NoError(t, err)
+	require.Empty(t, result.APIs)
+	require.NotContains(t, accounts.account.Credentials, openAIEndpointCapabilitiesCredentialKey, "back to how it was")
+
+	result, err = change(true, true)
+	require.NoError(t, err)
+	require.True(t, result.Only)
+	require.False(t, serves(OpenAIEndpointCapabilityChatCompletions))
+	saved := accounts.saved
+	_, err = change(false, false)
+	require.ErrorContains(t, err, "only this interface", "an empty list would open the account for everything")
+	require.Equal(t, saved, accounts.saved)
+	require.False(t, serves(OpenAIEndpointCapabilityChatCompletions))
+	_, err = change(true, false)
+	require.NoError(t, err)
+	require.True(t, serves(OpenAIEndpointCapabilityChatCompletions))
+
+	accounts.account.Credentials[openAIEndpointCapabilitiesCredentialKey] = []any{"seedance", "custom:other"}
+	result, err = change(true, false)
+	require.NoError(t, err)
+	require.Equal(t, []string{"other", "seedance"}, result.APIs)
+	require.True(t, serves("seedance"))
+	require.False(t, serves(OpenAIEndpointCapabilityChatCompletions), "it did not have this before")
+
+	_, err = service.ChangeAccount(ctx, CustomAPIAccountChange{API: "unknown", AccountID: 7, Enabled: true})
+	require.ErrorContains(t, err, "Save this custom interface")
+	accounts.account.Credentials["base_url"] = ""
+	_, err = change(true, false)
+	require.ErrorContains(t, err, "base URL")
+	accounts.account.Platform = PlatformGrok
+	_, err = change(true, false)
+	require.ErrorContains(t, err, "OpenAI API key account")
+}
+
+func TestPricePerUnitOnThePlaza(t *testing.T) {
+	compile := func(raw string) *catalogRule {
+		var tariff CatalogTariff
+		require.NoError(t, json.Unmarshal([]byte(raw), &tariff))
+		return tariff.compile()
+	}
+	require.NoError(t, compile(`{"mode":"per_request","per_request":0.3,"unit":"second"}`).err)
+	require.Error(t, compile(`{"mode":"per_request","per_request":0.3,"unit":"parsec"}`).err)
+	require.Error(t, compile(`{"mode":"token","unit":"second"}`).err)
+
+	rule := compile(`{"mode":"rules","per_request":0.3,"unit":"second","timezone":"UTC","rules":{
+		"tiers":[{"name":"1080p","when":[{"field":"param","key":"resolution","op":"is","values":["1080p"]}],"prices":{"per_request":0.6}}],
+		"adjustments":[{"name":"sale","multiplier":0.5}]}}`)
+	require.NoError(t, rule.err)
+	card, _ := rule.displayPrices(&ModelPricing{})
+	require.Equal(t, BillingModePerRequest, card.BillingMode)
+	require.InDelta(t, 0.15, *card.PerRequestPrice, 1e-12)
+	public := rule.publicRules(&ModelPricing{}, time.Now())
+	require.InDelta(t, 0.3, public.Base["per_request"], 1e-12)
+	require.InDelta(t, 0.6, public.Tiers[0].Prices["per_request"], 1e-12)
+	card, _ = rule.displayPrices(&ModelPricing{InputPricePerToken: 1e-6})
+	require.Equal(t, BillingModeToken, card.BillingMode)
 }

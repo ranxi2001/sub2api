@@ -98,3 +98,21 @@ func TestCustomAPITaskRepository(t *testing.T) {
 	_, _, err = repo.Key(ctx, key.ID+1000)
 	require.ErrorIs(t, err, service.ErrAPIKeyNotFound)
 }
+
+func TestCustomAPIAccountList(t *testing.T) {
+	ctx := context.Background()
+	db, client := newBillingAuditDatabase(t)
+	create := func(name, platform string, credentials map[string]any) *service.Account {
+		return mustCreateAccount(t, client, &service.Account{Name: name, Platform: platform, Type: service.AccountTypeAPIKey, Credentials: credentials})
+	}
+	only := create("only", service.PlatformOpenAI, map[string]any{"base_url": "https://a", "openai_capabilities": []any{"custom:video"}})
+	both := create("both", service.PlatformOpenAI, map[string]any{"openai_capabilities": map[string]any{"chat_completions": true, "custom:video": true, "custom:other": false}})
+	create("plain", service.PlatformOpenAI, map[string]any{"base_url": "https://custom:video"})
+	create("grok", service.PlatformGrok, map[string]any{"openai_capabilities": []any{"custom:video"}})
+	accounts, err := NewCustomAPITaskRepository(db, client).Accounts(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []service.CustomAPIAccount{
+		{ID: only.ID, Name: "only", Status: only.Status, BaseURL: "https://a", APIs: []string{"video"}, Only: true},
+		{ID: both.ID, Name: "both", Status: both.Status, APIs: []string{"video"}},
+	}, accounts)
+}

@@ -175,7 +175,7 @@ import PlazaFactsLine from './PlazaFactsLine.vue'
 import PlazaPriceLines from './PlazaPriceLines.vue'
 import PlazaRuleBadges from './PlazaRuleBadges.vue'
 import {
-  billingLabels, offerMode, plazaClock, summarizeOffer, tierLabel, tokenIntervals,
+  billingLabel, offerMode, plazaClock, summarizeOffer, tierLabel, tokenIntervals,
   tokenPriceColumns, type CatalogEntry
 } from './plazaCatalog'
 
@@ -226,7 +226,7 @@ const rows = computed(() => props.entries.map(entry => {
     groupId: group.id,
     more: entry.offers.length - 1,
     token: mode === 'token',
-    billing: t(billingLabels[mode]),
+    billing: t(billingLabel(mode, model)),
     unit: mode === 'expression' ? '' : !periods[0].priced ? t('modelPlaza.detail.noPricing') : mode === 'token'
       ? t('modelPlaza.catalog.tokenUnit', { unit: props.unit }) : '',
     minimum: mode === 'token' && minimum != null && minimum > 0

@@ -79,6 +79,8 @@ type CustomAPITaskRepository interface {
 	Unfinished(ctx context.Context, except []string) (string, error)
 	// Key loads the key that created a task, even if it was deleted since.
 	Key(ctx context.Context, id int64) (key *APIKey, deleted bool, err error)
+	// Accounts lists the accounts that offer any custom interface.
+	Accounts(ctx context.Context) ([]CustomAPIAccount, error)
 }
 
 // BillingRequestID is the same however often a task is settled.

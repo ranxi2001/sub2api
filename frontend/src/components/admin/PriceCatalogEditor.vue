@@ -126,7 +126,13 @@
           </label>
           <label v-if="fixed">
             {{ p('perRequest') }}
-            <input v-model="amounts.per_request" data-testid="tariff-per_request" class="input mt-1 w-full" type="number" required min="0" step="any" />
+            <span class="mt-1 flex gap-1.5">
+              <input v-model="amounts.per_request" data-testid="tariff-per_request" class="input min-w-0 flex-1" type="number" required min="0" step="any" />
+              <select v-model="priceUnit" class="input !w-28 shrink-0" :aria-label="p('priceUnit')" data-testid="tariff-unit">
+                <option value="">/ {{ p('requestUnit') }}</option>
+                <option v-for="unit in units" :key="unit" :value="unit">/ {{ t('customUpstream.units.' + unit) }}</option>
+              </select>
+            </span>
           </label>
           <label v-if="usesClock">
             {{ p('timeZone') }}
@@ -135,7 +141,7 @@
           </label>
         </div>
         <p v-if="tariffEnabled && !fixed" class="hint" data-testid="tariff-mode-hint">{{ p('modeHints.' + mode) }}</p>
-        <p v-if="fixed" class="hint">{{ p('fixedHint') }}</p>
+        <p v-if="fixed" class="hint" data-testid="fixed-hint">{{ p(priceUnit ? 'unitPriceHint' : 'fixedHint') }}</p>
         <template v-else>
           <fieldset class="rounded-xl bg-gray-50 p-3 dark:bg-dark-900/50">
             <h3 class="mb-2 font-medium">{{ p('unit') }}</h3>
@@ -145,6 +151,17 @@
                 <input v-model.number="form[key]" required type="number" min="0" max="1000000000" step="any" class="input mt-1 w-full" />
               </label>
             </div>
+            <label v-if="tariffEnabled && mode === 'rules'" class="mt-3 block sm:w-1/2">
+              {{ p('flatPrice') }}
+              <span class="mt-1 flex gap-1.5">
+                <input v-model="amounts.per_request" data-testid="tariff-per_request" class="input min-w-0 flex-1" type="number" min="0" step="any" :placeholder="p('flatNone')" />
+                <select v-model="priceUnit" class="input !w-28 shrink-0" :aria-label="p('priceUnit')" data-testid="tariff-unit">
+                  <option value="">/ {{ p('requestUnit') }}</option>
+                  <option v-for="unit in units" :key="unit" :value="unit">/ {{ t('customUpstream.units.' + unit) }}</option>
+                </select>
+              </span>
+              <span class="hint mt-1 block">{{ p('flatHint') }}</span>
+            </label>
           </fieldset>
           <p v-if="!tariffEnabled" class="hint">{{ p('unitHelp') }}</p>
           <template v-else>
@@ -187,7 +204,7 @@
             {{ p(usageLabels[key]) }} <code class="text-gray-500 dark:text-dark-300">{{ key }}</code>
             <input
               v-model="quantities[key]" :data-testid="'usage-' + key" type="number"
-              :min="key === 'requests' ? 1 : 0" step="1" :placeholder="key === 'requests' ? '1' : '0'" class="input mt-1 w-full"
+              :min="least(key)" step="1" :placeholder="String(least(key))" class="input mt-1 w-full"
             />
           </label>
           <label v-if="storageEnabled" class="min-w-0 text-xs">
@@ -270,6 +287,7 @@ import {
   priceCatalogAPI as api, type PriceRow, type PriceEdit, type PriceProfile,
   type PriceProfileEdit, type PriceTariff, type PriceQuote, type PriceQuoteRequest, type PriceQuoteStep,
 } from '@/api/admin/priceCatalog'
+import { units } from './customUpstream/customApiDraft'
 import PriceExpressionField from './priceRules/PriceExpressionField.vue'
 import PriceQuoteTable from './priceRules/PriceQuoteTable.vue'
 import PriceRulesEditor from './priceRules/PriceRulesEditor.vue'
@@ -361,13 +379,14 @@ type OptionalRate = keyof typeof rateLabels | 'per_request'
 const amounts = reactive<Partial<Record<OptionalRate, number | string>>>({})
 const allRates = [...rateGroups.flatMap(group => [...group.fields]), 'per_request'] as const
 for (const key of allRates) amounts[key] = initialTariff?.[key] ?? ''
+const priceUnit = ref<PriceTariff['unit'] | ''>(initialTariff?.unit ?? '')
 const inheritedPrices = computed(() => {
   const { input, output, read, write } = form
   return { ...amounts, input, output, read, write }
 })
 const storageEnabled = computed(() => tariffEnabled.value && !fixed.value && amounts.storage_per_hour !== '')
 const pricingState = computed(() => JSON.stringify([form, tariffEnabled.value,
-  tariffEnabled.value && [mode.value, amounts, timezone.value, expression.value, mode.value === 'rules' && rules.value]]))
+  tariffEnabled.value && [mode.value, amounts, priceUnit.value, timezone.value, expression.value, mode.value === 'rules' && rules.value]]))
 const initialState = pricingState.value
 const profileOnly = computed(() => !!props.row && (!!initialProfile || profileEnabled.value) && pricingState.value === initialState)
 
@@ -407,7 +426,7 @@ function buildEdit(): PriceEdit {
 function buildTariff(): PriceTariff {
   const tariff: PriceTariff = { mode: mode.value }
   for (const key of allRates) {
-    if ((key === 'per_request') !== fixed.value) continue
+    if (key === 'per_request' ? !fixed.value && mode.value !== 'rules' : fixed.value) continue
     const raw = String(amounts[key] ?? '').trim()
     if (!raw) continue
     const value = Number(raw)
@@ -415,6 +434,7 @@ function buildTariff(): PriceTariff {
     tariff[key] = value
   }
   if (fixed.value && !tariff.per_request) throw new Error(p('invalidFixed'))
+  if (priceUnit.value && tariff.per_request) tariff.unit = priceUnit.value
   if (usesClock.value) {
     const problem = p(mode.value === 'expression' ? 'invalidExpression' : 'rules.invalidZone')
     if ((mode.value === 'expression' && !expression.value.trim()) || !timezone.value.trim()) throw new Error(problem)
@@ -469,10 +489,12 @@ const usageLabels = {
   p: 'textInput', c: 'textOutput', cr: 'textRead', cc: 'otherWrite',
   cc5m: 'write5m', cc30m: 'write30m', cc1h: 'write1h', cc12h: 'write12h',
   img: 'imageInput', ic: 'imageCached', io: 'imageOutput',
-  ai: 'audioInput', ac: 'audioCached', ao: 'audioOutput', requests: 'requests',
+  ai: 'audioInput', ac: 'audioCached', ao: 'audioOutput', requests: 'requests', units: 'meteredUnits',
 } as const
 type UsageKey = keyof typeof usageLabels
-const visibleUsage = computed<UsageKey[]>(() => fixed.value ? ['requests'] : Object.keys(usageLabels) as UsageKey[])
+const visibleUsage = computed<UsageKey[]>(() => fixed.value ? [priceUnit.value ? 'units' : 'requests']
+  : (Object.keys(usageLabels) as UsageKey[]).filter(key => key !== 'units' || mode.value === 'rules' && String(amounts.per_request ?? '') !== '' || /\bunits\b/.test(expression.value)))
+const least = (key: UsageKey) => key === 'requests' || fixed.value ? 1 : 0
 const quantities = reactive<Partial<Record<UsageKey, string | number>>>({})
 const quoteAt = ref('')
 const usageSamples: Record<string, Partial<Record<UsageKey, number>>> = {
@@ -589,8 +611,8 @@ async function runQuote() {
     const usage: Record<string, number> = {}
     for (const key of visibleUsage.value) {
       const raw = String(quantities[key] ?? '').trim()
-      const value = raw ? Number(raw) : key === 'requests' ? 1 : 0
-      if (!Number.isSafeInteger(value) || value < (key === 'requests' ? 1 : 0) || value > 1e12) {
+      const value = raw ? Number(raw) : least(key)
+      if (!Number.isSafeInteger(value) || value < least(key) || value > 1e12) {
         throw new Error(p('invalidUsage'))
       }
       usage[key] = value

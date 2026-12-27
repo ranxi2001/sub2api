@@ -104,8 +104,11 @@ type CatalogTariff struct {
 	AudioCached *float64 `json:"audio_cached,omitempty"`
 	AudioOutput *float64 `json:"audio_output,omitempty"`
 	Storage     *float64 `json:"storage_per_hour,omitempty"`
-	Timezone    string   `json:"timezone,omitempty"`
-	Expression  string   `json:"expression,omitempty"`
+	// Unit says what PerRequest pays for, when it is not one request. It is
+	// shown next to the price and does not change the amount.
+	Unit       string `json:"unit,omitempty"`
+	Timezone   string `json:"timezone,omitempty"`
+	Expression string `json:"expression,omitempty"`
 	// Rules belong to the "rules" mode.
 	Rules *CatalogRules `json:"rules,omitempty"`
 }
@@ -202,6 +205,9 @@ func (t *CatalogTariff) compile() *catalogRule {
 	case "token":
 	default:
 		r.err = invalidCatalog("Unknown catalog pricing mode.")
+	}
+	if t.Unit != "" && (t.Mode != "per_request" && t.Mode != "rules" || !slices.Contains(customAPIUnits, t.Unit)) {
+		r.err = invalidCatalog("Unknown unit of the price.")
 	}
 	usesClock := t.Mode == "expression" || t.Mode == "rules"
 	if t.Mode != "expression" && t.Expression != "" || t.Mode != "rules" && t.Rules != nil || !usesClock && t.Timezone != "" {

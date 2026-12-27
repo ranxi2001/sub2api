@@ -893,6 +893,8 @@ GET	/api/v1/admin/collaboration/settings	read	admin	none	false	true	-
 PUT	/api/v1/admin/collaboration/settings	write	admin	route	false	true	-
 GET	/api/v1/admin/custom-apis	read	admin	none	false	true	-
 PUT	/api/v1/admin/custom-apis	write	admin	none	false	true	-
+GET	/api/v1/admin/custom-apis/accounts	read	admin	none	false	true	-
+PUT	/api/v1/admin/custom-apis/accounts	write	admin	none	false	true	-
 POST	/api/v1/admin/custom-apis/read	write	admin	none	false	true	-
 GET	/api/v1/admin/custom-apis/tasks	read	admin	none	false	true	-
 POST	/api/v1/admin/custom-apis/test	write	admin	none	false	true	-

@@ -150,3 +150,28 @@ func (r *customAPITaskRepository) Key(ctx context.Context, id int64) (*service.A
 	}
 	return apiKeyEntityToService(entity), entity.DeletedAt != nil, nil
 }
+
+func (r *customAPITaskRepository) Accounts(ctx context.Context) ([]service.CustomAPIAccount, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT id,name,status,COALESCE(credentials->>'base_url',''),credentials->'openai_capabilities'
+		FROM accounts WHERE deleted_at IS NULL AND platform='openai' AND type='apikey'
+		AND credentials->>'openai_capabilities' LIKE '%custom:%' ORDER BY id LIMIT 1000`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	accounts := []service.CustomAPIAccount{}
+	for rows.Next() {
+		var account service.CustomAPIAccount
+		var raw []byte
+		if err := rows.Scan(&account.ID, &account.Name, &account.Status, &account.BaseURL, &raw); err != nil {
+			return nil, err
+		}
+		var capabilities any
+		if err := json.Unmarshal(raw, &capabilities); err != nil {
+			return nil, err
+		}
+		account.SetCapabilities(capabilities)
+		accounts = append(accounts, account)
+	}
+	return accounts, rows.Err()
+}

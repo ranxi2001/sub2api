@@ -1056,6 +1056,7 @@ const adminNavItems = computed((): NavItem[] => {
       children: [
         { path: '/admin/price-catalog', label: t('priceCatalog.title'), icon: PriceTagIcon, noticeId: NEW_FEATURE_NOTICES.globalPriceCatalog },
         { path: '/admin/channels/pricing', label: t('nav.channelPricing'), icon: PriceTagIcon },
+        { path: '/admin/custom-upstream', label: t('customUpstream.nav'), icon: ServerIcon, noticeId: NEW_FEATURE_NOTICES.customUpstream },
         monitor,
       ],
     },

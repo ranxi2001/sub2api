@@ -6,7 +6,7 @@
         :value="condition.field" class="input !w-36 shrink-0" :aria-label="r('conditionField')" data-testid="condition-field"
         @change="changeField(index, ($event.target as HTMLSelectElement).value as ConditionField)"
       >
-        <option v-for="field in conditionFields" :key="field" :value="field">{{ r('fields.' + field) }}</option>
+        <option v-for="field in fields" :key="field" :value="field">{{ r('fields.' + field) }}</option>
       </select>
 
       <template v-if="condition.field === 'context' || condition.field === 'output'">
@@ -42,7 +42,7 @@
             v-model.trim="condition.key" class="input w-full font-mono" :list="condition.field === 'param' ? listId : undefined"
             :placeholder="condition.field === 'param' ? 'thinking.type' : 'x-plan'" :aria-label="r('fields.' + condition.field)" data-testid="condition-key"
           />
-          <span v-if="condition.field === 'header'" class="note">{{ r('headerNote') }}</span>
+          <span v-if="condition.field === 'header' && !limited" class="note">{{ r('headerNote') }}</span>
         </div>
         <select v-model="condition.op" class="input !w-28 shrink-0" :aria-label="r('comparison')" data-testid="condition-op">
           <option v-for="op in textOps" :key="op" :value="op">{{ comparisons[op] ?? r('ops.' + op) }}</option>
@@ -59,7 +59,7 @@
     </div>
     <div class="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-dark-300">
       <span v-if="!conditions.length">{{ r(required ? 'needsCondition' : 'alwaysNote') }}</span>
-      <button v-if="conditions.length < 8" type="button" class="font-medium text-primary-700 hover:underline dark:text-primary-300" data-testid="add-condition" @click="conditions.push(draftCondition(required && !conditions.length ? 'context' : 'time'))">
+      <button v-if="conditions.length < 8" type="button" class="font-medium text-primary-700 hover:underline dark:text-primary-300" data-testid="add-condition" @click="conditions.push(draftCondition(newField))">
         + {{ r('addCondition') }}
       </button>
     </div>
@@ -75,7 +75,14 @@ import { comparisons, shortCount, weekdays } from '@/utils/priceRules'
 import { conditionFields, draftCondition, efforts, serviceTiers, textOps, type ConditionField, type DraftCondition } from './rulesDraft'
 
 const conditions = defineModel<DraftCondition[]>({ required: true })
-defineProps<{ required?: boolean }>()
+const props = defineProps<{
+  required?: boolean
+  /** Only these kinds of conditions, the usual one first. */
+  only?: readonly ConditionField[]
+}>()
+const limited = computed(() => !!props.only)
+const fields = computed(() => props.only ?? conditionFields)
+const newField = computed<ConditionField>(() => props.only?.[0] ?? (props.required && !conditions.value.length ? 'context' : 'time'))
 const { t, locale } = useI18n()
 const r = (key: string) => t('priceCatalog.rules.' + key)
 const listId = useId()

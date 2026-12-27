@@ -7,7 +7,7 @@ export type Amount = number | string
 export const basePrices = ['input', 'output', 'read', 'write'] as const
 export const extraPrices = [
   'write_5m', 'write_30m', 'write_1h', 'write_12h',
-  'image_input', 'image_cached', 'image_output', 'audio_input', 'audio_cached', 'audio_output'
+  'image_input', 'image_cached', 'image_output', 'audio_input', 'audio_cached', 'audio_output', 'per_request'
 ] as const
 export type RulePrice = typeof basePrices[number] | typeof extraPrices[number]
 
@@ -92,7 +92,7 @@ function amount(raw: Amount | undefined, limit: number): number | undefined {
 
 const splitValues = (text: string) => text.split(/[,，]/).map(item => item.trim()).filter(Boolean)
 
-function buildCondition(c: DraftCondition): PriceCondition {
+export function buildCondition(c: DraftCondition): PriceCondition {
   const { field, op } = c
   switch (field) {
     case 'context':

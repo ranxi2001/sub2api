@@ -459,6 +459,10 @@ func (r *catalogRule) breakpoints() []int {
 // displayPrices turns the rules into the plaza's price card, with one line for
 // each context size.
 func (r *catalogRule) displayPrices(p *ModelPricing) (*ChannelModelPricing, ContextPricingBasis) {
+	if t := r.tariff; t.PerRequest != nil && p.InputPricePerToken == 0 && p.OutputPricePerToken == 0 {
+		price := roundContextPrice(*t.PerRequest * r.rules.ordinaryMultiplier(&catalogScope{numbers: catalogVariables{"units": 1, "requests": 1}}))
+		return &ChannelModelPricing{BillingMode: BillingModePerRequest, PerRequestPrice: &price}, ""
+	}
 	tiers := r.contextTiers(p)
 	if len(tiers) == 0 {
 		return nil, ""
@@ -554,6 +558,11 @@ func (r *catalogRule) publicRules(p *ModelPricing, at time.Time) *PlazaPriceRule
 			if rate.general == "" || own || extra[rate.price] != nil {
 				prices[rate.price] = roundContextPrice(units[rate.usage])
 			}
+		}
+		if price, own := tier["per_request"]; own {
+			prices["per_request"] = price
+		} else if r.tariff.PerRequest != nil {
+			prices["per_request"] = *r.tariff.PerRequest
 		}
 		return prices
 	}

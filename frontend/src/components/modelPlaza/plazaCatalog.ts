@@ -54,6 +54,10 @@ export const billingLabels = {
   unknown: 'modelPlaza.detail.noPricing'
 }
 
+/** "Per second" and so on for a custom interface, else the usual name of the mode. */
+export const billingLabel = (mode: keyof typeof billingLabels, model: PlazaModel) =>
+  mode === 'per_request' && model.price_unit ? 'modelPlaza.table.billedPer.' + model.price_unit : billingLabels[mode]
+
 export const tokenPriceColumns = [
   { label: 'modelPlaza.table.input', field: 'input_price' },
   { label: 'modelPlaza.table.output', field: 'output_price' },
@@ -175,7 +179,8 @@ export function summarizePricing(
     const lines = tiers.length ? tiers : line(pricing.per_request_price)
     const label = pricing.billing_mode === 'video' ? 'perUnitSecond'
       : pricing.billing_mode === 'image' ? 'perUnitImage' : 'perUnitRequest'
-    return lines.length ? [{ label: 'modelPlaza.catalog.standard', lines, suffix: 'modelPlaza.table.' + label }] : []
+    const suffix = 'modelPlaza.table.' + (model.price_unit ? 'perUnits.' + model.price_unit : label)
+    return lines.length ? [{ label: 'modelPlaza.catalog.standard', lines, suffix }] : []
   }
 
   const tiers = tokenIntervals(model)

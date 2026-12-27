@@ -655,6 +655,12 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, requiresAdmin: true, title: 'Global model prices', titleKey: 'priceCatalog.title' }
   },
   {
+    path: '/admin/custom-upstream',
+    name: 'AdminCustomUpstream',
+    component: () => import('@/views/admin/CustomUpstreamView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Custom interfaces and rewriting', titleKey: 'customUpstream.title' }
+  },
+  {
     path: '/admin/channels',
     redirect: '/admin/channels/pricing'
   },

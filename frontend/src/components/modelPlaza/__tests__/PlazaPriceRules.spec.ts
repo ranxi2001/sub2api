@@ -55,6 +55,20 @@ describe('plaza price rules', () => {
     expect(wrapper.text()).toContain('Times are in Asia/Shanghai')
   })
 
+  it('lists prices per second without empty token columns', () => {
+    const video: PlazaPriceRules = {
+      base: { input: 0, output: 0, read: 0, write: 0, per_request: 0.07 },
+      tiers: [{ name: '1080p', when: [{ field: 'param', op: 'is', key: 'resolution', values: ['1080p'] }], prices: { input: 0, output: 0, read: 0, write: 0, per_request: 0.15 } }]
+    }
+    const wrapper = mount(PlazaPriceRulesView, { props: { rules: video, scale: 1_000_000, unit: 'second' }, global: global() })
+    const rows = wrapper.findAll('tr').map(row => row.findAll('th, td').map(cell => cell.text()))
+    expect(rows[0]).toEqual(['Price tiers', 'Per second'])
+    expect(rows.slice(1).map(row => row[1])).toEqual(['$0.15', '$0.07'])
+    const mixed = mount(PlazaPriceRulesView, { props: { rules: { ...rules, base: { ...rules.base, per_request: 0.01 } }, scale: 1_000_000 }, global: global() })
+    expect(mixed.get('tr').findAll('th').at(-1)!.text()).toBe('Per request')
+    expect(mixed.findAll('td').at(-1)!.text()).toBe('$0.01')
+  })
+
   it('marks cards whose listed prices are not the whole story', () => {
     const entries = buildCatalog([group])
     for (const view of ['grid', 'table'] as const) {

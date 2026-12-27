@@ -86,9 +86,11 @@ type CustomAPIUsage struct {
 	ResponsePath string  `json:"response_path,omitempty"`
 	RequestPath  string  `json:"request_path,omitempty"`
 	Default      float64 `json:"default,omitempty"`
-	// Divide turns milliseconds into seconds, for instance.
-	Divide float64 `json:"divide,omitempty"`
-	Unit   string  `json:"unit,omitempty"`
+	// They turn milliseconds into seconds, for instance. A vendor can take
+	// seconds and answer in milliseconds, so each side has its own.
+	Divide        float64 `json:"divide,omitempty"`
+	RequestDivide float64 `json:"request_divide,omitempty"`
+	Unit          string  `json:"unit,omitempty"`
 
 	InputPath  string `json:"input_path,omitempty"` // Includes cached tokens.
 	CachedPath string `json:"cached_path,omitempty"`
@@ -302,8 +304,13 @@ func (u *CustomAPIUsage) check() string {
 	if u.RequestPath = strings.TrimSpace(u.RequestPath); u.RequestPath != "" && !validCustomField(u.RequestPath) {
 		return "Write a field of the request as a path such as duration."
 	}
-	if !validUnits(u.Default) && u.Default != 0 || !validUnits(u.Divide) && u.Divide != 0 || !slices.Contains(customAPIUnits, u.Unit) {
-		return "Enter a valid quantity."
+	for _, number := range []float64{u.Default, u.Divide, u.RequestDivide} {
+		if number != 0 && !validUnits(number) {
+			return "Enter a valid quantity."
+		}
+	}
+	if !slices.Contains(customAPIUnits, u.Unit) {
+		return "Choose a unit from the list."
 	}
 	switch u.Kind {
 	case CustomAPIPerRequest:
@@ -720,11 +727,9 @@ func (a *CustomAPIRoute) Expect(request []byte) CustomAPIMeter {
 	case CustomAPIPerRequest:
 		meter.Units = 1
 	case CustomAPIPerUnit:
-		if meter.Units = customQuantity(request, a.Usage.RequestPath); meter.Units <= 0 {
+		if meter.Units = scaled(customQuantity(request, a.Usage.RequestPath), a.Usage.RequestDivide); meter.Units <= 0 {
 			meter.Units = a.Usage.Default
-			return meter
 		}
-		meter.Units = a.Usage.scale(meter.Units)
 	}
 	return meter
 }
@@ -736,7 +741,7 @@ func (a *CustomAPIRoute) Measure(expected CustomAPIMeter, response []byte) Custo
 	switch a.Usage.Kind {
 	case CustomAPIPerUnit:
 		if units := customQuantity(response, a.Usage.ResponsePath); units > 0 {
-			meter.Units = a.Usage.scale(units)
+			meter.Units = scaled(units, a.Usage.Divide)
 		}
 	case CustomAPIPerToken:
 		// The events of a stream can name them one by one, and end without any.
@@ -750,9 +755,9 @@ func (a *CustomAPIRoute) Measure(expected CustomAPIMeter, response []byte) Custo
 	return meter
 }
 
-func (u *CustomAPIUsage) scale(units float64) float64 {
-	if u.Divide > 0 {
-		return units / u.Divide
+func scaled(units, divide float64) float64 {
+	if divide > 0 {
+		return units / divide
 	}
 	return units
 }

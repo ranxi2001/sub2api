@@ -1217,6 +1217,8 @@ func registerChannelRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	admin.POST("/custom-apis/read", upstream.ReadCustomAPI)
 	admin.POST("/custom-apis/test", upstream.TestCustomAPI)
 	admin.GET("/custom-apis/tasks", upstream.CustomAPITasks)
+	admin.GET("/custom-apis/accounts", upstream.CustomAPIAccounts)
+	admin.PUT("/custom-apis/accounts", upstream.ChangeCustomAPIAccount)
 	channels := admin.Group("/channels")
 	{
 		channels.GET("", h.Admin.Channel.List)

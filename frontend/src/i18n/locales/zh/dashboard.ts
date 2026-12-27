@@ -1125,6 +1125,8 @@ export default {
       perUnitImage: '/ 张',
       perUnitSecond: '/ 秒',
       perRequest: '按次计费',
+      perUnits: { second: '/ 秒', minute: '/ 分钟', image: '/ 张', video: '/ 个视频', character: '/ 字符', other: '/ 单位' },
+      billedPer: { second: '按秒计费', minute: '按分钟计费', image: '按图片计费', video: '按视频计费', character: '按字符计费', other: '按用量计费' },
       perSecond: '按秒计费',
       perImage: '按图片计费'
     },

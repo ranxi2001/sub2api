@@ -34,6 +34,8 @@ type CustomAPICheckResult struct {
 	// the model has no price, so real requests cannot be charged.
 	Price *float64 `json:"price"`
 	Rule  string   `json:"rule,omitempty"`
+	// Currency is the one of the model's price list.
+	Currency string `json:"currency,omitempty"`
 
 	HTTPStatus int               `json:"http_status,omitempty"`
 	Answer     string            `json:"answer,omitempty"`
@@ -146,7 +148,10 @@ func (s *OpenAIGatewayService) CheckCustomAPI(ctx context.Context, config *Custo
 	}
 	if out.Model != "" && out.Meter.Measured() {
 		if cost, err := s.QuoteCustomAPI(ctx, out.Model, out.Meter); err == nil {
-			out.Price, out.Rule = &cost.TotalCost, cost.PricingRule
+			out.Price, out.Rule, out.Currency = &cost.TotalCost, cost.PricingRule, "USD"
+			if s.billingService.pricingService.GetIdentifiedModelPricing(out.Model).UsesDomesticLedger() {
+				out.Currency = "CNY"
+			}
 		}
 	}
 	return out, nil
