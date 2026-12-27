@@ -1821,7 +1821,7 @@ func (s *GatewayService) cachedAvailableModels(ctx context.Context, groupID *int
 	s.modelCatalogMu.RUnlock()
 	if s.modelsListCache != nil {
 		if cached, found := s.modelsListCache.Get(cacheKey); found {
-			if entry, ok := cached.(modelsListCacheEntry); ok && entry.shared == shared {
+			if models, ok := cached.([]string); ok {
 				modelsListCacheHitTotal.Add(1)
 				return cloneModelCatalogSlice(models)
 			}
@@ -1829,13 +1829,7 @@ func (s *GatewayService) cachedAvailableModels(ctx context.Context, groupID *int
 	}
 	modelsListCacheMissTotal.Add(1)
 
-	var accounts []Account
-	var err error
-	if shared {
-		accounts, err = s.accountRepo.ListSchedulableByPlatform(ctx, platform)
-	} else {
-		accounts, err = s.listModelCatalogAccounts(ctx, groupID)
-	}
+	accounts, err := s.listModelCatalogAccounts(ctx, groupID)
 	if err != nil || len(accounts) == 0 {
 		return nil
 	}

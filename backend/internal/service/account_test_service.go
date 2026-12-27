@@ -3590,7 +3590,6 @@ func (s *AccountTestService) processOpenAIStream(c *gin.Context, body io.Reader)
 	defer accountTestStream(c)()
 	reader := bufio.NewReader(body)
 	usage := startPelicanTestStream(c, "openai")
-	seenCompleted := false
 
 	for {
 		line, err := reader.ReadString('\n')

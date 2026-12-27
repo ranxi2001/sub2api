@@ -988,6 +988,8 @@ func (s *AccountUsageService) shouldProbeOpenAICodexSnapshot(accountID int64, no
 			return false
 		}
 	}
+	s.cache.openAIProbeCache.Store(accountID, now)
+	return true
 }
 
 func (s *AccountUsageService) releaseOpenAIForceProbeCooldown(accountID int64, probedAt time.Time) {
