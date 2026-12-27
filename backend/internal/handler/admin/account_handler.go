@@ -1268,6 +1268,9 @@ func (h *AccountHandler) Create(c *gin.Context) {
 	if !providerImport {
 		h.scheduleOpenAIResponsesProbe(createdAccount)
 		h.scheduleGrokImportProbe(createdAccount)
+		if createdAccount.AutoProbeCodexVideoRead() {
+			h.accountTestService.ScheduleVideoReadProbes(createdAccount.ID)
+		}
 	}
 	response.Success(c, result.Data)
 }
@@ -1396,6 +1399,9 @@ func (h *AccountHandler) Update(c *gin.Context) {
 	// 异步执行，探测失败不影响账号更新响应。
 	if len(req.Credentials) > 0 {
 		h.scheduleOpenAIResponsesProbe(account)
+	}
+	if account.AutoProbeCodexVideoRead() && account.Extra[service.CodexVideoReadProbeKey] == nil {
+		h.accountTestService.ScheduleVideoReadProbes(account.ID)
 	}
 
 	response.Success(c, h.buildAccountResponseWithRuntime(c.Request.Context(), account))
@@ -1631,6 +1637,21 @@ func (h *AccountHandler) StateProbe(c *gin.Context) {
 		}
 	}
 	result, err := h.accountTestService.ProbeOpenAICodexState(c.Request.Context(), accountID, req.ModelID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
+// VideoReadProbe uses the saved account only. No client-supplied endpoint or file is accepted.
+func (h *AccountHandler) VideoReadProbe(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "Invalid account ID")
+		return
+	}
+	result, err := h.accountTestService.ProbeCodexVideoRead(c.Request.Context(), id, true)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
@@ -2458,6 +2479,7 @@ func (h *AccountHandler) BatchCreate(c *gin.Context) {
 		// 收集需要异步设置隐私的 OAuth 账号
 		var antigravityPrivacyAccounts []*service.Account
 		var openaiPrivacyAccounts []*service.Account
+		var videoProbeIDs []int64
 
 		for _, item := range req.Accounts {
 			if item.RateMultiplier != nil && *item.RateMultiplier < 0 {
@@ -2523,6 +2545,9 @@ func (h *AccountHandler) BatchCreate(c *gin.Context) {
 			// OpenAI APIKey 账号异步探测 /v1/responses 能力。
 			h.scheduleOpenAIResponsesProbe(account)
 			h.scheduleGrokImportProbe(account)
+			if account.AutoProbeCodexVideoRead() {
+				videoProbeIDs = append(videoProbeIDs, account.ID)
+			}
 			success++
 			results = append(results, gin.H{
 				"name":    item.Name,
@@ -2533,6 +2558,7 @@ func (h *AccountHandler) BatchCreate(c *gin.Context) {
 
 		// 异步设置隐私，避免批量创建时阻塞请求
 		adminSvc := h.adminService
+		h.accountTestService.ScheduleVideoReadProbes(videoProbeIDs...)
 		if len(antigravityPrivacyAccounts) > 0 {
 			accounts := antigravityPrivacyAccounts
 			go func() {
@@ -2745,6 +2771,9 @@ func (h *AccountHandler) BulkUpdate(c *gin.Context) {
 		return
 	}
 
+	if req.Extra[service.CodexVideoReadBridgeExtraKey] == "auto" || req.Credentials["base_url"] != nil || req.Credentials["api_key"] != nil {
+		h.accountTestService.ScheduleVideoReadProbes(result.SuccessIDs...)
+	}
 	response.Success(c, result)
 }
 

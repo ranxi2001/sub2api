@@ -3297,6 +3297,10 @@ describe('EditAccountModal', () => {
     await bridge.setValue('enabled')
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
     expect(updateAccountMock.mock.calls[0]?.[1]?.extra?.codex_video_read_bridge).toBe(true)
+    updateAccountMock.mockClear()
+    await bridge.setValue('auto')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra?.codex_video_read_bridge).toBe('auto')
     wrapper.unmount()
 
     // Unset API key defaults to disabled badge.

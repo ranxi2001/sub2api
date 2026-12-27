@@ -3364,6 +3364,9 @@
 
       <CodexVideoReadSettings
         v-if="showVideoSettings"
+        :key="editingAccount?.id"
+        :account="editingAccount"
+        :connection-changed="platformChanged || !!editApiKey.trim() || billingBaseUrl !== savedBillingBaseUrl || form.proxy_id !== editingAccount?.proxy_id"
         :user-id="authStore.user?.id"
         :api-key="editingAccount?.type === 'apikey'"
         v-model:mode="videoMode"
@@ -5733,6 +5736,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   codexCLIOnlyAppServerEnabled.value = false
   codexRequestCompressionEnabled.value = false
   videoMode.value = accountVideoReadMode(extra)
+  if (videoMode.value === 'auto' && editingAccount.value?.type !== 'apikey') videoMode.value = 'inherit'
   if (editingAccount.value?.type === 'apikey' && videoMode.value === 'inherit') videoMode.value = 'disabled'
   videoAudio.value = videoAudioMode(extra?.codex_video_read_audio)
   codexFingerprintMode.value = 'off'

@@ -209,6 +209,7 @@ func createAccountRecord(ctx context.Context, client *dbent.Client, account *ser
 		}
 	}
 	account.Extra = copyJSONMap(account.Extra)
+	delete(account.Extra, service.CodexVideoReadProbeKey)
 	delete(account.Extra, service.OAuthDegradationActionExtraKey)
 	delete(account.Extra, service.UpstreamCostGuardExtraKey)
 	delete(account.Extra, service.UpstreamCostGuardStateExtraKey)
@@ -947,7 +948,10 @@ func lockAndMergeAccountProbeExtra(
 			extra -> 'opencode_go_usage_snapshot',
 			CASE WHEN $2 = 'deepseek' AND jsonb_typeof(extra) = 'object'
 				AND (platform IS DISTINCT FROM $2 OR type IS DISTINCT FROM $3 OR (`+deepseekToolsBaseChangedSQL("$4::jsonb")+`))
-				THEN extra - 'deepseek_tools_supported' ELSE COALESCE(extra, '{}'::jsonb) END, concurrency
+				THEN extra - 'deepseek_tools_supported'
+				WHEN $2 = 'openai' AND jsonb_typeof(extra) = 'object' AND
+				(platform IS DISTINCT FROM $2 OR type IS DISTINCT FROM $3 OR proxy_id IS DISTINCT FROM $5 OR (`+videoReadCredentialsChangedSQL("$4::jsonb")+`))
+				THEN extra - 'codex_video_read_probe' ELSE COALESCE(extra, '{}'::jsonb) END, concurrency
 		FROM accounts
 		WHERE id = $1 AND deleted_at IS NULL
 		FOR NO KEY UPDATE
@@ -1121,6 +1125,11 @@ func lockAndMergeAccountProbeExtra(
 			state = service.AutoConfigConcurrencyState{Concurrency: account.Concurrency}
 		}
 		extra[service.AutoConfigConcurrencyExtraKey] = state
+	}
+	// A stale settings form must neither overwrite nor fabricate a probe result.
+	delete(extra, service.CodexVideoReadProbeKey)
+	if probe, ok := currentExtra[service.CodexVideoReadProbeKey]; ok && account.AutoProbeCodexVideoRead() && currentExtra[service.CodexVideoReadBridgeExtraKey] == "auto" {
+		extra[service.CodexVideoReadProbeKey] = probe
 	}
 	delete(extra, "deepseek_tools_supported")
 	if supported, ok := currentExtra["deepseek_tools_supported"].(bool); account.Platform == service.PlatformDeepseek && ok {
@@ -1335,8 +1344,11 @@ func (r *accountRepository) UpdateCredentials(ctx context.Context, id int64, cre
 			credentials = $1::jsonb,
 			extra = CASE
 				WHEN jsonb_typeof(extra) IS DISTINCT FROM 'object' THEN extra
-				ELSE (SELECT CASE WHEN platform = 'deepseek' AND (`+deepseekToolsBaseChangedSQL("$1::jsonb")+`)
-					THEN cleaned - 'deepseek_tools_supported' ELSE cleaned END
+				ELSE (SELECT CASE WHEN platform = 'openai' AND (`+videoReadCredentialsChangedSQL("$1::jsonb")+`)
+					THEN cleaned - 'codex_video_read_probe'
+					ELSE CASE WHEN platform = 'deepseek' AND (`+deepseekToolsBaseChangedSQL("$1::jsonb")+`)
+						THEN cleaned - 'deepseek_tools_supported' ELSE cleaned END
+					END
 					FROM (SELECT CASE
 				-- 正确性依赖（非防御）：OpenCode 分支必须先于 Ollama 分支求值。两分支
 				-- 的 WHEN 并不互斥：Ollama 分支的守卫是宽谓词——NOT(ollamaMatch(old)
@@ -3894,6 +3906,7 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 	// available to the dedicated isolation owner.
 	delete(updates.Extra, service.QualityModelIsolationKey)
 	delete(updates.Extra, "deepseek_tools_supported")
+	delete(updates.Extra, service.CodexVideoReadProbeKey)
 
 	setClauses := make([]string, 0, 8)
 	args := make([]any, 0, 8)
@@ -4153,6 +4166,22 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 		}
 		if len(caseBranches) > 0 {
 			extraExpression = "CASE" + strings.Join(caseBranches, "") + " ELSE " + extraExpression + " END"
+		}
+		var videoChanged []string
+		if _, changesKey := updates.Credentials["api_key"]; changesKey || changesBaseURL {
+			videoChanged = append(videoChanged, videoReadCredentialsChangedSQL("(COALESCE(credentials, '{}'::jsonb) || "+credentialPlaceholder+"::jsonb)"))
+		}
+		if ollamaProxyIdentityChanged != "" {
+			videoChanged = append(videoChanged, ollamaProxyIdentityChanged)
+		}
+		if mode, edited := updates.Extra[service.CodexVideoReadBridgeExtraKey]; edited && mode != "auto" {
+			videoChanged = append(videoChanged, "TRUE")
+		}
+		if len(videoChanged) > 0 {
+			// This cleanup is independent of the OpenCode/Ollama policy, including on mounted OpenAI accounts.
+			extraExpression = "(WITH video_config AS (SELECT (" + extraExpression + ") AS merged) " +
+				"SELECT CASE WHEN platform = 'openai' AND jsonb_typeof(extra) = 'object' AND (" + strings.Join(videoChanged, " OR ") +
+				") THEN merged - 'codex_video_read_probe' ELSE merged END FROM video_config)"
 		}
 		if deepseekBaseEdited {
 			newCredentials := "(COALESCE(credentials, '{}'::jsonb) || " + credentialPlaceholder + "::jsonb)"
