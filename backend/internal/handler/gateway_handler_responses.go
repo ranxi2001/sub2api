@@ -279,13 +279,6 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 				"previous_response_id is not supported for this composite model; resend the full conversation without previous_response_id")
 			return
 		}
-		// 续链只能由 OpenAI 兼容族归属账号服务（路由层已把这类请求收窄后交 OpenAI
-		// handler）；到达这里说明候选池无法承接，明确拒绝而不是静默丢弃上下文。
-		if strings.TrimSpace(gjson.GetBytes(body, "previous_response_id").String()) != "" {
-			h.responsesStreamingAwareError(c, http.StatusBadRequest, "invalid_request_error",
-				"previous_response_id is not supported for this composite model; resend the full conversation without previous_response_id", streamStarted)
-			return
-		}
 	}
 	if h.rejectGatewayCyberSessionBlocked(c, apiKey, body, reqModel, cyberBlockFormatResponses) {
 		return
