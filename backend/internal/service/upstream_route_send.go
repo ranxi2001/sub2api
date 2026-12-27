@@ -52,13 +52,27 @@ func sendUpstreamRoute(account *Account, req *http.Request, cfg *config.Config, 
 		return nil, err
 	}
 	resp, err := send(req)
-	if err != nil || !convert || resp.StatusCode >= http.StatusBadRequest {
+	if err != nil {
+		hideRequestQuery(err)
 		return resp, err
+	}
+	if !convert || resp.StatusCode >= http.StatusBadRequest {
+		return resp, nil
 	}
 	if stream {
 		return claudeStreamFromGemini(req.Context(), resp, model), nil
 	}
 	return claudeResponseFromGemini(resp, model, resolveUpstreamResponseReadLimit(cfg))
+}
+
+// hideRequestQuery drops the query from the address that a failed request puts
+// into its error. The query may hold the account's key, and error texts reach
+// logs, account tests and customers.
+func hideRequestQuery(err error) {
+	var failed *url.Error
+	if errors.As(err, &failed) {
+		failed.URL = safeUpstreamURL(failed.URL)
+	}
 }
 
 // upstreamRouteRequestError is a request the target format cannot express.

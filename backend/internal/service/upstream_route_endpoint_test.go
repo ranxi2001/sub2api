@@ -56,3 +56,33 @@ func TestRoutedUpstreamEndpoint(t *testing.T) {
 	send(plain, APIProtocolChatCompletions, "", "/v1/chat/completions")
 	require.Empty(t, RoutedUpstreamEndpoint(plain), "account tests have no customer request")
 }
+
+func TestRouteSurvivesAnAccountClearedMidRequest(t *testing.T) {
+	selected := (&Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Extra: map[string]any{"a": 1}}).
+		bindUpstreamRoute(UpstreamRoute{To: APIProtocolChatCompletions, URL: "https://up.example/chat"})
+	latest := &Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey} // An admin just emptied it.
+	view := openAIAccountForRequest(context.Background(), latest, selected, APIProtocolResponses, "m")
+	require.Equal(t, APIProtocolChatCompletions, view.routedProtocol())
+	require.Equal(t, "https://up.example", view.GetCredential("base_url"))
+	require.Nil(t, latest.Extra, "the shared account stays untouched")
+	require.Nil(t, latest.Credentials)
+}
+
+func TestRoutedErrorHidesTheKeyInTheAddress(t *testing.T) {
+	closed := httptest.NewServer(http.NotFoundHandler())
+	base := closed.URL
+	closed.Close()
+	req, err := http.NewRequest(http.MethodPost, base+"/v1/chat/completions", strings.NewReader(`{"model":"m"}`))
+	require.NoError(t, err)
+	account := (&Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_key": "secret-key", "base_url": base}}).
+		bindUpstreamRoute(UpstreamRoute{To: APIProtocolChatCompletions, Auth: upstreamAuthQuery})
+	var sent string
+	_, err = sendUpstreamRoute(account, req, nil, func(base string) (string, error) { return base, nil }, func(routed *http.Request) (*http.Response, error) {
+		sent = routed.URL.String()
+		return http.DefaultClient.Do(routed) //nolint:bodyclose // Nothing listens there.
+	})
+	require.Contains(t, sent, "key=secret-key")
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "secret-key")
+	require.Contains(t, err.Error(), "/v1/chat/completions")
+}

@@ -402,18 +402,24 @@ func (a *Account) bindUpstreamRoute(route UpstreamRoute) *Account {
 		view.upstreamModelProtocolSource = a
 	}
 	if base != strings.TrimSpace(a.GetCredential("base_url")) {
-		view.Credentials = maps.Clone(a.Credentials)
-		view.Credentials["base_url"] = base
+		view.Credentials = withMapValue(a.Credentials, "base_url", base)
 	}
 	if a.Platform == PlatformOpenAI {
 		mode := openai_compat.ResponsesSupportModeForceChatCompletions
 		if route.To == APIProtocolResponses {
 			mode = openai_compat.ResponsesSupportModeForceResponses
 		}
-		view.Extra = maps.Clone(a.Extra)
-		view.Extra[openai_compat.ExtraKeyResponsesMode] = string(mode)
+		view.Extra = withMapValue(a.Extra, openai_compat.ExtraKeyResponsesMode, string(mode))
 	}
 	return &view
+}
+
+// withMapValue copies a map, which may be nil, and sets one value.
+func withMapValue(source map[string]any, key string, value any) map[string]any {
+	out := make(map[string]any, len(source)+1)
+	maps.Copy(out, source)
+	out[key] = value
+	return out
 }
 
 // upstreamRouteBaseURL picks the address for the target format. A version
