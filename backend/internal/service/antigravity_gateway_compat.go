@@ -97,20 +97,20 @@ func (s *AntigravityGatewayService) ForwardAsChatCompletions(
 	if err != nil {
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 	}
-	mappedModel := s.getAntigravityCompatMappedModel(account, request.Model, (*antigravity.ThinkingConfig)(claudeRequest.Thinking))
-	if !strings.HasPrefix(strings.ToLower(mappedModel), "gemini-") {
-		if _, err := apicompat.ChatCompletionsToResponses(&request); err != nil {
-			if writeChatInputAudioValidationError(c, err) {
-				return nil, err
-			}
-			return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
-		}
-	}
 	preserveChatCompletionTokenLimit(&request, claudeRequest)
 	claudeRequest.Stream = request.Stream
 	claudeBody, err := json.Marshal(claudeRequest)
 	if err != nil {
 		return nil, fmt.Errorf("marshal anthropic request: %w", err)
+	}
+	mappedModel := s.getAntigravityCompatMappedModel(account, request.Model, claudeBody, (*antigravity.ThinkingConfig)(claudeRequest.Thinking))
+	if !strings.HasPrefix(strings.ToLower(mappedModel), "gemini-") {
+		if _, err := apicompat.ChatCompletionsToResponsesForAnthropic(&request); err != nil {
+			if writeChatInputAudioValidationError(c, err) {
+				return nil, err
+			}
+			return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+		}
 	}
 
 	return s.forwardAntigravityCompat(ctx, c, account, antigravityCompatRequest{
@@ -286,8 +286,8 @@ func (s *AntigravityGatewayService) forwardAntigravityCompat(
 	return s.consumeAntigravityCompatResponse(ctx, c, account, call, result.resp)
 }
 
-func (s *AntigravityGatewayService) getAntigravityCompatMappedModel(account *Account, originalModel string, thinking *antigravity.ThinkingConfig) string {
-	mappedModel := s.getMappedModelForThinkingLevel(account, originalModel, geminiThinkingLevelFromClaudeThinking(thinking))
+func (s *AntigravityGatewayService) getAntigravityCompatMappedModel(account *Account, originalModel string, claudeBody []byte, thinking *antigravity.ThinkingConfig) string {
+	mappedModel := s.getMappedModelForThinkingLevel(account, originalModel, geminiThinkingLevelFromClaudeBody(claudeBody, thinking))
 	thinkingEnabled := thinking != nil && (thinking.Type == "enabled" || thinking.Type == "adaptive")
 	return applyThinkingModelSuffix(mappedModel, thinkingEnabled)
 }

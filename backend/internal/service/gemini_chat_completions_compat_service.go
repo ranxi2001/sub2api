@@ -63,7 +63,7 @@ func (s *GeminiMessagesCompatService) ForwardAsChatCompletions(
 	dropChatHistoryReasoning(ccReq.Messages)
 
 	// Responses is an intermediate format; its upstream token floor does not apply.
-	responsesReq, err := apicompat.ChatCompletionsToResponsesWithMinOutputTokens(&ccReq, 0)
+	responsesReq, err := apicompat.ChatCompletionsToResponsesForGeminiWithMinOutputTokens(&ccReq, 0)
 	if err != nil {
 		if writeChatInputAudioValidationError(c, err) {
 			return nil, err

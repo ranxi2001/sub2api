@@ -151,7 +151,9 @@ func TestAnthropicRequestPreservesLargeIntegers(t *testing.T) {
 			require.NoError(t, tt.run(svc, c, tt.account, parsed))
 			require.Len(t, upstream.requestBodies, len(tt.rejections)+1)
 			sent := string(upstream.requestBodies[len(tt.rejections)])
-			if tt.block != "" {
+			if tt.account.IsAnthropicPayloadPassthroughEnabled() {
+				require.Equal(t, string(body), sent)
+			} else if tt.block != "" {
 				require.NotContains(t, sent, strings.TrimSuffix(tt.block, ","))
 			}
 			require.Equal(t, 2, strings.Count(sent, largeInt), sent)

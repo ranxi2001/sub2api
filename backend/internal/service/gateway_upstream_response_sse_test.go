@@ -220,7 +220,7 @@ func requireGatewayKeepaliveErrorEvent(t *testing.T, body, prefix string) gatewa
 
 func TestGatewayForwardUnsupportedSettingsAfterKeepalive(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	const message = "claude-opus-5-5 requires adaptive thinking; omit thinking or use thinking.type=adaptive and output_config.effort"
+	const message = "claude-opus-5-5 requires adaptive thinking; received thinking.type=disabled; omit thinking or use thinking.type=adaptive and output_config.effort"
 	for _, started := range []bool{false, true} {
 		t.Run(fmt.Sprintf("started=%v", started), func(t *testing.T) {
 			rec := httptest.NewRecorder()
@@ -235,7 +235,9 @@ func TestGatewayForwardUnsupportedSettingsAfterKeepalive(t *testing.T) {
 			parsed, err := ParseGatewayRequest(NewRequestBodyRef([]byte(`{"model":"claude-opus-5-5","stream":true,"thinking":{"type":"disabled"},"messages":[{"role":"user","content":"hello"}]}`)), PlatformAnthropic)
 			require.NoError(t, err)
 
-			_, err = newForwardPartialUsageServiceForTest(nil).Forward(context.Background(), c, newAnthropicAPIKeyAccountForTest(), parsed)
+			account := newAnthropicAPIKeyAccountForTest()
+			account.Extra["anthropic_passthrough"] = false
+			_, err = newForwardPartialUsageServiceForTest(nil).Forward(context.Background(), c, account, parsed)
 
 			require.EqualError(t, err, message)
 			if !started {

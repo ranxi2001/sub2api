@@ -264,10 +264,10 @@ func TestGetModelPricing_CNProviderFallbackRates(t *testing.T) {
 		{"glm-4.6v-flash", 0, 0, 0},
 		{"zhipu/GLM-4.6V-FlashX", 0.04e-6, 0.40e-6, 0.004e-6},
 		{"glm-5.3-flashx-legal", 0.37e-6, 1.25e-6, 0.075e-6},
-		{"kimi-k2.7-code", 0.95e-6, 4e-6, 0.19e-6},
-		{"kimi-k2.7-code-highspeed", 1.90e-6, 8e-6, 0.38e-6},
+		{"kimi-k2.7-code", 6.5e-6, 27e-6, 1.3e-6},
+		{"kimi-k2.7-code-highspeed", 13e-6, 54e-6, 2.6e-6},
 		{"kimi-for-coding-highspeed", 1.90e-6, 8e-6, 0.38e-6},
-		{"MiniMax-M4", 0.80e-6, 3.10e-6, 0.05e-6},
+		{"MiniMax-M4", 5e-6, 20e-6, 0.30e-6},
 		{"minimax/MiniMax-M4-Highspeed", 1.60e-6, 6.20e-6, 0.10e-6},
 	} {
 		t.Run(tt.model, func(t *testing.T) {
@@ -286,8 +286,8 @@ func TestGetModelPricing_KimiK3SeriesFallbackRates(t *testing.T) {
 		model                                  string
 		input, output, cacheRead, cacheWrite1h float64
 	}{
-		{"kimi-k3", 3e-6, 15e-6, 0.30e-6, 6e-6},
-		{"kimi-k3.1-pro", 2e-6, 10e-6, 0.20e-6, 4e-6},
+		{"kimi-k3", 20e-6, 100e-6, 2e-6, 40e-6},
+		{"kimi-k3.1-pro", 13e-6, 68e-6, 1.3e-6, 26e-6},
 		{"k3.1-pro", 2e-6, 10e-6, 0.20e-6, 4e-6},
 		{"kimi/KIMI-K3.1-PRO-HIGHSPEED", 4e-6, 20e-6, 0.20e-6, 8e-6},
 		{"k3.1-pro-highspeed", 4e-6, 20e-6, 0.20e-6, 8e-6},

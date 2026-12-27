@@ -235,7 +235,7 @@ func TestExtractContentModerationInput_ResponsesToolLoopWithTrailingConfiguratio
 
 	input := ExtractContentModerationInput(ContentModerationProtocolOpenAIResponses, body)
 
-	require.Empty(t, input.Text)
+	require.Equal(t, "run the tests all passed", input.Text)
 	require.Empty(t, input.Images)
 }
 

@@ -410,7 +410,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		if actualModel == "" {
 			actualModel = strings.TrimSpace(reqModel)
 		}
-		upstreamPassthroughModel = actualModel
+		upstreamPassthroughModel = openAIWSDifferentModel(reqModel, actualModel)
 		beginUpstreamResponseModelObservation(c)
 		SetOpsUpstreamModel(c, actualModel)
 

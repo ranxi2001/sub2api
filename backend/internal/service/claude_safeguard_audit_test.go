@@ -984,8 +984,9 @@ func TestUpstreamRefusals_UnifiedAutoBanPolicyAcrossOpenAIAndClaude(t *testing.T
 		require.False(t, logs[idx].AutoBanned)
 	}
 	require.Equal(t, 3, logs[5].ViolationCount)
-	require.True(t, logs[5].AutoBanned)
-	require.Equal(t, StatusDisabled, userRepo.user.Status)
+	require.False(t, logs[5].AutoBanned, "non-transactional repositories only record evidence")
+	require.Equal(t, StatusActive, userRepo.user.Status)
+	require.Empty(t, userRepo.updated)
 }
 
 func TestPolicyErrorAndSafetyExclusions_AvoidFalsePositives(t *testing.T) {
