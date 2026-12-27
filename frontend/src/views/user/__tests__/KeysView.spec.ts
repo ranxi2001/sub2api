@@ -435,6 +435,25 @@ describe('user KeysView column settings', () => {
     expect(showError).not.toHaveBeenCalled()
   })
 
+  it('waits for group metadata before importing a mixed key into Magpie', async () => {
+    const pending = deferred<Group[]>()
+    getAvailableGroups.mockReturnValue(pending.promise)
+    const group = { id: 9, platform: 'openai' } as Group
+    setKeys({ ...createApiKey(), group_id: 9, group_ids: [9, 10], group })
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const wrapper = await mountView()
+    const button = wrapper.get('[data-testid="magpie-import-button"]')
+    expect(button.attributes('disabled')).toBeDefined()
+    pending.resolve([group, { id: 10, platform: 'antigravity' } as Group])
+    await flushPromises()
+    expect(button.attributes('disabled')).toBeUndefined()
+    await button.trigger('click')
+    const query = new URL(String(open.mock.calls[0][0])).searchParams
+    expect(query.get('chat')).toBe(window.location.origin + '/v1')
+    expect(query.get('gemini')).toBe(window.location.origin + '/v1beta')
+    expect(query.has('catalog')).toBe(false)
+  })
+
   it('waits for API address settings before allowing the handoff', async () => {
     const settings = deferred<{ api_base_url: string }>()
     getPublicSettings.mockReturnValue(settings.promise)

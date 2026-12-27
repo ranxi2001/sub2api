@@ -589,6 +589,7 @@ func (s *GeminiMessagesCompatService) HasAntigravityAccounts(ctx context.Context
 }
 
 func (s *GeminiMessagesCompatService) Forward(ctx context.Context, c *gin.Context, account *Account, body []byte) (*ForwardResult, error) {
+	account = account.withUpstreamRoute(ctx, APIProtocolAnthropic, gjson.GetBytes(body, "model").String(), false)
 	if account.UsesGeminiUpstreamBridge() {
 		return s.forwardGeminiCompatible(ctx, c, account, body, APIProtocolAnthropic)
 	}
@@ -834,7 +835,7 @@ func (s *GeminiMessagesCompatService) Forward(ctx context.Context, c *gin.Contex
 			}
 		}
 		resp, err = sendWithFailover(upstreamReq, account, func(req *http.Request) (*http.Response, error) {
-			return s.httpUpstream.Do(req, proxyURL, account.ID, account.Concurrency)
+			return s.doGeminiUpstream(c, account, req, mappedModel, proxyURL)
 		})
 		s.rateLimitService.observeQualityResponse(upstreamReq.Context(), account, resp, err)
 		if err != nil {
@@ -1198,6 +1199,7 @@ func isGeminiSignatureRelatedError(respBody []byte) bool {
 }
 
 func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.Context, account *Account, originalModel string, action string, stream bool, body []byte) (*ForwardResult, error) {
+	account = account.withUpstreamRoute(ctx, APIProtocolGemini, originalModel, isBridgeableGeminiImageRequest(body, originalModel, account.GetMappedModel(originalModel)))
 	if account.UsesGeminiUpstreamBridge() {
 		return s.forwardGeminiNativeViaCompatible(ctx, c, account, originalModel, action, stream, body)
 	}
@@ -1252,6 +1254,7 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 	if account.Type == AccountTypeAPIKey || account.Type == AccountTypeServiceAccount {
 		mappedModel = account.GetMappedModel(originalModel)
 	}
+	body = dropUnsupportedImageSize(c, mappedModel, body)
 	setNativeGeminiSearchModel(c, mappedModel)
 	if action != "countTokens" && geminiImageGenerationDenied(c, body, originalModel, mappedModel) {
 		return nil, s.writeGoogleError(c, http.StatusBadRequest, ImageGenerationPermissionMessage())
@@ -1433,7 +1436,7 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 			}
 		}
 		resp, err = sendWithFailover(upstreamReq, account, func(req *http.Request) (*http.Response, error) {
-			return s.httpUpstream.Do(req, proxyURL, account.ID, account.Concurrency)
+			return s.doGeminiUpstream(c, account, req, mappedModel, proxyURL)
 		})
 		s.rateLimitService.observeQualityResponse(upstreamReq.Context(), account, resp, err)
 		if err != nil {

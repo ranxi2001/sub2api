@@ -1038,6 +1038,7 @@ type GatewayService struct {
 	tlsFPProfileService   *TLSFingerprintProfileService
 	balanceNotifyService  *BalanceNotifyService
 	userPlatformQuotaRepo UserPlatformQuotaRepository
+	upstreamBridge        *OpenAIGatewayService // forwards requests that leave the Messages protocol
 }
 
 // NewGatewayService creates a new GatewayService

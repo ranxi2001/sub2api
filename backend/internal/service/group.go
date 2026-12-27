@@ -44,9 +44,11 @@ type Group struct {
 	DefaultValidityDays int
 
 	// 图片生成计费配置（antigravity 和 gemini 平台使用）
-	AllowImageGeneration         bool
-	AllowBatchImageGeneration    bool
-	ImageCountBilling            bool
+	AllowImageGeneration      bool
+	AllowBatchImageGeneration bool
+	ImageCountBilling         bool
+	// APIFormats lists the API formats customers may call; empty means all.
+	APIFormats                   []string
 	ImageRateIndependent         bool
 	ImageRateMultiplier          float64
 	ImagePrice1K                 *float64

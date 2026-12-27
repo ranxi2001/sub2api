@@ -147,6 +147,7 @@ export default {
       openHelp: 'If Magpie did not open, make sure the desktop app is installed and allow your browser to open it.',
       settingsUnavailable: 'Could not load the API address settings. Refresh the page and try again.',
       unsupportedGroup: 'This key’s group can’t be imported automatically. Select Use Key to see available configurations.',
+      incompatibleGroups: 'The API URL is incompatible with the endpoints of the linked groups. Check the API URL or configure Magpie manually.',
       invalidBase: 'Use an HTTPS API address without credentials, a query, or a fragment. Local addresses may use HTTP.',
       invalidKey: 'This key is empty or invalid and can’t be imported into Magpie.'
     },

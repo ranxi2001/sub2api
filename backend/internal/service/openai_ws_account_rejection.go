@@ -135,7 +135,7 @@ func openAIWSClientSourcePortability(raw []byte) (handshake, fullHistory bool) {
 	if !openAIEncryptedJSONUnambiguous(raw) {
 		return false, false
 	}
-	root := gjson.ParseBytes(raw)
+	root := parseRawJSONView(raw)
 	return openAIWSHandshakeRootPortable(root), openAIWSFullHistoryRootPortable(root)
 }
 
@@ -147,7 +147,7 @@ func openAIWSHandshakePayloadPortable(raw []byte) bool {
 	if !openAIEncryptedJSONUnambiguous(raw) {
 		return false
 	}
-	return openAIWSHandshakeRootPortable(gjson.ParseBytes(raw))
+	return openAIWSHandshakeRootPortable(parseRawJSONView(raw))
 }
 
 // The caller must validate the exact, unchanged body before sharing its root.

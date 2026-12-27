@@ -116,6 +116,10 @@ func (Group) Fields() []ent.Field {
 		field.Bool("image_count_billing").
 			Default(false).
 			Comment("图片生成是否按实际出图张数计费"),
+		field.JSON("api_formats", []string{}).
+			Default([]string{}).
+			SchemaType(map[string]string{dialect.Postgres: "jsonb"}).
+			Comment("对客户开放的接口格式；空数组表示不限制"),
 		field.Bool("image_rate_independent").
 			Default(false).
 			Comment("图片生成是否使用独立倍率；false 表示共享分组有效倍率"),

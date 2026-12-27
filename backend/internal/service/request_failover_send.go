@@ -82,6 +82,9 @@ func failoverProtocol(req *http.Request) string {
 	if req.Method != http.MethodPost || req.URL == nil {
 		return ""
 	}
+	if protocol, routed := req.Context().Value(upstreamRouteSentKey{}).(string); routed {
+		return protocol
+	}
 	path := strings.TrimRight(req.URL.Path, "/")
 	switch {
 	case strings.HasSuffix(path, "/responses"):

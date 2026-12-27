@@ -37,7 +37,7 @@ type openAIImagesJSONKeepalive struct {
 // otherwise a late error becomes HTTP 200 and is misreported as missing image
 // fields (for example, "created") instead of the upstream error.
 func StartOpenAIImagesJSONKeepalive(c *gin.Context, interval time.Duration) func() {
-	if c == nil || c.Writer == nil || interval <= 0 {
+	if c == nil || c.Writer == nil || interval <= 0 || c.GetBool(bridgedImagesKeepaliveKey) {
 		return func() {}
 	}
 	if c.GetHeader("X-Codex-Image-Turn-Id") != "" {
@@ -80,6 +80,18 @@ func StartOpenAIImagesJSONKeepalive(c *gin.Context, interval time.Duration) func
 			c.Writer = originalWriter
 		}
 	}
+}
+
+const bridgedImagesKeepaliveKey = "bridged_images_keepalive"
+
+// StartBridgedImagesJSONKeepalive keeps the client connection open while a
+// bridged handler writes to a buffer. The heartbeat belongs to the outer
+// writer, so the handler must neither see it nor start its own.
+func StartBridgedImagesJSONKeepalive(c *gin.Context, interval time.Duration) func() {
+	stop := StartOpenAIImagesJSONKeepalive(c, interval)
+	c.Set(openAIImagesJSONKeepaliveKey, nil)
+	c.Set(bridgedImagesKeepaliveKey, true)
+	return stop
 }
 
 func (k *openAIImagesJSONKeepalive) beat() bool {

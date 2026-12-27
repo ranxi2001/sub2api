@@ -96,7 +96,7 @@ func (s *GatewayService) forwardAnthropicAPIKeyCompatibilityWithInput(
 
 		recoveryRequest, recoveryWire = upstreamReq, wireBody
 		resp, err = sendWithFailover(upstreamReq, account, func(req *http.Request) (*http.Response, error) {
-			return s.httpUpstream.DoWithTLS(req, proxyURL, account.ID, account.Concurrency, s.tlsFPProfileService.ResolveTLSProfile(account))
+			return s.doAnthropicUpstream(req, proxyURL, account, s.tlsFPProfileService.ResolveTLSProfile(account))
 		})
 		s.rateLimitService.observeQualityResponse(upstreamReq.Context(), account, resp, err)
 		if err != nil {

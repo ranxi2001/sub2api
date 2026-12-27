@@ -215,8 +215,12 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 			return nil, service.ErrGroupNotAllowed
 		}
 	}
+	messagesRoute := path == "/v1/messages" || path == "/v1/messages/count_tokens" || path == "/messages/count_tokens"
 	accepts := func(candidate *service.APIKey) bool {
 		group := candidate.Group
+		if messagesRoute && group.Platform == service.PlatformOpenAI && !group.AllowMessagesDispatch {
+			return false
+		}
 		if failover.Excludes(group.ID) || (failover.Retrying() && group.Platform != service.PlatformOpenAI) {
 			return false
 		}

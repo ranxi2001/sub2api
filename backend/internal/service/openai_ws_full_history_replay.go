@@ -23,7 +23,7 @@ func openAIWSFullHistoryPayloadPortable(raw []byte) bool {
 	if !openAIEncryptedJSONUnambiguous(raw) {
 		return false
 	}
-	return openAIWSFullHistoryRootPortable(gjson.ParseBytes(raw))
+	return openAIWSFullHistoryRootPortable(parseRawJSONView(raw))
 }
 
 // The caller must validate the exact, unchanged body before sharing its root.
@@ -151,7 +151,7 @@ func openAIWSReplaySourceSelfContained(raw []byte) bool {
 	if !openAIEncryptedJSONUnambiguous(raw) {
 		return false
 	}
-	root := gjson.ParseBytes(raw)
+	root := parseRawJSONView(raw)
 	if !root.IsObject() || openAIWSFullHistoryHasOwnedResource(root, 0) || !openAIWSReplayToolsPortable(root.Get("tools")) {
 		return false
 	}

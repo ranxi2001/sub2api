@@ -147,6 +147,7 @@ export default {
       openHelp: '如果 Magpie 没有打开，请确认桌面端已安装，并允许浏览器打开它。',
       settingsUnavailable: '无法读取站点的 API 地址设置。请刷新页面后重试。',
       unsupportedGroup: '此密钥的分组无法自动导入。请通过「使用密钥」查看可用配置。',
+      incompatibleGroups: '当前 API 地址与绑定分组的协议地址不兼容，无法自动导入到 Magpie。请检查 API 地址或使用手动配置。',
       invalidBase: 'API 地址无效。请使用不含账号、查询参数或片段的 HTTPS 地址；本机或局域网可使用 HTTP。',
       invalidKey: '此密钥为空或格式无效，无法导入到 Magpie。'
     },

@@ -220,7 +220,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		}
 		return nil, markOpenAIInitialAdmissionError(admissionErr)
 	}
-	account = openAIAccountForModelProtocol(latest, gjson.GetBytes(body, "model").String())
+	account = openAIAccountForRequest(ctx, latest, account, APIProtocolResponses, gjson.GetBytes(body, "model").String())
 	body = normalizeQwenRequestEffort(account, body, "", "reasoning.effort")
 	if err := CheckUpstreamModeration(ctx, c, account); err != nil {
 		return nil, err
@@ -1158,7 +1158,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				return nil, decodeErr
 			}
 			var marshalErr error
-			body, marshalErr = marshalOpenAIUpstreamJSON(decoded)
+			body, marshalErr = marshalOpenAIForwardBody(decoded, len(body))
 			if marshalErr != nil {
 				return nil, fmt.Errorf("serialize request body: %w", marshalErr)
 			}
@@ -1598,7 +1598,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		if stripOpenAIInvalidEncryptedContentItems(decoded, openAIEncryptedDigestSet(openAIRejectedEncryptedDigests(body, rejection))) == 0 {
 			return false, nil
 		}
-		retryBody, marshalErr := marshalOpenAIUpstreamJSON(decoded)
+		retryBody, marshalErr := marshalOpenAIForwardBody(decoded, len(body))
 		if marshalErr != nil {
 			return false, fmt.Errorf("serialize invalid_encrypted_content retry body: %w", marshalErr)
 		}
