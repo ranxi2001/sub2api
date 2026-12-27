@@ -110,7 +110,7 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 		readCtx = attempt
 		req = req.WithContext(readCtx)
 	}
-	resp, err := s.httpUpstream.DoWithTLS(req, proxyURL, account.ID, account.Concurrency, s.tlsFPProfileService.ResolveTLSProfile(account))
+	resp, err := s.doAnthropicUpstream(req, proxyURL, account, s.tlsFPProfileService.ResolveTLSProfile(account))
 	s.rateLimitService.observeQualityResponse(req.Context(), account, resp, err)
 	if err != nil {
 		if resp != nil && resp.Body != nil {

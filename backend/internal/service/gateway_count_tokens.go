@@ -33,6 +33,12 @@ func (s *GatewayService) ForwardCountTokens(ctx context.Context, c *gin.Context,
 		return nil
 	}
 
+	// A converted or custom upstream address has no count_tokens endpoint.
+	account = account.withUpstreamRoute(ctx, APIProtocolAnthropic, parsed.Model, false)
+	if account.usesAnthropicUpstreamBridge() || (account != nil && account.upstreamRoute != nil && account.upstreamRoute.URL != "") {
+		return s.countTokensLocally(c, parsed.Body.Bytes())
+	}
+
 	if body := filterDeepSeekRequest(parsed.Body.Bytes(), account); !bytes.Equal(body, parsed.Body.Bytes()) {
 		if err := parsed.ReplaceBody(body); err != nil {
 			return err
@@ -143,13 +149,7 @@ func (s *GatewayService) ForwardCountTokens(ctx context.Context, c *gin.Context,
 	// 提供 /v1/messages/count_tokens：与 OpenAI 族链 ForwardCountTokensAsAnthropic 同口径
 	// 本地估算，不发上游（跨族账号池会把这类账号交给本链，转发只会常态 404）。
 	if account.IsMultiProtocolAPIKey() {
-		estimated, err := estimateAnthropicCountTokensLocally(body)
-		if err != nil {
-			s.countTokensError(c, http.StatusBadRequest, "invalid_request_error", "Failed to parse request body")
-			return fmt.Errorf("count_tokens: estimate input tokens locally: %w", err)
-		}
-		c.JSON(http.StatusOK, gin.H{"input_tokens": estimated})
-		return nil
+		return s.countTokensLocally(c, body)
 	}
 
 	// 应用模型映射：
@@ -202,7 +202,7 @@ func (s *GatewayService) ForwardCountTokens(ctx context.Context, c *gin.Context,
 	proxyURL := account.anthropicTransportProxyURL()
 
 	// 发送请求
-	resp, err := s.httpUpstream.DoWithTLS(upstreamReq, proxyURL, account.ID, account.Concurrency, s.tlsFPProfileService.ResolveTLSProfile(account))
+	resp, err := s.doAnthropicUpstream(upstreamReq, proxyURL, account, s.tlsFPProfileService.ResolveTLSProfile(account))
 	s.rateLimitService.observeQualityResponse(upstreamReq.Context(), account, resp, err)
 	if err != nil {
 		setOpsUpstreamError(c, 0, sanitizeUpstreamErrorMessage(err.Error()), "")
@@ -230,7 +230,7 @@ func (s *GatewayService) ForwardCountTokens(ctx context.Context, c *gin.Context,
 		filteredBody := FilterThinkingBlocksForRetry(body, reqModel)
 		retryReq, retryWireBody, buildErr := s.buildCountTokensRequest(ctx, c, account, filteredBody, token, tokenType, reqModel, shouldMimicClaudeCode)
 		if buildErr == nil {
-			retryResp, retryErr := s.httpUpstream.DoWithTLS(retryReq, proxyURL, account.ID, account.Concurrency, s.tlsFPProfileService.ResolveTLSProfile(account))
+			retryResp, retryErr := s.doAnthropicUpstream(retryReq, proxyURL, account, s.tlsFPProfileService.ResolveTLSProfile(account))
 			s.rateLimitService.observeQualityResponse(retryReq.Context(), account, retryResp, retryErr)
 			if retryErr == nil {
 				if retryResp.StatusCode < 400 {
@@ -330,7 +330,7 @@ func (s *GatewayService) forwardCountTokensAnthropicAPIKeyPassthrough(ctx contex
 		proxyURL = account.Proxy.URL()
 	}
 
-	resp, err := s.httpUpstream.DoWithTLS(upstreamReq, proxyURL, account.ID, account.Concurrency, s.tlsFPProfileService.ResolveTLSProfile(account))
+	resp, err := s.doAnthropicUpstream(upstreamReq, proxyURL, account, s.tlsFPProfileService.ResolveTLSProfile(account))
 	s.rateLimitService.observeQualityResponse(upstreamReq.Context(), account, resp, err)
 	if err != nil {
 		setOpsUpstreamError(c, 0, sanitizeUpstreamErrorMessage(err.Error()), "")
@@ -732,4 +732,14 @@ func (s *GatewayService) countTokensError(c *gin.Context, status int, errType, m
 			"message": message,
 		},
 	})
+}
+
+func (s *GatewayService) countTokensLocally(c *gin.Context, body []byte) error {
+	estimated, err := estimateAnthropicCountTokensLocally(body)
+	if err != nil {
+		s.countTokensError(c, http.StatusBadRequest, "invalid_request_error", "Failed to parse request body")
+		return fmt.Errorf("count_tokens: estimate input tokens locally: %w", err)
+	}
+	c.JSON(http.StatusOK, gin.H{"input_tokens": estimated})
+	return nil
 }

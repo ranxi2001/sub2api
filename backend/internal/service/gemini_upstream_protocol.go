@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
@@ -23,6 +22,12 @@ const APIProtocolGemini = "gemini"
 func (a *Account) GeminiUpstreamProtocol() string {
 	if a == nil || a.Platform != PlatformGemini || a.Type != AccountTypeAPIKey {
 		return APIProtocolGemini
+	}
+	if protocol := a.routedProtocol(); protocol != "" {
+		if protocol == APIFormatOpenAIImages {
+			return APIProtocolGemini // Converted when the native request is sent.
+		}
+		return protocol
 	}
 	protocol := strings.TrimSpace(a.GetCredential("api_protocol"))
 	if protocol == "" {
@@ -154,31 +159,7 @@ func (s *GeminiMessagesCompatService) forwardGeminiCompatible(ctx context.Contex
 	if inbound == APIProtocolResponses && (gjson.GetBytes(body, "previous_response_id").String() != "" || gjson.GetBytes(body, "conversation").Exists()) {
 		return nil, s.writeGeminiResponsesError(c, http.StatusBadRequest, "invalid_request_error", "unsupported_parameter", "previous_response_id", "Gemini compatible upstreams require full conversation history; previous_response_id and conversation are not supported")
 	}
-	if s.upstreamBridge == nil {
-		return nil, fmt.Errorf("gemini upstream protocol bridge is not configured")
-	}
-	var result *OpenAIForwardResult
-	var err error
-	switch inbound {
-	case APIProtocolChatCompletions:
-		result, err = s.upstreamBridge.ForwardAsChatCompletions(ctx, c, account, body, "", "")
-	case APIProtocolAnthropic:
-		result, err = s.upstreamBridge.ForwardAsAnthropic(ctx, c, account, body, "", "")
-	case APIProtocolResponses:
-		result, err = s.upstreamBridge.Forward(ctx, c, account, body)
-	default:
-		return nil, fmt.Errorf("unsupported Gemini bridge inbound protocol")
-	}
-	adapted := AdaptOpenAIForwardResult(result)
-	if adapted != nil {
-		// OpenAI reports total prompt tokens; Gemini/Claude billing expects only
-		// uncached input alongside the separate cache counters.
-		adapted.Usage.InputTokens = max(0, result.Usage.InputTokens-result.Usage.CacheReadInputTokens-result.Usage.CacheCreationInputTokens)
-		adapted.Usage.CacheCreation5mTokens = result.Usage.CacheCreation5mTokens
-		adapted.Usage.CacheCreation1hTokens = result.Usage.CacheCreation1hTokens
-		adapted.UsageUnavailable = result.UsageUnavailable || result.SLAExcluded
-	}
-	return adapted, err
+	return s.upstreamBridge.forwardForGateway(ctx, c, account, body, inbound)
 }
 
 func (s *GeminiMessagesCompatService) forwardGeminiNativeViaCompatible(ctx context.Context, c *gin.Context, account *Account, model, action string, stream bool, body []byte) (*ForwardResult, error) {

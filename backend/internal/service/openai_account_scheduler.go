@@ -3562,7 +3562,7 @@ func accountSupportsOpenAICapabilities(ctx context.Context, account *Account, re
 }
 
 func accountSupportsOpenAICapabilitiesForRequest(ctx context.Context, account *Account, requestedModel string, requiredCapability OpenAIEndpointCapability, requiredImageCapability OpenAIImagesCapability) bool {
-	account = openAIAccountForModelProtocol(account, requestedModel)
+	account = openAIAccountForRequest(ctx, account, nil, APIProtocolChatCompletions, requestedModel)
 	if !mediaRouteAllows(ctx, account, requestedModel) || openAIImageRequestRejection(ctx, account, requestedModel) != "" {
 		return false
 	}
@@ -3590,7 +3590,7 @@ func cloneExcludedAccountIDs(excludedIDs map[int64]struct{}) map[int64]struct{} 
 }
 
 func (s *OpenAIGatewayService) isOpenAIAccountTransportCompatible(account *Account, requiredTransport OpenAIUpstreamTransport, requestedModels ...string) bool {
-	if account != nil && len(requestedModels) > 0 && requiredTransport != OpenAIUpstreamTransportAny && requiredTransport != OpenAIUpstreamTransportHTTPSSE && openAIModelProtocolOverride(openAIAccountForModelProtocol(account, requestedModels[0])) == "chat_completions" {
+	if account != nil && len(requestedModels) > 0 && requiredTransport != OpenAIUpstreamTransportAny && requiredTransport != OpenAIUpstreamTransportHTTPSSE && !speaksResponses(openAIModelProtocolOverride(openAIAccountForResponsesWS(account, requestedModels[0]))) {
 		return false
 	}
 	if account.HasManagedOpenAIConnections() && requiredTransport != OpenAIUpstreamTransportAny && requiredTransport != OpenAIUpstreamTransportHTTPSSE {

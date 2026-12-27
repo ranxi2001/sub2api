@@ -2,6 +2,8 @@
 
 Gemini 平台 API Key 账号可选择 `gemini`（默认）、`chat_completions`、`responses`、`anthropic` 或 `adaptive`。采用与 DeepSeek 平台相同的 `credentials.api_protocol` 和 `credentials.api_base_urls` 配置方式，保留原账号 ID、Gemini 分组、模型映射、代理、并发和计费归属。OAuth、Vertex Service Account 继续使用原生协议。
 
+需要按客户接口或模型分别设置，或者自定义地址和认证方式时，使用[接口格式转换](features/api-format-conversion.md)。命中规则的请求以规则为准。
+
 固定协议使用 `base_url`。OpenAI 兼容端点使用 Bearer 认证，Messages 使用对应的 Anthropic 请求和认证。地址保留租户路径前缀，不能把完整生成端点当作 base URL。
 
 ```json

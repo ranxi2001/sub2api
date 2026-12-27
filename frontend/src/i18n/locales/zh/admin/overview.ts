@@ -1132,6 +1132,10 @@ export default {
         validityHint: '分配给用户时订阅的有效天数',
         noLimit: '无限制'
       },
+      apiFormats: {
+        title: '对客户开放的接口',
+        hint: '取消勾选后，客户用该接口调用本分组会收到明确的提示。上游不支持的接口可以在账号里配置格式转换。'
+      },
       imagePricing: {
         title: '图片生成计费',
         description: '配置图片生成能力和图片基础单价，留空则使用默认价格',

@@ -220,7 +220,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		}
 		return nil, markOpenAIInitialAdmissionError(admissionErr)
 	}
-	account = openAIAccountForModelProtocol(latest, gjson.GetBytes(body, "model").String())
+	account = openAIAccountForRequest(ctx, latest, account, APIProtocolResponses, gjson.GetBytes(body, "model").String())
 	body = normalizeQwenRequestEffort(account, body, "", "reasoning.effort")
 	if err := CheckUpstreamModeration(ctx, c, account); err != nil {
 		return nil, err
