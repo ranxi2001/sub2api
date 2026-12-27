@@ -234,7 +234,6 @@ type ResponsesEventToAnthropicState struct {
 	CurrentToolArgs           string
 	CurrentToolHadDelta       bool
 	currentToolArgsBuffer     *strings.Builder
-	currentToolArgsValidation *streamStringBytes
 	thinkingJoiners           map[int]ReasoningJoiner // by content block index
 	// PendingThinkingSignature is filled from reasoning.encrypted_content and
 	// emitted as signature_delta before the thinking block is closed.

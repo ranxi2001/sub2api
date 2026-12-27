@@ -22,7 +22,7 @@ type chatMessageContent struct {
 // true. store is always false and reasoning.encrypted_content is always
 // included so that the response translator has full context.
 func ChatCompletionsToResponses(req *ChatCompletionsRequest) (*ResponsesRequest, error) {
-	return ChatCompletionsToResponsesWithOptions(req, ChatCompletionsToResponsesOptions{MinOutputTokens: DefaultMinMaxOutputTokens})
+	return chatCompletionsToResponses(req, DefaultMinMaxOutputTokens, false, false, false)
 }
 
 // ChatCompletionsToResponsesWithMinOutputTokens converts a Chat Completions
@@ -96,16 +96,17 @@ func chatCompletionsToResponses(req *ChatCompletionsRequest, minOutputTokens int
 		responsePartIndex := 0
 		for partIndex, part := range parts {
 			if part.Type != "input_audio" {
-				responsePartIndex += len(convertChatContentPartsToResponses(parts[partIndex : partIndex+1]))
+				responsePartIndex += len(convertChatContentPartsToResponsesWithCacheControl(parts[partIndex:partIndex+1], anthropicBridge))
 				continue
 			}
 			var audio struct {
 				Data   string `json:"data"`
 				Format string `json:"format"`
 			}
-			if err := json.Unmarshal(part.InputAudio, &audio); err != nil {
+			if part.InputAudio == nil {
 				return nil, newInputAudioValidationError("invalid input_audio: expected data and format strings")
 			}
+			audio.Data, audio.Format = part.InputAudio.Data, part.InputAudio.Format
 			mimeType := map[string]string{
 				"wav": "audio/wav", "mp3": "audio/mpeg", "ogg": "audio/ogg",
 				"flac": "audio/flac", "aac": "audio/aac", "mp4": "audio/mp4", "m4a": "audio/mp4",
@@ -145,7 +146,7 @@ func chatCompletionsToResponses(req *ChatCompletionsRequest, minOutputTokens int
 	if err := openai.ValidateGPT61SolReasoningEffort(req.Model, req.ReasoningEffort); err != nil {
 		return nil, err
 	}
-	input, err := convertChatMessagesToResponsesInput(req.Messages, anthropicBridge, replayAnthropicThinking)
+	input, _, err := convertChatMessagesToResponsesInput(req.Messages, anthropicBridge, replayAnthropicThinking)
 	if err != nil {
 		return nil, err
 	}
@@ -187,8 +188,8 @@ func chatCompletionsToResponses(req *ChatCompletionsRequest, minOutputTokens int
 	}
 	if maxTokens > 0 {
 		v := maxTokens
-		if v < opts.MinOutputTokens {
-			v = opts.MinOutputTokens
+		if v < minOutputTokens {
+			v = minOutputTokens
 		}
 		out.MaxOutputTokens = &v
 	}
@@ -240,7 +241,7 @@ func chatCompletionsToResponses(req *ChatCompletionsRequest, minOutputTokens int
 
 // convertChatMessagesToResponsesInput converts the Chat Completions messages
 // array into a Responses API input items array.
-func convertChatMessagesToResponsesInput(msgs []ChatMessage, anthropicCache bool, replayAnthropicThinking bool) ([]ResponsesInputItem, error) {
+func convertChatMessagesToResponsesInput(msgs []ChatMessage, anthropicCache bool, replayAnthropicThinking bool) ([]ResponsesInputItem, []int, error) {
 	var out []ResponsesInputItem
 	messageInputIndexes := make([]int, len(msgs))
 	legacyIDs := legacyFunctionCallIDs{msgs: msgs}

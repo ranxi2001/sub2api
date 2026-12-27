@@ -67,11 +67,11 @@ func ResponsesToChatCompletionsWithOptions(resp *ResponsesResponse, model string
 						}
 					}
 					if part.Text != "" {
-						contentParts = append(contentParts, part.Text)
+						contentText += part.Text
 						textRuneOffset += len([]rune(part.Text))
 					}
 				case part.Type == "refusal" && part.Refusal != "":
-					refusalParts = append(refusalParts, part.Refusal)
+					refusalText += part.Refusal
 				}
 			}
 		case "function_call":
@@ -108,9 +108,11 @@ func ResponsesToChatCompletionsWithOptions(resp *ResponsesResponse, model string
 	}
 
 	msg := ChatMessage{
-		Role:             "assistant",
-		Refusal:          strings.Join(refusalParts, ""),
-		ReasoningContent: strings.Join(reasoningParts, ""),
+		Role:    "assistant",
+		Refusal: refusalText,
+	}
+	if reasoningText != "" {
+		msg.ReasoningContent = reasoningText
 	}
 	if len(toolCalls) > 0 {
 		msg.ToolCalls = toolCalls
@@ -118,8 +120,8 @@ func ResponsesToChatCompletionsWithOptions(resp *ResponsesResponse, model string
 	if len(annotations) > 0 {
 		msg.Annotations = annotations
 	}
-	if len(contentParts) > 0 {
-		raw, _ := json.Marshal(strings.Join(contentParts, ""))
+	if contentText != "" {
+		raw, _ := json.Marshal(contentText)
 		msg.Content = raw
 	} else {
 		// Emit an explicit null for a buffered assistant message with no text.

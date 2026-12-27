@@ -702,7 +702,7 @@ func convertResponsesUserToAnthropicContent(raw json.RawMessage, opts ResponsesT
 	}
 
 	var blocks []AnthropicContentBlock
-	for partIndex, p := range parts {
+	for _, p := range parts {
 		switch p.Type {
 		case "input_text", "text":
 			if p.Text != "" {
