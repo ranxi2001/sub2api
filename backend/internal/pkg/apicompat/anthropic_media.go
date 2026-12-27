@@ -186,6 +186,13 @@ func responsesMediaPartToAnthropicBlock(part ResponsesContentPart, opts Response
 	// carry the declared MIME and base64 bytes without applying Anthropic's
 	// allowlist or validating another target protocol's media constraints.
 	if !strings.HasPrefix(uri, "data:") {
+		// Remote images are preserved as URL references on Anthropic routes
+		// (upstream ba0675225); document parts keep the data-only policy.
+		if blockType == "image" {
+			if source := responsesImageSource(uri); source != nil {
+				return &AnthropicContentBlock{Type: "image", Source: source}, nil
+			}
+		}
 		return nil, nil
 	}
 	mediaType, rest, ok := strings.Cut(strings.TrimPrefix(uri, "data:"), ";")
