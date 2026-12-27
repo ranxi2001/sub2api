@@ -22,8 +22,10 @@ func TestRelayLegacyThinkingAtMessagesEndpoints(t *testing.T) {
 	}{
 		{"/v1/messages", "claude-opus-5-5", false},
 		{"/v1/messages/count_tokens", "claude-fable-5-2", true},
+		{"/v1/messages", "claude-opus-5-6", false},
+		{"/v1/messages/count_tokens", "claude-sonnet-5-6", true},
 	} {
-		t.Run(tc.path, func(t *testing.T) {
+		t.Run(tc.path+"_"+tc.model, func(t *testing.T) {
 			account := newAnthropicAPIKeyAccountForTest()
 			account.Credentials["base_url"] = "https://relay.example.com"
 			account.Credentials["model_mapping"] = map[string]any{"client-alias": tc.model}
@@ -57,20 +59,31 @@ func TestRelayLegacyThinkingAtMessagesEndpoints(t *testing.T) {
 }
 
 func TestRelayThinkingHonorsDisabledAndValidatesOtherFields(t *testing.T) {
-	account := newAnthropicAPIKeyAccountForTest()
-	account.Credentials["base_url"] = "https://relay.example.com"
-	for _, tc := range []struct{ body, want string }{
-		{`{"thinking":{"type":"disabled"}}`, "received thinking.type=disabled"},
-		{`{"thinking":{"type":"enabled","budget_tokens":1024},"tool_choice":{"type":"any"}}`, "forced tool_choice"},
+	for _, tc := range []struct {
+		model               string
+		officialEnabledWant string
+	}{
+		{model: "claude-opus-5-5", officialEnabledWant: "requires adaptive thinking"},
+		{model: "claude-opus-5-6", officialEnabledWant: "does not support thinking.budget_tokens"},
+		{model: "claude-sonnet-5-6", officialEnabledWant: "does not support thinking.budget_tokens"},
 	} {
-		parsed, err := ParseGatewayRequest(NewRequestBodyRef([]byte(tc.body)), PlatformAnthropic)
-		require.NoError(t, err)
-		_, err = prepareClaudeMessagesRequest(account, parsed, "claude-opus-5-5")
-		require.ErrorContains(t, err, tc.want)
+		t.Run(tc.model, func(t *testing.T) {
+			account := newAnthropicAPIKeyAccountForTest()
+			account.Credentials["base_url"] = "https://relay.example.com"
+			for _, bodyCase := range []struct{ body, want string }{
+				{`{"thinking":{"type":"disabled"}}`, "received thinking.type=disabled"},
+				{`{"thinking":{"type":"enabled","budget_tokens":1024},"tool_choice":{"type":"any"}}`, "forced tool_choice"},
+			} {
+				parsed, err := ParseGatewayRequest(NewRequestBodyRef([]byte(bodyCase.body)), PlatformAnthropic)
+				require.NoError(t, err)
+				_, err = prepareClaudeMessagesRequest(account, parsed, tc.model)
+				require.ErrorContains(t, err, bodyCase.want)
+			}
+			account.Credentials["base_url"] = "https://api.anthropic.com"
+			parsed, err := ParseGatewayRequest(NewRequestBodyRef([]byte(`{"thinking":{"type":"enabled","budget_tokens":1024}}`)), PlatformAnthropic)
+			require.NoError(t, err)
+			_, err = prepareClaudeMessagesRequest(account, parsed, tc.model)
+			require.ErrorContains(t, err, tc.officialEnabledWant)
+		})
 	}
-	account.Credentials["base_url"] = "https://api.anthropic.com"
-	parsed, err := ParseGatewayRequest(NewRequestBodyRef([]byte(`{"thinking":{"type":"enabled","budget_tokens":1024}}`)), PlatformAnthropic)
-	require.NoError(t, err)
-	_, err = prepareClaudeMessagesRequest(account, parsed, "claude-opus-5-5")
-	require.ErrorContains(t, err, "requires adaptive thinking")
 }
