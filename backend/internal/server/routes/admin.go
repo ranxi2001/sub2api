@@ -103,6 +103,10 @@ func RegisterAdminRoutes(
 		admin.GET("/serverless", h.Admin.Setting.GetServerless)
 		admin.PUT("/serverless", h.Admin.Setting.SaveServerless)
 		admin.POST("/serverless/pods/:id/probe", h.Admin.Setting.ProbeServerless)
+		if h.Catfk != nil {
+			admin.POST("/liandong/probe", h.Catfk.AdminLiandongProbe)
+			admin.POST("/liandong/sync-pricing", h.Catfk.AdminLiandongSyncPricing)
+		}
 		// 部署与运营合规确认
 		registerAdminComplianceRoutes(admin, h)
 

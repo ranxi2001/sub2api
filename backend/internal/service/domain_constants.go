@@ -439,6 +439,15 @@ const (
 	SettingKeyTablePageSizeOptions        = "table_page_size_options"       // 表格可选每页条数（JSON 数组）
 	SettingKeyCatfkEnabled                = "catfk_enabled"
 	SettingKeyCatfkShopURL                = "catfk_shop_url"
+	SettingKeyLiandongEnabled             = "liandong_enabled"
+	SettingKeyLiandongDisplayName         = "liandong_display_name"
+	SettingKeyLiandongShopURL             = "liandong_shop_url"
+	SettingKeyLiandongMerchantToken       = "liandong_merchant_token"
+	SettingKeyLiandongMerchantCookie      = "liandong_merchant_cookie"
+	SettingKeyLiandongProxyID             = "liandong_proxy_id"
+	SettingKeyLiandongProxyURL            = "liandong_proxy_url"
+	SettingKeyLiandongGoodsMap            = "liandong_goods_map"
+	SettingKeyLiandongSyncPricing         = "liandong_sync_pricing"
 	SettingKeyCustomMenuItems             = "custom_menu_items" // 自定义菜单项（JSON 数组）
 	SettingKeyCustomEndpoints             = "custom_endpoints"  // 自定义端点列表（JSON 数组）
 

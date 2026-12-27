@@ -131,6 +131,23 @@ func (s *PaymentService) AdminCancelOrder(ctx context.Context, orderID int64) (s
 }
 
 func (s *PaymentService) cancelCore(ctx context.Context, o *dbent.PaymentOrder, fs, op, ad string) (string, error) {
+	if psStringValue(o.ProviderKey) == "liandong" {
+		now := time.Now().Unix()
+		_, _ = s.entClient.ExecContext(ctx, `UPDATE liandong_tasks SET cancel_req=TRUE,due_sec=$1 WHERE payment_order_id=$2 AND phase IN ('creating','pending')`, now, o.ID)
+		rows, err := s.entClient.QueryContext(ctx, `SELECT phase FROM liandong_tasks WHERE payment_order_id=$1`, o.ID)
+		if err != nil {
+			return "", err
+		}
+		var phase string
+		found := rows.Next() && rows.Scan(&phase) == nil
+		_ = rows.Close()
+		if found && (phase == "paid" || phase == "redeemed") {
+			return checkPaidResultAlreadyPaid, nil
+		}
+		if found && phase != "closed" {
+			return "", infraerrors.Conflict("PAYMENT_NOT_CANCELLABLE", "正在向微信收银台核对支付结果，请稍后刷新")
+		}
+	}
 	if o.PaymentTradeNo != "" || o.PaymentType != "" {
 		embedded := psStringValue(o.ProviderKey) == payment.TypeBEpusdt &&
 			psSnapshotStringValue(o.ProviderSnapshot["collection_mode"]) == "embedded"

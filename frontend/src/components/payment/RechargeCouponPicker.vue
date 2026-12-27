@@ -19,7 +19,7 @@ let listFailed = false, unmounted = false
 let version = 0, timer: ReturnType<typeof setTimeout> | undefined
 function refresh() {
   const v = ++version; if (timer) clearTimeout(timer); error.value = ''; quoting.value = false
-  if (!selected.value) { emit('change', 0, null, false); return }
+  if (!selected.value || (props.method === 'liandong' && props.amount <= 0)) { emit('change', 0, null, false); return }
   emit('change', selected.value, null, true); quoting.value = true
   timer = setTimeout(async () => {
     try { const { data } = await couponAPI.quote(selected.value, props.amount, props.method); if (v === version) emit('change', selected.value, data, false) }

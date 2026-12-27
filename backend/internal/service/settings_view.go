@@ -169,23 +169,34 @@ type SystemSettings struct {
 	GoogleOAuthRedirectURL            string
 	GoogleOAuthFrontendRedirectURL    string
 
-	SiteName                    string
-	SiteLogo                    string
-	SiteSubtitle                string
-	APIBaseURL                  string
-	ContactInfo                 string
-	DocURL                      string
-	HomeContent                 string
-	CompactHomeEnabled          bool
-	HideCcsImportButton         bool
-	PurchaseSubscriptionEnabled bool
-	PurchaseSubscriptionURL     string
-	TableDefaultPageSize        int
-	TablePageSizeOptions        []int
-	CatfkEnabled                bool
-	CatfkShopURL                string
-	CustomMenuItems             string // JSON array of custom menu items
-	CustomEndpoints             string // JSON array of custom endpoints
+	SiteName                         string
+	SiteLogo                         string
+	SiteSubtitle                     string
+	APIBaseURL                       string
+	ContactInfo                      string
+	DocURL                           string
+	HomeContent                      string
+	CompactHomeEnabled               bool
+	HideCcsImportButton              bool
+	PurchaseSubscriptionEnabled      bool
+	PurchaseSubscriptionURL          string
+	TableDefaultPageSize             int
+	TablePageSizeOptions             []int
+	CatfkEnabled                     bool
+	CatfkShopURL                     string
+	LiandongEnabled                  bool
+	LiandongDisplayName              string
+	LiandongShopURL                  string
+	LiandongMerchantToken            string
+	LiandongMerchantTokenConfigured  bool
+	LiandongMerchantCookie           string
+	LiandongMerchantCookieConfigured bool
+	LiandongProxyID                  int64
+	LiandongProxyURL                 string
+	LiandongGoodsMap                 string
+	LiandongSyncPricing              bool
+	CustomMenuItems                  string // JSON array of custom menu items
+	CustomEndpoints                  string // JSON array of custom endpoints
 
 	DefaultConcurrency                int
 	DefaultBalance                    float64

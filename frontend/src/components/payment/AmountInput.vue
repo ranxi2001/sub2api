@@ -49,7 +49,7 @@
     </div>
 
     <!-- Custom Amount Input -->
-    <div>
+    <div v-if="!fixedOnly">
       <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
         {{ t('payment.customAmount') }}
       </label>
@@ -78,6 +78,7 @@ import { formatRechargeBonusNumber, quoteRechargeBonus, type RechargeBonusMode }
 import { formatPaymentAmount, paymentCurrencyFractionDigits } from './currency'
 
 const props = withDefaults(defineProps<{
+  fixedOnly?: boolean
   amounts?: number[]
   modelValue: number | null
   min?: number

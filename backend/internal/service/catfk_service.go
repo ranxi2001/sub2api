@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -16,15 +17,28 @@ import (
 )
 
 type CatfkService struct {
-	settings *SettingService
-	redeem   *RedeemService
-	client   *http.Client
-	catalog  atomic.Pointer[catfkCatalog]
-	refresh  singleflight.Group
+	settings          *SettingService
+	redeem            *RedeemService
+	proxyRepo         ProxyRepository
+	client            *http.Client
+	catalog           atomic.Pointer[catfkCatalog]
+	refresh           singleflight.Group
+	ldCatalog         atomic.Pointer[liandongCachedCatalog]
+	ldRefresh         singleflight.Group
+	ldClientFactory   liandongHTTPClientFactory
+	ldPricingMu       sync.Mutex
+	ldLastPricingSync time.Time
+	ldLastPricingSig  string
 }
 
 func NewCatfkService(settings *SettingService, redeem *RedeemService) *CatfkService {
 	return &CatfkService{settings: settings, redeem: redeem, client: newCatfkClient()}
+}
+
+func ProvideCatfkService(settings *SettingService, redeem *RedeemService, proxyRepo ProxyRepository) *CatfkService {
+	svc := NewCatfkService(settings, redeem)
+	svc.SetProxyRepository(proxyRepo)
+	return svc
 }
 
 type catfkCatalog struct {
@@ -42,6 +56,7 @@ func (s *CatfkService) cachedProducts(shopURL string) ([]CatfkProduct, bool) {
 }
 
 type CatfkOrder struct {
+	NativeQR string  `json:"native_qr,omitempty"`
 	Status   string  `json:"status"`
 	Amount   float64 `json:"amount"`
 	quantity int
@@ -204,6 +219,9 @@ func (service *CatfkService) Checkout(ctx context.Context, userID int64, trade s
 		return nil, err
 	}
 	order, err := service.load(ctx, userID, shop.url, trade)
+	if order != nil && strings.HasPrefix(order.visitor, "ld:") {
+		return nil, infraerrors.NotFound("CATFK_ORDER_NOT_FOUND", "Order not found")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -246,6 +264,9 @@ func (service *CatfkService) Check(ctx context.Context, userID int64, trade stri
 		return nil, err
 	}
 	order, err := service.load(ctx, userID, shop.url, trade)
+	if order != nil && strings.HasPrefix(order.visitor, "ld:") {
+		return nil, infraerrors.NotFound("CATFK_ORDER_NOT_FOUND", "Order not found")
+	}
 	if err != nil || order.Status == "redeemed" {
 		return order, err
 	}
@@ -297,7 +318,7 @@ func (service *CatfkService) reconcile(ctx context.Context) error {
 	client := service.redeem.entClient
 	now := time.Now().UTC()
 	rows, err := client.QueryContext(ctx, `SELECT trade_no, user_id FROM catfk_orders
-		WHERE shop_url=$1 AND status IN ('pending', 'paid')
+		WHERE shop_url=$1 AND visitor_id NOT LIKE 'ld:%' AND status IN ('pending', 'paid')
 		AND (created_at >= $2 OR (status='paid' AND created_at >= $3))
 		ORDER BY last_checked_at ASC NULLS FIRST, created_at ASC LIMIT 20`, shopURL, now.Add(-time.Hour), now.Add(-24*time.Hour))
 	if err != nil {

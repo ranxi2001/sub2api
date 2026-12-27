@@ -464,6 +464,19 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	updates[SettingKeyTablePageSizeOptions] = string(tablePageSizeOptionsJSON)
 	updates[SettingKeyCatfkEnabled] = strconv.FormatBool(settings.CatfkEnabled)
 	updates[SettingKeyCatfkShopURL] = settings.CatfkShopURL
+	updates[SettingKeyLiandongEnabled] = strconv.FormatBool(settings.LiandongEnabled)
+	updates[SettingKeyLiandongDisplayName] = strings.TrimSpace(settings.LiandongDisplayName)
+	updates[SettingKeyLiandongShopURL] = strings.TrimSpace(settings.LiandongShopURL)
+	updates[SettingKeyLiandongMerchantToken] = strings.TrimSpace(settings.LiandongMerchantToken)
+	updates[SettingKeyLiandongMerchantCookie] = strings.TrimSpace(settings.LiandongMerchantCookie)
+	if settings.LiandongProxyID > 0 {
+		updates[SettingKeyLiandongProxyID] = strconv.FormatInt(settings.LiandongProxyID, 10)
+	} else {
+		updates[SettingKeyLiandongProxyID] = "0"
+	}
+	updates[SettingKeyLiandongProxyURL] = strings.TrimSpace(settings.LiandongProxyURL)
+	updates[SettingKeyLiandongGoodsMap] = strings.TrimSpace(settings.LiandongGoodsMap)
+	updates[SettingKeyLiandongSyncPricing] = strconv.FormatBool(settings.LiandongSyncPricing)
 	updates[SettingKeyCustomMenuItems] = settings.CustomMenuItems
 	updates[SettingKeyCustomEndpoints] = settings.CustomEndpoints
 

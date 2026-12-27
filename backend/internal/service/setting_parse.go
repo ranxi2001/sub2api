@@ -89,6 +89,15 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 		SettingKeyTablePageSizeOptions:                      "[10,20,50,100]",
 		SettingKeyCatfkEnabled:                              "false",
 		SettingKeyCatfkShopURL:                              "",
+		SettingKeyLiandongEnabled:                           "false",
+		SettingKeyLiandongDisplayName:                       "",
+		SettingKeyLiandongShopURL:                           "",
+		SettingKeyLiandongMerchantToken:                     "",
+		SettingKeyLiandongMerchantCookie:                    "",
+		SettingKeyLiandongProxyID:                           "0",
+		SettingKeyLiandongProxyURL:                          "",
+		SettingKeyLiandongGoodsMap:                          "[]",
+		SettingKeyLiandongSyncPricing:                       "false",
 		SettingKeyCustomMenuItems:                           "[]",
 		SettingKeyCustomEndpoints:                           "[]",
 		SettingKeyWeChatConnectEnabled:                      "false",
@@ -451,6 +460,16 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 		PurchaseSubscriptionURL:                strings.TrimSpace(settings[SettingKeyPurchaseSubscriptionURL]),
 		CatfkEnabled:                           settings[SettingKeyCatfkEnabled] == "true",
 		CatfkShopURL:                           settings[SettingKeyCatfkShopURL],
+		LiandongEnabled:                        settings[SettingKeyLiandongEnabled] == "true",
+		LiandongDisplayName:                    strings.TrimSpace(settings[SettingKeyLiandongDisplayName]),
+		LiandongShopURL:                        strings.TrimSpace(settings[SettingKeyLiandongShopURL]),
+		LiandongMerchantToken:                  strings.TrimSpace(settings[SettingKeyLiandongMerchantToken]),
+		LiandongMerchantTokenConfigured:        strings.TrimSpace(settings[SettingKeyLiandongMerchantToken]) != "",
+		LiandongMerchantCookie:                 strings.TrimSpace(settings[SettingKeyLiandongMerchantCookie]),
+		LiandongMerchantCookieConfigured:       strings.TrimSpace(settings[SettingKeyLiandongMerchantCookie]) != "",
+		LiandongProxyURL:                       strings.TrimSpace(settings[SettingKeyLiandongProxyURL]),
+		LiandongGoodsMap:                       strings.TrimSpace(settings[SettingKeyLiandongGoodsMap]),
+		LiandongSyncPricing:                    settings[SettingKeyLiandongSyncPricing] == "true",
 		CustomMenuItems:                        settings[SettingKeyCustomMenuItems],
 		CustomEndpoints:                        settings[SettingKeyCustomEndpoints],
 		BackendModeEnabled:                     settings[SettingKeyBackendModeEnabled] == "true",
@@ -459,6 +478,9 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 		settings[SettingKeyTableDefaultPageSize],
 		settings[SettingKeyTablePageSizeOptions],
 	)
+	if pid, err := strconv.ParseInt(strings.TrimSpace(settings[SettingKeyLiandongProxyID]), 10, 64); err == nil && pid > 0 {
+		result.LiandongProxyID = pid
+	}
 
 	// 解析整数类型
 	if port, err := strconv.Atoi(settings[SettingKeySMTPPort]); err == nil {
