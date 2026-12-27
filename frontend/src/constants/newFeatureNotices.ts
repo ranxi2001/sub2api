@@ -29,6 +29,7 @@ export const NEW_FEATURE_NOTICES = {
   usageDiscountPreview: 'usage-discount-preview-20261214',
  companyCollaboration: 'company-teams-subsites-20261211',
   subsiteConsole: 'subsite-console-v2-20261225',
+  subsiteAnnouncements: 'subsite-owner-announcements-v1',
   substationCenter: 'substation-center-opening-20261222',
   subsiteCommission: 'subsite-commission-wallet-v1',
   supportTicketUserBan: 'support-ticket-user-ban-20261222',
