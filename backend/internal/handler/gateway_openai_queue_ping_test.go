@@ -342,7 +342,8 @@ func TestGatewayMessagesErrorAfterQueuePing(t *testing.T) {
 		wantMessage string
 	}{
 		{"no available accounts", nil, "", "adaptive", "api_error", "No available accounts: "},
-		{"unsupported settings", []*service.Account{account}, "", "disabled", "invalid_request_error", "claude-opus-5-5 requires adaptive thinking; omit thinking or use thinking.type=adaptive and output_config.effort"},
+		{"no accounts before settings validation", nil, "", "disabled", "api_error", "No available accounts: "},
+		{"unsupported settings", []*service.Account{account}, "", "disabled", "invalid_request_error", "claude-opus-5-5 requires adaptive thinking; received thinking.type=disabled; omit thinking or use thinking.type=adaptive and output_config.effort"},
 		{"blocked beta", []*service.Account{account}, "blocked-beta", "adaptive", "invalid_request_error", "\x1b[31mask <admin> & retry"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

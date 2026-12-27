@@ -213,9 +213,11 @@ func TestGatewayCompatibilityHandlers_StreamUsageRecordedOnceWithTerminalEvent(t
 type cutStreamUpstream struct {
 	service.HTTPUpstream
 	stream string
+	calls  int
 }
 
 func (u *cutStreamUpstream) Do(*http.Request, string, int64, int) (*http.Response, error) {
+	u.calls++
 	return &http.Response{
 		StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/event-stream"}},
 		Body: io.NopCloser(io.MultiReader(strings.NewReader(u.stream), iotest.ErrReader(io.ErrUnexpectedEOF))),
@@ -253,8 +255,7 @@ func TestGatewayMessages_UpstreamCutAfterContentSendsOneErrorEvent(t *testing.T)
 				Platform: service.PlatformAnthropic, Type: service.AccountTypeAPIKey, Credentials: map[string]any{"api_key": "test-key"},
 				Extra: map[string]any{"anthropic_passthrough": true},
 			},
-			stream:    compatStreamUsagePartialStream,
-			wantError: "Upstream request failed",
+			stream: compatStreamUsagePartialStream,
 		},
 		{
 			name: "Antigravity",
@@ -297,6 +298,13 @@ func TestGatewayMessages_UpstreamCutAfterContentSendsOneErrorEvent(t *testing.T)
 
 			router.ServeHTTP(rec, req)
 
+			require.Equal(t, 1, upstream.calls)
+			if tc.wantError == "" {
+				require.Equal(t, http.StatusOK, rec.Code)
+				require.Equal(t, tc.stream, rec.Body.String(), "true passthrough must preserve the exact upstream bytes even on disconnect")
+				require.Zero(t, OpsErrorLogQueueLength())
+				return
+			}
 			_, failure, found := strings.Cut(rec.Body.String(), "event: error\n")
 			require.True(t, found, rec.Body.String())
 			require.Contains(t, failure, tc.wantError)

@@ -29,9 +29,17 @@ func TestChatAudioValidationHandlerSchedulerBoundary(t *testing.T) {
 		settings.OpenAIAdvancedSchedulerEnabled = originalSchedulerEnabled
 		require.NoError(t, settingsService.UpdateSettings(context.Background(), settings))
 	})
-	for _, platform := range []string{service.PlatformOpenAI, service.PlatformGrok} {
+	for _, tc := range []struct {
+		platform  string
+		duplicate bool
+	}{
+		{service.PlatformOpenAI, false},
+		{service.PlatformOpenAI, true},
+		{service.PlatformGrok, true},
+	} {
+		platform := tc.platform
 		for _, stream := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/stream=%t", platform, stream), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s/stream=%t/duplicate=%t", platform, stream, tc.duplicate), func(t *testing.T) {
 				settings.OpenAIAdvancedSchedulerEnabled = true
 				require.NoError(t, settingsService.UpdateSettings(context.Background(), settings))
 				handler, repo, upstream, _, cleanup := newGrokCredentialFailoverHandler(t, "first_402")
@@ -58,7 +66,7 @@ func TestChatAudioValidationHandlerSchedulerBoundary(t *testing.T) {
 					model = "grok-4.5"
 				}
 				body := fmt.Sprintf(`{"model":%q,"stream":%t,"prompt_cache_key":"audio-boundary-session","messages":[{"role":"user","content":[{"type":"input_audio","input_audio":{"data":"YXVkaW8=","format":"wav"}}]}]}`, model, stream)
-				if platform == service.PlatformGrok {
+				if tc.duplicate {
 					body = strings.Replace(body, `"type":"input_audio"`, `"type":"input_audio","type":"text","text":"hidden"`, 1)
 				}
 				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -66,7 +74,12 @@ func TestChatAudioValidationHandlerSchedulerBoundary(t *testing.T) {
 				request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body)).WithContext(ctx)
 				router.ServeHTTP(recorder, request)
 				require.Empty(t, upstream.hits)
-				require.Contains(t, recorder.Body.String(), "input_audio")
+				if tc.duplicate {
+					require.Contains(t, recorder.Body.String(), "input_audio")
+				} else {
+					require.Contains(t, recorder.Body.String(), `"code":"`+service.APIKeyContextLengthExceededCode+`"`)
+					require.Contains(t, recorder.Body.String(), service.APIKeyContextLengthExceededMessage)
+				}
 				metrics := handler.gatewayService.SnapshotOpenAIAccountSchedulerMetrics()
 				require.Positive(t, metrics.SelectTotal)
 				require.Zero(t, metrics.RuntimeStatsAccountCount, "local validation must not update scheduler EWMA")
