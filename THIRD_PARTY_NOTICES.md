@@ -36,3 +36,13 @@ two OpenAI context sizes were changed to the published window;
 Scores and output speeds in it were collected from Artificial Analysis
 (https://artificialanalysis.ai). The model plaza names that source, its version
 and its date wherever it shows them. Keep this credit when changing the page.
+
+# Open WebUI 工作台
+
+工作台基于 Open WebUI v0.13.5（926f826eaef6179c092a936eede6c7363e425975）。
+Copyright (c) 2023- Open WebUI Inc. [Created by Timothy Jaeryang Baek]。
+源码来自 https://github.com/open-webui/open-webui ，适配差异见
+`deploy/web-chat/open-webui-0.13.5.patch`，构建入口为 `deploy/web-chat/build.sh`。
+保留 Open WebUI 名称、图标与许可。许可全文与历史见
+`LICENSES/Open-WebUI-LICENSE.txt`、`LICENSES/Open-WebUI-LICENSE_NOTICE.txt`
+和 `LICENSES/Open-WebUI-LICENSE_HISTORY.txt`，随工作台静态资源一同提供。

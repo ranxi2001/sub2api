@@ -158,6 +158,7 @@ func registerRoutes(
 	panelRateLimiter := middleware2.NewPanelRateLimiter(redisClient, settingService)
 
 	// 注册各模块路由
+	routes.RegisterWebChat(v1, r, apiKeyService, jwtAuth, settingService, panelRateLimiter, h.Gateway)
 	routes.RegisterAuthRoutes(v1, h, jwtAuth, auditLog, redisClient, settingService, panelRateLimiter)
 	routes.RegisterTeamRoutes(v1, h, jwtAuth, optionalJWTAuth, auditLog, settingService, panelRateLimiter)
 	if h.PelicanShowcase != nil {

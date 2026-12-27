@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -109,4 +110,16 @@ func (h *GatewayHandler) groupModelCatalog(c *gin.Context, key *service.APIKey) 
 	var entries []json.RawMessage
 	err = json.Unmarshal(body, &entries)
 	return entries, err
+}
+
+// WebChatModels resolves the local catalogue without requesting model inference.
+func (h *GatewayHandler) WebChatModels(ctx context.Context, group *service.Group) ([]string, error) {
+	if h == nil || h.gatewayService == nil || group == nil {
+		return nil, fmt.Errorf("web chat catalogue unavailable")
+	}
+	ids, err := h.gatewayService.GetGroupModelCatalog(ctx, group.ID, group.Platform)
+	if err != nil {
+		return nil, err
+	}
+	return h.gatewayService.ChannelModelFilter(ctx, &group.ID).FilterIDs(group.ModelAllowlist.FilterForListing(ids)), nil
 }

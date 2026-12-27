@@ -4,6 +4,7 @@
  * browser; use a new ID to announce the feature again in a later release.
  */
 export const NEW_FEATURE_NOTICES = {
+  webChat: 'web-chat-workbench-v1',
   upstreamRoutes: 'upstream-api-format-routes-20261226',
   supplierPortal: 'supplier-portal-20261225',
   paofuOps: 'paofu-ops-v1',

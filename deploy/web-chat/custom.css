@@ -1,0 +1,65 @@
+
+/* Main chat window +2px font boost */
+#chat-container,
+#messages-container,
+#messages-container .chat-user,
+#messages-container .chat-assistant,
+#messages-container .markdown-prose,
+#messages-container .markdown-prose p,
+#messages-container .markdown-prose li {
+  font-size: 1.0625rem !important;
+  line-height: 1.65 !important;
+}
+#chat-input,
+#chat-input p,
+#chat-input-container textarea,
+#chat-input-container .ProseMirror,
+#chat-input-container .tiptap {
+  font-size: 1.0625rem !important;
+  line-height: 1.55 !important;
+}
+#model-selector-0-button,
+[id^="model-selector-"],
+#chat-container .model-name,
+#chat-container .placeholder-suggestions,
+#chat-container button[aria-label*="model" i] {
+  font-size: 1rem !important;
+}
+#sub2-group-select option {
+  background: #ffffff;
+  color: #111827;
+}
+.dark #sub2-group-select option {
+  background: #171717;
+  color: #f3f4f6;
+}
+
+/* Keep both media actions visible in the narrow composer. */
+@media (max-width: 760px) {
+  form .justify-between:has(> div > div > .media-tools) {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  form .justify-between:has(> div > div > .media-tools) > div:has(.media-tools) {
+    flex: 1 1 calc(100% - 54px);
+  }
+  form .justify-between:has(> div > div > .media-tools) > div:last-child {
+    margin-inline-start: auto;
+    max-width: 100%;
+  }
+  form .media-tools {
+    gap: 3px;
+    padding-inline: 0;
+  }
+  form .media-tools .media-toggle {
+    padding-inline: 4px;
+    gap: 4px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 379px) {
+  form .media-tools .media-toggle > svg { display: none; }
+}
+@media (max-width: 340px) {
+  form .media-tools .media-toggle { font-size: 12px; padding-inline: 1px; }
+}

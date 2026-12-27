@@ -657,6 +657,7 @@ download_and_extract() {
         print_warning "$(msg 'checksum_not_found')"
     fi
 
+    WEB_CHAT_ARCHIVE_VERIFIED="${expected_checksum:-}"
     # Extract
     print_info "$(msg 'extracting')"
     tar -xzf "$TEMP_DIR/$archive_name" -C "$TEMP_DIR"
@@ -823,6 +824,13 @@ EOF
     # Reload systemd
     systemctl daemon-reload
 
+    if [[ "${WEB_CHAT_ENABLED:-true}" == true && -f "$TEMP_DIR/deploy/install-web-chat.sh" ]]; then
+        if [[ -z "${WEB_CHAT_ARCHIVE_VERIFIED:-}" ]]; then
+            print_warning "未验证发行包，跳过工作台运行时安装"
+        elif ! bash "$TEMP_DIR/deploy/install-web-chat.sh" "$SERVER_PORT"; then
+            print_warning "工作台运行时未能安装，保留主站安装。请检查网络和磁盘后重试"
+        fi
+    fi
     print_success "$(msg 'service_installed')"
 }
 
@@ -1116,6 +1124,11 @@ uninstall() {
     systemctl disable sub2api 2>/dev/null || true
 
     print_info "$(msg 'removing_files')"
+    if [[ -f /etc/systemd/system/sub2api.service.d/web-chat.conf ]]; then
+        systemctl disable --now sub2api-chat.service 2>/dev/null || true
+        rm -f /etc/systemd/system/sub2api-chat.service /etc/systemd/system/sub2api.service.d/web-chat.conf
+        print_info "保留工作台历史和运行时目录 /var/lib/sub2api-chat、/etc/sub2api-web-chat 和 /opt/sub2api-web-chat"
+    fi
     rm -f /etc/systemd/system/sub2api.service
     systemctl daemon-reload
 
