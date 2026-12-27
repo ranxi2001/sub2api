@@ -231,7 +231,6 @@ function refreshAfterFulfillment(nextOrder: ResolvedOrder | null): void {
     return
   }
 
-  userBalanceRefreshStarted = true
   void lottery.refresh(true)
   void authStore.refreshUser().catch(() => {
     // The order result remains authoritative even if refreshing profile data fails.

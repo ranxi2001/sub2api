@@ -962,7 +962,7 @@ type ChatMessage struct {
 	Refusal          string                 `json:"refusal,omitempty"`
 	ReasoningContent string                 `json:"reasoning_content,omitempty"`
 	Reasoning        string                 `json:"reasoning,omitempty"`
-	ReasoningDetails json.RawMessage  `json:"reasoning_details,omitempty"`
+	ReasoningDetails json.RawMessage        `json:"reasoning_details,omitempty"`
 	Name             string                 `json:"name,omitempty"`
 	ToolCalls        []ChatToolCall         `json:"tool_calls,omitempty"`
 	ToolCallID       string                 `json:"tool_call_id,omitempty"`

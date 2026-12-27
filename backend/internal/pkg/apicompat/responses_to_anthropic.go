@@ -227,14 +227,14 @@ type ResponsesEventToAnthropicState struct {
 	MessageStartSent bool
 	MessageStopSent  bool
 
-	ContentBlockIndex         int
-	ContentBlockOpen          bool
-	CurrentBlockType          string // "text" | "thinking" | "tool_use"
-	CurrentToolName           string
-	CurrentToolArgs           string
-	CurrentToolHadDelta       bool
-	currentToolArgsBuffer     *strings.Builder
-	thinkingJoiners           map[int]ReasoningJoiner // by content block index
+	ContentBlockIndex     int
+	ContentBlockOpen      bool
+	CurrentBlockType      string // "text" | "thinking" | "tool_use"
+	CurrentToolName       string
+	CurrentToolArgs       string
+	CurrentToolHadDelta   bool
+	currentToolArgsBuffer *strings.Builder
+	thinkingJoiners       map[int]ReasoningJoiner // by content block index
 	// PendingThinkingSignature is filled from reasoning.encrypted_content and
 	// emitted as signature_delta before the thinking block is closed.
 	PendingThinkingSignature string

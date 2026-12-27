@@ -340,6 +340,8 @@ describe('admin UsageView route filters', () => {
     expect(window).toEqual({ start, end, now: now.getTime() })
     expect(usagePerMinute(390, window)).toBe(1)
     wrapper.unmount()
+  })
+
   it('marks the fast list total as a lower bound and clears it on the last page', async () => {
     list.mockResolvedValueOnce({ items: [], total: 21, pages: 2, total_is_lower_bound: true })
       .mockResolvedValueOnce({ items: [], total: 37, pages: 2 })
