@@ -8,8 +8,6 @@ import { claudeModels, allModels, buildModelMappingObject, getModelsByPlatform, 
 import { BUILTIN_PLATFORM_CATALOG, resetPlatformCatalog, setPlatformCatalog } from '@/constants/platformCatalog'
 
 describe('useModelWhitelist', () => {
-<<<<<<< HEAD
-=======
   it('Kimi model options include the API Platform and Coding Plan IDs', () => {
     for (const platform of ['kimi', 'moonshot']) {
       const models = getModelsByPlatform(platform)
@@ -38,7 +36,6 @@ describe('useModelWhitelist', () => {
     ]))
   })
 
->>>>>>> ae094e9bb (fix(models): 补齐 Kimi、智谱与 MiniMax 模型列表和兜底价格)
   // ollama_cloud 与后端同源静态表（backend/internal/service/ollama_cloud_models.go
   // DefaultOllamaCloudModelIDs()，/v1/models 实测目录）——集合必须与后端一致，
   // 两侧各有测试钉住（对侧：ollama_cloud_models_test.go），改任一侧须同步另一侧。
