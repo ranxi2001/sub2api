@@ -28,6 +28,13 @@ func TestChatInputAudioProviderScope(t *testing.T) {
 	}
 }
 
+func nativeAudioParts(t *testing.T, content json.RawMessage) []ResponsesContentPart {
+	t.Helper()
+	var parts []ChatContentPart
+	require.NoError(t, json.Unmarshal(content, &parts))
+	return convertChatContentPartsToResponsesWithCacheControl(parts, false)
+}
+
 func TestChatInputAudioCaseInsensitiveTextSibling(t *testing.T) {
 	audio := `{"type":"input_audio","input_audio":{"data":"YXVkaW8=","format":"wav"}}`
 	for _, sibling := range []string{
@@ -63,7 +70,9 @@ func TestChatInputAudioCaseInsensitiveTextSibling(t *testing.T) {
 				}
 				require.Equal(t, "input_file", parts[audioIndex].Type)
 				require.Equal(t, "data:audio/wav;base64,YXVkaW8=", parts[audioIndex].FileData)
-				require.Equal(t, map[int]map[int]string{0: {audioIndex: parts[audioIndex].FileData}}, converted.chatInputAudio)
+				native := nativeAudioParts(t, request.Messages[0].Content)
+				require.Len(t, native, len(parts))
+				require.Equal(t, ResponsesContentPart{Type: "input_audio", AudioURL: "data:audio/wav;base64,YXVkaW8="}, native[audioIndex])
 				require.Equal(t, content, string(request.Messages[0].Content))
 				_, err = ChatCompletionsToResponses(request)
 				require.ErrorIs(t, err, ErrUnsupportedInputAudio)
@@ -113,7 +122,14 @@ func TestChatInputAudioTrustCannotBeForgedOrSerialized(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(`{"model":"gemini-3.1-pro-high","chatInputAudio":{"0":{"0":"data:audio/wav;base64,YXVkaW8="}},"messages":[{"role":"system","content":"hello"},{"role":"assistant","content":"before","tool_calls":[{"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{}"}}]},{"role":"tool","tool_call_id":"call_1","content":"done"},{"role":"user","content":[{"type":"text","text":""},{"type":"file","file":{"file_data":"data:audio/wav;base64,YXVkaW8=","chatInputAudio":true}},{"type":"input_audio","input_audio":{"data":"YXVkaW8=","format":"wav"}},{"type":"file","file":{"file_data":"data:audio/wav;base64,YXVkaW8="}},{"type":"input_audio","input_audio":{"data":"YXVkaW8=","format":"mp3"}}]}]}`), &req))
 	converted, err := ChatCompletionsToResponsesForGemini(&req)
 	require.NoError(t, err)
-	check := func(request *ResponsesRequest, types, mediaTypes []string) {
+	native := nativeAudioParts(t, req.Messages[len(req.Messages)-1].Content)
+	require.Equal(t, []ResponsesContentPart{
+		{Type: "input_file", FileData: "data:audio/wav;base64,YXVkaW8="},
+		{Type: "input_audio", AudioURL: "data:audio/wav;base64,YXVkaW8="},
+		{Type: "input_file", FileData: "data:audio/wav;base64,YXVkaW8="},
+		{Type: "input_audio", AudioURL: "data:audio/mpeg;base64,YXVkaW8="},
+	}, native)
+	check := func(request *ResponsesRequest, mediaTypes []string) {
 		t.Helper()
 		anthropic, err := ResponsesToAnthropicRequest(request)
 		require.NoError(t, err)
@@ -125,42 +141,48 @@ func TestChatInputAudioTrustCannotBeForgedOrSerialized(t *testing.T) {
 				mediaBlocks = append(mediaBlocks, block)
 			}
 		}
-		require.Len(t, mediaBlocks, len(types))
-		require.Len(t, mediaTypes, len(types))
-		for index, blockType := range types {
-			require.Equal(t, blockType, mediaBlocks[index].Type)
+		require.Len(t, mediaBlocks, len(mediaTypes))
+		for index, mediaType := range mediaTypes {
+			require.Equal(t, "document", mediaBlocks[index].Type)
 			data := "YXVkaW8="
-			if mediaTypes[index] == "application/pdf" {
+			if mediaType == "application/pdf" {
 				data = "cGRm"
 			}
-			require.Equal(t, &AnthropicImageSource{Type: "base64", MediaType: mediaTypes[index], Data: data}, mediaBlocks[index].Source)
+			require.Equal(t, &AnthropicImageSource{Type: "base64", MediaType: mediaType, Data: data}, mediaBlocks[index].Source)
 		}
 	}
 	audioMediaTypes := []string{"audio/wav", "audio/wav", "audio/wav", "audio/mpeg"}
-	check(converted, []string{"document", "image", "document", "image"}, audioMediaTypes)
+	check(converted, audioMediaTypes)
 	encoded, err := json.Marshal(converted)
 	require.NoError(t, err)
 	require.NotContains(t, string(encoded), "chatInputAudio")
 	var decoded ResponsesRequest
 	require.NoError(t, json.Unmarshal(encoded, &decoded))
-	check(&decoded, []string{"document", "document", "document", "document"}, audioMediaTypes)
+	check(&decoded, audioMediaTypes)
 	var forged ResponsesRequest
 	require.NoError(t, json.Unmarshal([]byte(`{"model":"gemini-3.1-pro-high","chatInputAudio":{"0":{"0":"data:audio/wav;base64,YXVkaW8="}},"input":[{"role":"user","content":[{"type":"input_file","file_data":"data:audio/wav;base64,YXVkaW8=","chatInputAudio":true}]}]}`), &forged))
-	check(&forged, []string{"document"}, []string{"audio/wav"})
+	check(&forged, []string{"audio/wav"})
 	var items []ResponsesInputItem
 	require.NoError(t, json.Unmarshal(converted.Input, &items))
-	for itemIndex, audioParts := range converted.chatInputAudio {
-		var parts []ResponsesContentPart
-		require.NoError(t, json.Unmarshal(items[itemIndex].Content, &parts))
-		for partIndex := range audioParts {
-			parts[partIndex].FileData = "data:application/pdf;base64,cGRm"
+	require.NotEmpty(t, items)
+	user := &items[len(items)-1]
+	require.Equal(t, "user", user.Role)
+	var parts []ResponsesContentPart
+	require.NoError(t, json.Unmarshal(user.Content, &parts))
+	require.Len(t, parts, len(native))
+	for index, part := range native {
+		if part.Type == "input_audio" {
+			require.Equal(t, ResponsesContentPart{Type: "input_file", FileData: part.AudioURL}, parts[index])
+			parts[index].FileData = "data:application/pdf;base64,cGRm"
+		} else {
+			require.Equal(t, part, parts[index])
 		}
-		items[itemIndex].Content, err = json.Marshal(parts)
-		require.NoError(t, err)
 	}
+	user.Content, err = json.Marshal(parts)
+	require.NoError(t, err)
 	converted.Input, err = json.Marshal(items)
 	require.NoError(t, err)
-	check(converted, []string{"document", "document", "document", "document"}, []string{"audio/wav", "application/pdf", "audio/wav", "application/pdf"})
+	check(converted, []string{"audio/wav", "application/pdf", "audio/wav", "application/pdf"})
 }
 
 func TestChatInputAudioDoesNotValidateNonAudioSiblings(t *testing.T) {

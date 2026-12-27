@@ -31,7 +31,7 @@ func TestChatReasoningDetailsRestoreAnthropicThinkingBlocks(t *testing.T) {
 	var req ChatCompletionsRequest
 	require.NoError(t, json.Unmarshal([]byte(reqJSON), &req))
 
-	responsesReq, err := ChatCompletionsToResponsesWithOptions(&req, ChatCompletionsToResponsesOptions{ReplayAnthropicThinking: true})
+	responsesReq, err := ChatCompletionsToResponsesForAnthropicWithReplay(&req, true)
 	require.NoError(t, err)
 	anthropicReq, err := ResponsesToAnthropicRequest(responsesReq)
 	require.NoError(t, err)
@@ -53,7 +53,7 @@ func TestChatReasoningDetailsIgnoredWithoutReplay(t *testing.T) {
 	var req ChatCompletionsRequest
 	require.NoError(t, json.Unmarshal([]byte(reqJSON), &req))
 
-	responsesReq, err := ChatCompletionsToResponsesWithOptions(&req, ChatCompletionsToResponsesOptions{})
+	responsesReq, err := ChatCompletionsToResponses(&req)
 	require.NoError(t, err)
 
 	require.NotContains(t, string(responsesReq.Input), anthropicThinkingEnvelopePrefix)
@@ -80,7 +80,7 @@ func TestChatReasoningDetailsMalformedValueIsIgnored(t *testing.T) {
 			var req ChatCompletionsRequest
 			require.NoError(t, json.Unmarshal([]byte(reqJSON), &req))
 
-			responsesReq, err := ChatCompletionsToResponsesWithOptions(&req, ChatCompletionsToResponsesOptions{ReplayAnthropicThinking: true})
+			responsesReq, err := ChatCompletionsToResponsesForAnthropicWithReplay(&req, true)
 			require.NoError(t, err)
 			require.NotContains(t, string(responsesReq.Input), anthropicThinkingEnvelopePrefix)
 			require.Contains(t, string(responsesReq.Input), "summary")
@@ -103,7 +103,7 @@ func TestChatReasoningDetailsUndecodableEnvelopeIsIgnored(t *testing.T) {
 			var req ChatCompletionsRequest
 			require.NoError(t, json.Unmarshal([]byte(reqJSON), &req))
 
-			responsesReq, err := ChatCompletionsToResponsesWithOptions(&req, ChatCompletionsToResponsesOptions{ReplayAnthropicThinking: true})
+			responsesReq, err := ChatCompletionsToResponsesForAnthropicWithReplay(&req, true)
 			require.NoError(t, err)
 			require.NotContains(t, string(responsesReq.Input), anthropicThinkingEnvelopePrefix)
 			anthropicReq, err := ResponsesToAnthropicRequest(responsesReq)
