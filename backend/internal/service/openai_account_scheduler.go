@@ -973,7 +973,6 @@ func (s *defaultOpenAIAccountScheduler) Select(
 		return nil, decision, err
 	}
 	if selection != nil && selection.Account != nil {
-		selection = markPreserveStickyBinding(selection, preserveReturnedSticky)
 		decision.SelectedAccountID = selection.Account.ID
 		decision.SelectedAccountType = selection.Account.Type
 		if req.StickyWeighted {
@@ -1036,10 +1035,7 @@ func (s *defaultOpenAIAccountScheduler) selectBySessionHash(
 		clearBinding()
 		return nil, false, nil
 	}
-	if compatible, reason := s.isAccountRequestCompatibleReason(ctx, account, req); !compatible {
-		if reason == "model_not_supported" && s.shouldPreserveSticky(ctx, account, req) {
-			return nil, true, nil
-		}
+	if !s.isAccountRequestCompatible(ctx, account, req) {
 		return nil, false, nil
 	}
 	if !s.isAccountTransportCompatible(account, req.RequiredTransport, req.RequestedModel) {
@@ -1951,51 +1947,9 @@ func (s *defaultOpenAIAccountScheduler) consumeOpenAISelectionDBRecheck(budget *
 	return budget.recordRecheck()
 }
 
-func (s *defaultOpenAIAccountScheduler) shouldPreserveSticky(
-	ctx context.Context,
-	account *Account,
-	req OpenAIAccountScheduleRequest,
-) bool {
-	return s.service.shouldPreserveStickyOnUnsupportedModel(
-		ctx,
-		account,
-		req.GroupID,
-		req.Platform,
-		req.RequestedModel,
-		req.RequireCompact,
-		req.RequiredCapability,
-		req.RequiredImageCapability,
-		req.RequiredTransport,
-	)
-}
-
-func (s *defaultOpenAIAccountScheduler) shouldPreserveWeightedSticky(
-	ctx context.Context,
-	req OpenAIAccountScheduleRequest,
-	selectedAccountID int64,
-) bool {
-	if req.StickyAccountID <= 0 {
-		return false
-	}
-	if req.PreserveStickyBinding {
-		return true
-	}
-	if !req.StickyWeighted || selectedAccountID == req.StickyAccountID || strings.TrimSpace(req.SessionHash) == "" {
-		return false
-	}
-	if _, excluded := req.ExcludedIDs[req.StickyAccountID]; excluded {
-		return false
-	}
-	stickyAcc, err := s.service.getSchedulableAccount(ctx, req.StickyAccountID)
-	if err != nil || stickyAcc == nil || compositePoolPlatformDenied(ctx, stickyAcc.Platform) {
-		return false
-	}
-	return s.shouldPreserveSticky(ctx, stickyAcc, req)
-}
-
 func (s *defaultOpenAIAccountScheduler) tryFallbackToWeightedSticky(
 	ctx context.Context,
-	req *OpenAIAccountScheduleRequest,
+	req OpenAIAccountScheduleRequest,
 ) (*AccountSelectionResult, error) {
 	if !req.StickyWeighted {
 		return nil, nil
@@ -2021,15 +1975,10 @@ func (s *defaultOpenAIAccountScheduler) tryFallbackToWeightedSticky(
 		if !s.isAccountRequestCompatible(ctx, account, req) || !s.isAccountTransportCompatible(account, req.RequiredTransport, req.RequestedModel) {
 			continue
 		}
-		origAccount := account
-		account = s.service.recheckSelectedOpenAIAccountFromDB(ctx, origAccount, req.GroupID, req.Platform, req.RequestedModel, req.RequireCompact, req.RequiredCapability)
+		account = s.service.recheckSelectedOpenAIAccountFromDB(ctx, account, req.GroupID, req.Platform, req.RequestedModel, req.RequireCompact, req.RequiredCapability)
 		if account == nil {
-			if accountID == req.StickyAccountID && strings.TrimSpace(req.SessionHash) != "" && !req.PreserveStickyBinding {
-				if s.shouldPreserveSticky(ctx, origAccount, *req) {
-					req.PreserveStickyBinding = true
-				} else {
-					_ = s.service.deleteStickySessionAccountID(ctx, req.GroupID, req.SessionHash)
-				}
+			if accountID == req.StickyAccountID && strings.TrimSpace(req.SessionHash) != "" {
+				_ = s.service.deleteStickySessionAccountID(ctx, req.GroupID, req.SessionHash)
 			}
 			continue
 		}
@@ -2082,9 +2031,8 @@ func (s *defaultOpenAIAccountScheduler) tryFallbackToWeightedSticky(
 		if acquireErr != nil {
 			return nil, acquireErr
 		}
-		preserveSticky := s.shouldPreserveWeightedSticky(ctx, *req, account.ID)
 		if result != nil && result.Acquired {
-			if req.SessionHash != "" && !req.PreserveStickyBinding && !preserveSticky {
+			if req.SessionHash != "" && !req.PreserveStickyBinding {
 				_ = s.service.bindOpenAIStickySessionDuringSelection(ctx, req.GroupID, req.SessionHash, account.ID)
 			}
 			return attachSelectionProfitGate(ctx, &AccountSelectionResult{
@@ -2096,7 +2044,7 @@ func (s *defaultOpenAIAccountScheduler) tryFallbackToWeightedSticky(
 		}
 		if s.service.concurrencyService != nil {
 			cfg := s.service.schedulingConfig()
-			return markPreserveStickyBinding(attachSelectionProfitGate(ctx, &AccountSelectionResult{
+			return attachSelectionProfitGate(ctx, &AccountSelectionResult{
 				Account: account,
 				WaitPlan: &AccountWaitPlan{
 					AccountID:      account.ID,
@@ -2104,7 +2052,7 @@ func (s *defaultOpenAIAccountScheduler) tryFallbackToWeightedSticky(
 					Timeout:        cfg.StickySessionWaitTimeout,
 					MaxWaiting:     cfg.StickySessionMaxWaiting,
 				},
-			}), preserveSticky), nil
+			}), nil
 		}
 	}
 	return nil, nil
@@ -2557,7 +2505,7 @@ func (s *defaultOpenAIAccountScheduler) finishLoadBalanceSelectionFallback(
 		return nil, candidateCount, topK, loadSkew, budget.selectionExhaustedError(noAvailableOpenAISelectionError(req.RequestedModel, attempt.compactBlocked, filterStats.summary("selection_order_empty")))
 	}
 
-	if stickyFallback, stickyErr := s.tryFallbackToWeightedSticky(ctx, &req); stickyErr != nil {
+	if stickyFallback, stickyErr := s.tryFallbackToWeightedSticky(ctx, req); stickyErr != nil {
 		return nil, candidateCount, topK, loadSkew, stickyErr
 	} else if stickyFallback != nil {
 		return stickyFallback, candidateCount, topK, loadSkew, nil
@@ -2605,8 +2553,7 @@ func (s *defaultOpenAIAccountScheduler) finishLoadBalanceSelectionFallback(
 				compactBlocked = true
 				continue
 			}
-			preserveSticky := s.shouldPreserveWeightedSticky(ctx, req, fresh.ID)
-			return markPreserveStickyBinding(attachSelectionProfitGate(ctx, &AccountSelectionResult{
+			return attachSelectionProfitGate(ctx, &AccountSelectionResult{
 				Account: fresh,
 				WaitPlan: &AccountWaitPlan{
 					AccountID:      fresh.ID,
@@ -2614,7 +2561,7 @@ func (s *defaultOpenAIAccountScheduler) finishLoadBalanceSelectionFallback(
 					Timeout:        cfg.FallbackWaitTimeout,
 					MaxWaiting:     cfg.FallbackMaxWaiting,
 				},
-			}), preserveSticky), candidateCount, topK, loadSkew, nil
+			}), candidateCount, topK, loadSkew, nil
 		}
 	}
 
