@@ -31,7 +31,7 @@
             <header class="flex flex-wrap items-center justify-between gap-2"><strong>{{ line.name }} <span class="text-gray-500">#{{ line.account_id }}</span></strong><span>{{ line.platform }} · {{ line.health?.isolated ? t('upstreamPools.isolated') : line.health?.status || '—' }}</span></header>
             <dl class="mt-3 grid gap-2 sm:grid-cols-2">
               <div><dt class="text-gray-500">{{ t('upstreamPools.remoteGroupHint') }}</dt><dd>{{ line.remote_group || '—' }} <span v-if="line.remote_id">#{{ line.remote_id }}</span> <span v-if="line.default_group">{{ t('upstreamPools.defaultGroup') }}</span></dd></div>
-              <div><dt class="text-gray-500">{{ t('upstreamPools.channelConfig') }}</dt><dd>{{ channelBindings[line.account_id]?.channel?.name || '—' }}</dd></div>
+              <div><dt class="text-gray-500">{{ t('channelConfig.channel') }}</dt><dd>{{ channelBindings[line.account_id]?.channel?.name || '—' }}</dd></div>
               <div><dt class="text-gray-500">{{ t('upstreamPools.localGroups') }}</dt><dd>{{ groupNames(line.group_ids) }}</dd></div>
               <div><dt class="text-gray-500">{{ t('upstreamPools.remoteDescription') }}</dt><dd class="break-words">{{ line.remote_description || '—' }}</dd></div>
               <div><dt class="text-gray-500">{{ t('upstreamPools.lineConcurrency') }}</dt><dd>{{ line.in_use ?? '—' }} / {{ line.concurrency }}</dd></div>

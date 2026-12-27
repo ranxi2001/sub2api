@@ -9,6 +9,59 @@
 # =============================================================================
 
 services:
+  # 工作台只在专用内部网络上监听，不发布端口。独立生成管理员和服务凭据。
+  web-chat:
+    image: ghcr.io/open-webui/open-webui:v0.13.5-slim@sha256:f5c36d2d6c39fa6dac100ef6907d741b9571ab3d7be2368a06fa6fc13c35e25f
+    restart: unless-stopped
+    networks: [web-chat-private]
+    volumes:
+      - ./web_chat_data:/app/backend/data:Z
+      - web_chat_auth:/run/sub2-chat
+    environment:
+      WEBUI_AUTH: "true"
+      BYPASS_ADMIN_ACCESS_CONTROL: "false"
+      ENABLE_ADMIN_WORKSPACE_CONTENT_ACCESS: "false"
+      ENABLE_ADMIN_CHAT_ACCESS: "false"
+      ENABLE_ADMIN_EXPORT: "false"
+      ENABLE_ADMIN_ANALYTICS: "false"
+      WEBUI_AUTH_TRUSTED_EMAIL_HEADER: X-Sub2-Email
+      WEBUI_SECRET_KEY_FILE: /app/backend/data/.webui_secret_key
+      WEBUI_ADMIN_EMAIL: bootstrap@chat.example.com
+      DEFAULT_USER_ROLE: user
+      ENABLE_SIGNUP: "false"
+      ENABLE_LOGIN_FORM: "false"
+      ENABLE_PERSISTENT_CONFIG: "false"
+      ENABLE_OLLAMA_API: "false"
+      ENABLE_FORWARD_USER_INFO_HEADERS: "true"
+      # 专用实例没有独立的模型授权表，目录和逐次调用由 Sub2 复核。
+      BYPASS_MODEL_ACCESS_CONTROL: "true"
+      ENABLE_BASE_MODELS_CACHE: "false"
+      ENABLE_OPENAI_API: "true"
+      OPENAI_API_BASE_URL: http://sub2api:8080/api/v1/web-chat/v1
+      OFFLINE_MODE: "true"
+      ENABLE_VERSION_UPDATE_CHECK: "false"
+      ENABLE_COMMUNITY_SHARING: "false"
+      ENABLE_DIRECT_CONNECTIONS: "false"
+      ENABLE_IMAGE_GENERATION: "false"
+      ENABLE_VIDEO_GENERATION: "false"
+      ENABLE_TITLE_GENERATION: "false"
+      ENABLE_TAGS_GENERATION: "false"
+      ENABLE_FOLLOW_UP_GENERATION: "false"
+      ENABLE_AUTOCOMPLETE_GENERATION: "false"
+      ENABLE_API_KEYS: "false"
+      SAFE_MODE: "true"
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        umask 077
+        if ! test -s /run/sub2-chat/provider; then
+          python -c 'import secrets; print(secrets.token_urlsafe(48))' > /run/sub2-chat/provider.new
+          chmod 0444 /run/sub2-chat/provider.new
+          mv /run/sub2-chat/provider.new /run/sub2-chat/provider
+        fi
+        export OPENAI_API_KEY="$$(cat /run/sub2-chat/provider)"
+        export WEBUI_ADMIN_PASSWORD="$$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+        exec bash start.sh
   sub2api:
     build:
       context: ..
@@ -22,9 +75,13 @@ services:
     ports:
       - "${BIND_HOST:-127.0.0.1}:${SERVER_PORT:-8080}:8080"
     volumes:
+      - web_chat_auth:/run/sub2-chat:ro
       - ./data:/app/data:Z
     environment:
       - AUTO_SETUP=true
+      - WEB_CHAT_ENABLED=${WEB_CHAT_ENABLED:-true}
+      - WEB_CHAT_OPEN_WEBUI_ORIGIN=http://web-chat:8080
+      - WEB_CHAT_PROVIDER_FILE=/run/sub2-chat/provider
       - SERVER_HOST=0.0.0.0
       - SERVER_PORT=8080
       - SERVER_MODE=debug
@@ -128,6 +185,7 @@ services:
         condition: service_healthy
     networks:
       - sub2api-network
+      - web-chat-private
     healthcheck:
       test: ["CMD", "wget", "-q", "-T", "5", "-O", "/dev/null", "http://localhost:8080/health"]
       interval: 30s
@@ -186,5 +244,10 @@ services:
       start_period: 5s
 
 networks:
+  web-chat-private:
+    internal: true
   sub2api-network:
     driver: bridge
+
+volumes:
+  web_chat_auth:

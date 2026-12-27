@@ -4,6 +4,7 @@
  * browser; use a new ID to announce the feature again in a later release.
  */
 export const NEW_FEATURE_NOTICES = {
+  webChat: 'web-chat-workbench-v1',
   upstreamRoutes: 'upstream-api-format-routes-20261226',
   supplierPortal: 'supplier-portal-20261225',
   paofuOps: 'paofu-ops-v1',
@@ -163,6 +164,7 @@ export const NEW_FEATURE_NOTICES = {
   dashboardAccountConcurrency: 'dashboard-account-concurrency-initial-announcement',
   ciallo: 'account-quality-ciallo-v1',
   strictQualityPatrol: 'strict-quality-patrol-v1',
+  accountProbeMonitor: 'account-probe-monitor-v1',
   qualityRetestRest: 'quality-retest-rest-initial-announcement',
   qualityOAuth401Cleanup: 'quality-oauth-401-cleanup-initial-announcement',
   keyRisk: 'key-risk-notices-acknowledgement-initial-announcement',

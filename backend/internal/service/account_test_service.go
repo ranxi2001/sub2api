@@ -1252,6 +1252,13 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 		payload["tools"] = []any{}
 	}
 	applyModelTracePayload(ctx, payload)
+	if lowCostProbe(ctx) {
+		payload["max_output_tokens"] = 128
+		delete(payload, "reasoning")
+		if !isOAuth {
+			delete(payload, "instructions")
+		}
+	}
 	payloadBytes, _ := json.Marshal(payload)
 	if s.openaiGatewayService != nil {
 		payloadBytes = s.openaiGatewayService.normalizeRequestTimezone(ctx, account, payloadBytes, "http")
@@ -2668,6 +2675,10 @@ func (s *AccountTestService) testOpenAIChatCompletionsConnection(
 		payload["reasoning_effort"] = options.reasoningEffort
 	}
 	applyModelTracePayload(ctx, payload)
+	if lowCostProbe(ctx) {
+		payload["max_completion_tokens"] = 128
+		delete(payload, "reasoning_effort")
+	}
 	payloadBytes, _ := json.Marshal(payload)
 	payloadBytes, err := normalizeMistralChatRequest(account, payloadBytes)
 	if err != nil {
@@ -2707,6 +2718,9 @@ func (s *AccountTestService) testOpenAIChatCompletionsConnection(
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
+		if isCialloRequest(ctx) {
+			return s.sendHTTPErrorAndEnd(c, resp.StatusCode, fmt.Sprintf("Chat Completions API (/v1/chat/completions) returned %d:", resp.StatusCode))
+		}
 		body, _ := io.ReadAll(resp.Body)
 		if resp.StatusCode == http.StatusTooManyRequests {
 			s.reconcileOpenAI429State(ctx, account, resp.Header, body)

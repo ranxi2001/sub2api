@@ -1,4 +1,17 @@
 export default {
+  webChat: {
+    cc: 'Import to CC Switch',
+    title: 'Start a web chat',
+    hint: 'Choose a group and model in the workspace.',
+    start: 'Start chat',
+    try: 'Try in web chat',
+    row: 'Web chat',
+    billing: 'Open with this key. Usage is billed by selected group and model.',
+    select: 'Choose an API key to import.',
+    empty: 'No eligible keys on this page. Manage keys',
+    error: 'Could not open chat. Check the key and service settings.',
+    unavailable: 'Use an active personal key with a group, remaining quota and no IP restrictions.',
+  },
   dashboard: {
     unknownServerTimezone: 'server statistics timezone (unknown)',
     retryLoad: 'Retry',

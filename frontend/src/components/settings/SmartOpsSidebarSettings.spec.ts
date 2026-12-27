@@ -52,7 +52,7 @@ describe('smart operations sidebar settings', () => {
     }
     await wrapper.get('#smart-ops-sidebar-proxies').trigger('click')
     const channelConfig = wrapper.get('#smart-ops-sidebar-channel-config')
-    expect(channelConfig.attributes('aria-label')).toBe('渠道管理')
+    expect(channelConfig.attributes('aria-label')).toBe('上游对接')
     expect(channelConfig.attributes('aria-checked')).toBe('true')
     await channelConfig.trigger('click')
     expect(wrapper.vm.hidden).toContain('/admin/channel-config')

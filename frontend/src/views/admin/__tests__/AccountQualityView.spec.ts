@@ -8,6 +8,7 @@ import * as accountsAPI from '@/api/admin/accounts'
 import scheduledTests from '@/api/admin/scheduledTests'
 import { updateQualityPreset, previewQualityOwnership, restoreQualityOwnership, removeQualityOwnedModel, createQualityPreset, listQualityPresets, type QualityRulePreset, createQualityTemplate, deleteQualityTemplate, listQualityPlans, listQualityOperations, listQualityTemplates, runQualityPlan, updateQualityTemplate, type QualityRuleTemplate } from '@/api/admin/accountQuality'
 import { useAccountQualityStore } from '@/stores/accountQuality'
+import { triggerProbeDeep, updateProbeConfig } from '@/api/admin/accountQuality'
 import { useAuthStore } from '@/stores/auth'
 import type { ScheduledTestPlan } from '@/types'
 import { defaultQualityBPS, qualityRuleFields } from '@/utils/qualityRulePatch'
@@ -20,6 +21,10 @@ vi.mock('@/stores/auth', async () => {
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 vi.mock('vue-i18n', async () => ({ ...await vi.importActual<typeof import('vue-i18n')>('vue-i18n'), useI18n: () => ({ t: (key: string) => key, te: () => true }) }))
 vi.mock('@/api/admin/accountQuality', () => ({ listQualityPlans: vi.fn(), runQualityPlan: vi.fn(), listQualityOperations: vi.fn().mockResolvedValue({items:[],next_cursor:0}),
+  getProbeConfig: vi.fn(async () => ({ enabled: true, group_ids: [21], model_id: 'test-model', interval_seconds: 60, window_samples: 20, max_results: 200, max_concurrency: 4, ciallo_every_n_runs: 60, deep_mode: 'manual' })),
+  updateProbeConfig: vi.fn(async config => config), triggerProbeDeep: vi.fn(),
+  listProbeStates: vi.fn(async () => [{ account_id: 17, plan_id: 31, account_name: 'Example', group_names: 'Pool', model_id: 'test-model', caliber: 'direct_serial', score: 87, grade: 'healthy', dog_valid_samples: 10, dog_rate: 0.9, avg_latency_ms: 4500, success_rate: 1, score_history: [], deep_history: [], updated_at: new Date().toISOString() }, { caliber: 'gateway_pool_concurrent', account_name: 'Not a member' }]),
+  listProbeRecords: vi.fn(async () => [{ at: new Date(Date.now() - 2 * 86400000).toISOString(), kind: 'dog', verdict: 'wozai', latency_ms: 1000, excerpt: 'older answer', score: 56, caliber: 'direct_serial' }]),
   previewQualityOwnership: vi.fn().mockResolvedValue({ plan_id: 1, models: [], group_ids: [], entries: [], action: '', ownership_retained: false, relinquishable_count: 0 }), reconcileQualityOwnership: vi.fn(), restoreQualityOwnership: vi.fn(), removeQualityOwnedModel: vi.fn(), listQualityPresets: vi.fn(), createQualityPreset: vi.fn(), updateQualityPreset: vi.fn(), listQualityTemplates: vi.fn().mockResolvedValue([]), createQualityTemplate: vi.fn(), updateQualityTemplate: vi.fn(), deleteQualityTemplate: vi.fn() }))
 // IQTestModal also imports these modules through the admin barrel and named APIs.
 vi.mock('@/api/admin/scheduledTests', () => {
@@ -65,6 +70,25 @@ describe('quality operations', () => {
     pelican_config: { question_kind: 'state_probe', test_channel: 'account', prompt: '', reasoning_effort: 'high', parallel_count: 1,
       quality: { action: 'observe_only', expected_answer: '', remove_group_ids: [], auto_restore: false } }, created_at: '', updated_at: '' })
 
+  it('splits direct probe configuration and records inside strict patrol and only deep-checks a named account on confirmation', async () => {
+    const wrapper = mountView(); await flushPromises()
+    const panel = wrapper.get('.strict-patrol-panel [data-testid="probe-monitor"]')
+    expect(panel.getComponent(NewFeatureBadge).props('noticeId')).toBe(NEW_FEATURE_NOTICES.accountProbeMonitor)
+    expect(panel.text()).toContain('direct_serial')
+    expect(panel.text()).not.toContain('Not a member')
+    expect(panel.get('[data-testid="probe-score"]').text()).toBe('87.00%')
+    expect(panel.text()).not.toContain('older answer')
+    await panel.get('[data-testid="probe-week"]').trigger('click')
+    expect(panel.text()).toContain('older answer')
+    await panel.get('[name="interval_seconds"]').setValue(45)
+    await panel.get('form').trigger('submit'); await flushPromises()
+    expect(updateProbeConfig).toHaveBeenCalledWith(expect.objectContaining({ interval_seconds: 45, deep_mode: 'manual' }))
+    expect(triggerProbeDeep).not.toHaveBeenCalled()
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    await panel.get('[data-testid="probe-deep"]').trigger('click'); await flushPromises()
+    expect(triggerProbeDeep).toHaveBeenCalledWith(17)
+    confirm.mockRestore(); wrapper.unmount()
+  })
   it('uses the quality operations title above the shared navigation', async () => {
     const wrapper = mountView()
     await flushPromises()

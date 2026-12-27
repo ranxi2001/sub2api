@@ -23,7 +23,9 @@ describe('NewFeatureBadge', () => {
 
 
   it.each([
+    ['Web chat workspace', NEW_FEATURE_NOTICES.webChat],
     ['Settings field search', NEW_FEATURE_NOTICES.settingsFieldSearch],
+    ['Account probe monitor', NEW_FEATURE_NOTICES.accountProbeMonitor],
     ['Anthropic Beta allowlists', NEW_FEATURE_NOTICES.betaPolicyAllowlists],
     ['Pelican self tests', NEW_FEATURE_NOTICES.pelicanSelfTests],
     ['Channel funds ledger', NEW_FEATURE_NOTICES.fundsLedger],

@@ -7,6 +7,10 @@ import (
 
 // PelicanTestConfig stores intelligence test inputs; a missing kind preserves legacy HTML plans.
 type PelicanTestConfig struct {
+	ProbeScore   *float64     `json:"probe_score,omitempty"`
+	ProbeMonitor bool         `json:"probe_monitor,omitempty"`
+	Caliber      string       `json:"caliber,omitempty"`
+	Dog          *DogEvidence `json:"dog,omitempty"`
 	// Result-only evidence from the terminal answer request and the round classifier.
 	QualityHTTPStatus int             `json:"quality_http_status,omitempty"`
 	Quality429Streak  int             `json:"quality_429_streak,omitempty"`
@@ -50,6 +54,7 @@ type PelicanTestConfig struct {
 
 // ScheduledTestPlan represents a scheduled test plan domain model.
 type ScheduledTestPlan struct {
+	ProbeSettings     *ProbeMonitorConfig `json:"-"`
 	degradationRetest bool
 	// Populated only from the repository's one-shot manual trigger marker.
 	ManualQualityRun      bool              `json:"-"`

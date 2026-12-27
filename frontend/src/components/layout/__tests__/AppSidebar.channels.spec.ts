@@ -7,7 +7,9 @@ import FeatureSearch from '../FeatureSearch.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import CustomUpstreamView from '@/views/admin/CustomUpstreamView.vue'
-import { buildFeatureSearchEntries } from '@/utils/featureSearch'
+import zhChannelConfig from '@/i18n/locales/zh/channelConfig'
+import zhCommon from '@/i18n/locales/zh/common'
+import { buildFeatureSearchEntries, searchFeatures } from '@/utils/featureSearch'
 
 const auth = reactive({ isAdmin: true, isSimpleMode: true, user: undefined as { id: number } | undefined })
 const adminSettings = reactive({ customMenuItems: [], smartOpsHiddenMenuItems: [], fetch: vi.fn(), paofuOpsEnabled: false })
@@ -83,6 +85,14 @@ describe('channel navigation', () => {
     expect(links()).not.toContain('/available-channels')
     expect(links()).toContain('/monitor')
     expect(links().includes('/admin/channels/monitor')).toBe(isAdmin)
+  })
+
+  it('names the upstream page apart from channel pricing and still finds it by its former name', () => {
+    expect(zhChannelConfig.title).not.toBe(zhCommon.nav.channelManagement)
+    auth.isSimpleMode = false
+    const wrapper = mount(AppSidebar, { global: { plugins: [createPinia()], stubs: { AnnouncementBell: true, RouterLink: RouterLinkStub, FeatureSearch: true } } })
+    const entries = buildFeatureSearchEntries(wrapper.getComponent(FeatureSearch).props('items'))
+    expect(searchFeatures(entries, 'channelConfig.formerTitle').map(entry => entry.label)).toEqual(['channelConfig.title'])
   })
 
   it('gates the supplier section and its search entries together', async () => {
