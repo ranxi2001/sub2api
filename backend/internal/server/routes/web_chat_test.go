@@ -293,7 +293,8 @@ func TestWebChatCatalogDoesNotLeakOtherWorkspaceModels(t *testing.T) {
 	}}
 	router := gin.New()
 	router.GET("/chat/api/models", b.proxyAuth, func(c *gin.Context) {
-		s := c.MustGet("web-chat").(chatSession)
+		s, valid := currentChatSession(c)
+		require.True(t, valid)
 		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: s.uid})
 	}, b.serveWorkspace)
 	for _, tc := range []struct {
@@ -357,5 +358,20 @@ func TestWebChatAssetGrant(t *testing.T) {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
 		require.Equal(t, tc.status, w.Code, tc.path)
+	}
+}
+
+func TestWebChatMissingContextDenied(t *testing.T) {
+	b := &chatBridge{}
+	for _, value := range []any{nil, "invalid", chatSession{}} {
+		for _, handler := range []gin.HandlerFunc{b.serveWorkspace, b.forward} {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			if value != nil {
+				c.Set("web-chat", value)
+			}
+			handler(c)
+			require.Equal(t, http.StatusForbidden, w.Code)
+		}
 	}
 }

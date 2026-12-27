@@ -51,13 +51,14 @@ func (b *chatBridge) proxyAuth(c *gin.Context) {
 			r.Header.Set("Authorization", "Bearer "+token)
 		}
 	}
-	b.authorize(c, !socket && !(r.Method == http.MethodGet && (p == "/api/config" || p == "/api/version")))
+	bootstrap := r.Method == http.MethodGet && (p == "/api/config" || p == "/api/version")
+	b.authorize(c, !socket && !bootstrap)
 }
 
 func (b *chatBridge) serveWorkspace(c *gin.Context) {
-	session := c.MustGet("web-chat").(chatSession)
+	session, found := currentChatSession(c)
 	subject, ok := middleware.GetAuthSubjectFromContext(c)
-	if !ok || subject.UserID != session.uid || !strings.EqualFold(c.Request.Host, session.host) {
+	if !found || !ok || subject.UserID != session.uid || !strings.EqualFold(c.Request.Host, session.host) {
 		c.AbortWithStatus(403)
 		return
 	}
@@ -142,7 +143,7 @@ func restrictedWorkspacePath(p string) bool {
 }
 
 func filterWorkspaceModels(r *http.Response, allowed map[string]bool) error {
-	defer r.Body.Close()
+	defer func() { _ = r.Body.Close() }()
 	var result struct {
 		Data []json.RawMessage `json:"data"`
 	}

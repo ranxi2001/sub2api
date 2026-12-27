@@ -158,7 +158,11 @@ func RegisterWebChat(v1 *gin.RouterGroup, gateway *gin.Engine, keys *service.API
 		return choices, nil
 	}
 	loadChoices := func(c *gin.Context) {
-		session := c.MustGet("web-chat").(chatSession)
+		session, ok := currentChatSession(c)
+		if !ok {
+			c.AbortWithStatus(http.StatusForbidden)
+			return
+		}
 		choices, err := b.choices(c.Request.Context(), session)
 		if err != nil {
 			c.AbortWithStatus(503)
@@ -183,7 +187,8 @@ func RegisterWebChat(v1 *gin.RouterGroup, gateway *gin.Engine, keys *service.API
 	}
 	chat.GET("/options", b.workspace, auth[0], auth[1], limiter.Global(), func(c *gin.Context) {
 		subject, ok := middleware.GetAuthSubjectFromContext(c)
-		if !ok || subject.UserID != c.MustGet("web-chat").(chatSession).uid {
+		session, found := currentChatSession(c)
+		if !ok || !found || subject.UserID != session.uid {
 			c.AbortWithStatus(403)
 			return
 		}
@@ -263,7 +268,7 @@ func (b *chatBridge) signIn(ctx context.Context, email string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	var user struct{ Token, Email, Role string }
 	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 65536)).Decode(&user) != nil || user.Email != email || user.Role != "user" || user.Token == "" {
 		return "", fmt.Errorf("web chat sign-in denied")
@@ -412,7 +417,11 @@ func (p chatPolicy) options(k *service.APIKey, uid int64, models []string) []cha
 // The selection belongs to this message, not to a mutable "current group".
 // Open WebUI passes it through as a top-level field and never gets a gateway key.
 func (b *chatBridge) forward(c *gin.Context) {
-	s := c.MustGet("web-chat").(chatSession)
+	s, found := currentChatSession(c)
+	if !found {
+		c.AbortWithStatus(http.StatusForbidden)
+		return
+	}
 	var body map[string]json.RawMessage
 	var route struct {
 		KeyID    int64  `json:"key_id"`
@@ -496,4 +505,10 @@ func webChatTextModel(id string) bool {
 		}
 	}
 	return true
+}
+
+func currentChatSession(c *gin.Context) (chatSession, bool) {
+	value, _ := c.Get("web-chat")
+	session, ok := value.(chatSession)
+	return session, ok && session.uid > 0
 }
