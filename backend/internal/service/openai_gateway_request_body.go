@@ -3268,9 +3268,11 @@ func isEmptyBase64DataURI(raw string) bool {
 	return true
 }
 
+const largeOpenAIRequestBytes = 1 << 20
+
 func getOpenAIRequestBodyMap(_ *gin.Context, body []byte) (map[string]any, error) {
 	var reqBody map[string]any
-	if err := decodeOpenAIJSONUseNumber(body, &reqBody); err != nil {
+	if err := decodeOpenAIRequestMap(body, &reqBody); err != nil {
 		return nil, fmt.Errorf("parse request: %w", err)
 	}
 	return reqBody, nil
