@@ -176,7 +176,7 @@ func TestChatReasoningDetails_NonAnthropicPathKeepsLegacyConversion(t *testing.T
 		{"role":"assistant","content":"checking","reasoning_content":"summary",
 		 "reasoning_details":[` + thinkingDetailJSON + `,` + redactedDetailJSON + `]}]}`)
 
-	converted, err := convertLegacyResponsesMessages(nil, body)
+	converted, err := convertLegacyResponsesMessages(body)
 	require.NoError(t, err)
 	input, err := json.Marshal(converted.input)
 	require.NoError(t, err)
@@ -404,7 +404,7 @@ func replayedAssistantBlocks(t *testing.T, assistantJSON string) []gjson.Result 
 		`{"role":"tool","tool_call_id":"toolu_1","content":"found"}]}`
 	var ccReq apicompat.ChatCompletionsRequest
 	require.NoError(t, json.Unmarshal([]byte(reqJSON), &ccReq))
-	responsesReq, err := apicompat.ChatCompletionsToResponsesWithOptions(&ccReq, apicompat.ChatCompletionsToResponsesOptions{ReplayAnthropicThinking: true})
+	responsesReq, err := apicompat.ChatCompletionsToResponsesForAnthropicWithReplay(&ccReq, true)
 	require.NoError(t, err)
 	anthropicReq, err := apicompat.ResponsesToAnthropicRequest(responsesReq)
 	require.NoError(t, err)
