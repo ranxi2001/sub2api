@@ -871,9 +871,11 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 
 		respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, openAIWSHTTPBridgeErrorBodyLimitBytes))
 		_ = resp.Body.Close()
-		if !markOpenAICyberPolicyEvent(c, respBody, resp.StatusCode, nil) {
-			MarkOpenAIUpstreamSafetyEvent(c, resp.StatusCode, respBody, resp.Header.Get("x-request-id"))
-		}
+			cyberHit := markOpenAICyberPolicyEvent(c, respBody, resp.StatusCode, nil)
+			openAISafetyHit := false
+			if !cyberHit {
+				openAISafetyHit = MarkOpenAIUpstreamSafetyEvent(c, resp.StatusCode, respBody, resp.Header.Get("x-request-id"))
+			}
 		if readErr == nil && len(respBody) < openAIWSHTTPBridgeErrorBodyLimitBytes {
 			if failure := s.observeMediaRejection(ctx, c, account, body, resp.StatusCode, resp.Header, respBody, turn == 1 && !strictSession && !preserveAgentHistory); failure != nil && failure.ShouldRetryNextAccount() {
 				return nil, failure
@@ -917,7 +919,11 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 				isOpenAIExplicitAccountCredential401(resp.StatusCode, resp.Header, respBody)) {
 			return nil, s.handleFailoverErrorResponsePassthrough(ctx, resp, c, account, body, respBody)
 		}
-		if account.Platform != PlatformGrok && (shouldFailover || shouldCooldownOpenAITransientUpstreamError(resp.StatusCode, respBody)) {
+		openAISafetyHit := false
+		if !cyberHit {
+			openAISafetyHit = MarkOpenAIUpstreamSafetyEvent(c, resp.StatusCode, respBody, resp.Header.Get("x-request-id"))
+		}
+		if account.Platform != PlatformGrok && !cyberHit && !openAISafetyHit && (shouldFailover || shouldCooldownOpenAITransientUpstreamError(resp.StatusCode, respBody)) {
 			s.handleOpenAIAccountUpstreamError(ctx, account, resp.StatusCode, resp.Header, respBody, actualModel)
 		}
 		clientError := buildOpenAIWSHTTPBridgeErrorEvent(resp.StatusCode, upstreamMsg)

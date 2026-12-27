@@ -579,6 +579,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 			ClientDisconnect:              clientDisconnected,
 			Duration:                      requesttiming.Now(c.Request.Context()).Sub(startTime),
 			FirstTokenMs:                  firstTokenMs,
+			ImageCountUnmeasured:          true,
 		}
 	}
 
@@ -769,6 +770,7 @@ func (s *OpenAIGatewayService) bufferRawChatCompletions(
 		ServiceTier:                   resolvedOpenAIUpstreamServiceTier(c, serviceTier),
 		Stream:                        false,
 		Duration:                      requesttiming.Now(c.Request.Context()).Sub(startTime),
+		ImageCountUnmeasured:          true,
 	}, nil
 }
 
