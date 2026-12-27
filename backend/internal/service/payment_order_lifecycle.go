@@ -301,6 +301,9 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 		}
 		if err := s.HandlePaymentNotification(ctx, &payment.PaymentNotification{TradeNo: notificationTradeNo, OrderID: o.OutTradeNo, Amount: resp.Amount, Status: payment.ProviderStatusSuccess, Metadata: resp.Metadata}, prov.ProviderKey()); err != nil {
 			slog.Error("fulfillment failed during checkPaid", "orderID", o.ID, "error", err)
+			if requiresVerifiedFulfillment || prov.ProviderKey() == payment.TypeBinancePay || prov.ProviderKey() == payment.TypeOKXPay {
+				return ""
+			}
 			// Upstream confirmed payment so callers must not cancel or expire the order,
 			// while reconciliation must not count an unfulfilled order as recovered.
 			return checkPaidResultPaidUnfulfilled
