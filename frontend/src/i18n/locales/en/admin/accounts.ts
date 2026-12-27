@@ -1678,7 +1678,6 @@ export default {
 	      failed: 'Reset request failed'
 	    }
 	  },
-      autoResetCredit: {
 	  autoResetCredit: {
 	    title: 'Automatically use reset credits',
 	    hint: 'Uses the earliest-expiring available credit only when actual usage reaches a threshold. Off by default; the account remains paused if no credit is available or reset fails.',

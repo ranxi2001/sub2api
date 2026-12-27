@@ -1193,6 +1193,7 @@ export default {
         reference: '官方刊例价 USD {usd} / CNY {cny}',
         managedByRule: '由分组逐模型定价中的 {rule} 管理.',
         conflict: '{rule} 与专用工具价格重叠. 请在 DeepSeek 工具价格中修改, 或缩小模型规则范围.'
+      },
       geminiGroundingPricing: {
         title: 'Gemini Google Search 搜索定价',
         description: '为 Gemini 3 及以上原生文本响应中返回的去重 Google Search 查询叠加费用。留空或填 0 可关闭这项收费。',

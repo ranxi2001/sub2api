@@ -1783,7 +1783,6 @@ export default {
 	      failed: '重置请求失败'
 	    }
 	  },
-      autoResetCredit: {
 	  autoResetCredit: {
 	    title: '自动使用重置卡',
 	    hint: '仅在实际用量达到阈值时使用最早到期的可用卡；默认关闭。无卡或失败时账号保持暂停。',
