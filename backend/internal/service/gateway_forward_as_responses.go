@@ -896,13 +896,9 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 		}
 	}
 	flushToolNameCarry(c, c.Writer.Size() != writerSizeBeforeStream, toolNameRestorer, processEvent)
-<<<<<<< HEAD
-
-=======
 	if stream.upstreamErrPayload != "" {
 		MarkClaudeSafeguardError(c, "", http.StatusOK, []byte(stream.upstreamErrPayload), &usage)
 	}
->>>>>>> 42b73f4fb (feat(risk-control): 统一全量上游安全拒绝封号策略并补齐 OpenAI/Claude 模型层拒答识别)
 	return finalizeStream()
 }
 
