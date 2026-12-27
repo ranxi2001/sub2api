@@ -46,8 +46,8 @@
             </div>
           </div>
           <EndpointPopover
-            v-if="publicSettings?.api_base_url || (publicSettings?.custom_endpoints?.length ?? 0) > 0"
-            :api-base-url="publicSettings?.api_base_url || ''"
+            v-if="apiBaseUrl || (publicSettings?.custom_endpoints?.length ?? 0) > 0"
+            :api-base-url="apiBaseUrl"
             :custom-endpoints="publicSettings?.custom_endpoints || []"
           />
           <div v-if="selectedIds.length" class="flex flex-wrap items-center gap-3 text-sm">
@@ -1248,7 +1248,7 @@
     <UseKeyModal
       :show="showUseKeyModal"
       :api-key="selectedKey?.key || ''"
-      :base-url="publicSettings?.api_base_url || ''"
+      :base-url="apiBaseUrl"
       :site-name="publicSettings?.site_name"
       :platform="selectedKey?.group?.platform || null"
       :allow-messages-dispatch="selectedKey?.group?.allow_messages_dispatch || false"
@@ -1258,7 +1258,7 @@
     <CodexQuickConfigModal
       :show="showCodexQuickConfigModal"
       :api-key="selectedKey?.key || ''"
-      :base-url="publicSettings?.api_base_url || ''"
+      :base-url="apiBaseUrl"
       :site-name="publicSettings?.site_name"
       :platform="selectedCodexQuickConfigPlatform"
       @close="closeCodexQuickConfigModal"
@@ -1755,6 +1755,10 @@ const selectedCodexQuickConfigPlatform = computed(() => {
 const copiedKeyId = ref<number | null>(null)
 const groupSelectorKeyId = ref<number | null>(null)
 const publicSettings = ref<PublicSettings | null>(null)
+// White-label settings omit the main gateway. Keep the domain and port the customer used.
+const apiBaseUrl = computed(() =>
+  publicSettings.value?.api_base_url || (publicSettings.value?.subsite_id ? window.location.origin : '')
+)
 const multiGroupEnabled = computed(() => publicSettings.value?.api_key_multi_group_enabled !== false)
 const publicSettingsLoading = ref(true)
 const dropdownRef = ref<HTMLElement | null>(null)
@@ -2512,7 +2516,7 @@ const importToMagpie = (row: ApiKey) => {
   }
   const result = buildMagpieImportLink({
     dashboardOrigin: window.location.origin,
-    baseUrl: settings.api_base_url,
+    baseUrl: apiBaseUrl.value,
     siteName: settings.site_name,
     groups: groups.value,
     row
@@ -2544,7 +2548,7 @@ const importToCcswitch = (row: ApiKey) => {
 }
 
 const executeCcsImport = (row: ApiKey, clientType: CcSwitchClientType) => {
-  const baseUrl = publicSettings.value?.api_base_url || window.location.origin
+  const baseUrl = apiBaseUrl.value || window.location.origin
   const platform = row.group?.platform || 'anthropic'
 
   const usageScript = CC_SWITCH_USAGE_SCRIPT

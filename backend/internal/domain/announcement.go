@@ -43,6 +43,8 @@ var (
 )
 
 type AnnouncementTargeting struct {
+	// SubsiteID is assigned by the owner endpoint, never by an audience editor.
+	SubsiteID *int64 `json:"subsite_id,omitempty"`
 	// Legacy announcements without explicit opt-in stay on the main site.
 	IncludeSubsites bool `json:"include_subsites,omitempty"`
 	// AnyOf 表示 OR：任意一个条件组满足即可展示。
@@ -147,6 +149,9 @@ func (c AnnouncementCondition) Matches(userID int64, balance float64, activeSubs
 }
 
 func (t AnnouncementTargeting) NormalizeAndValidate() (AnnouncementTargeting, error) {
+	if t.SubsiteID != nil {
+		return AnnouncementTargeting{}, ErrAnnouncementInvalidTarget
+	}
 	normalized := AnnouncementTargeting{IncludeSubsites: t.IncludeSubsites, AnyOf: make([]AnnouncementConditionGroup, 0, len(t.AnyOf))}
 
 	// 允许空 targeting（展示给所有用户）

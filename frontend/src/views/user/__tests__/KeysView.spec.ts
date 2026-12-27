@@ -297,7 +297,6 @@ const mountView = async (realTable = false, realDatePicker = false) => {
         UseKeyModal: true,
         BulkEditKeysModal: true,
         ApiKeyModelPolicyDialog: true,
-        EndpointPopover: true,
         GroupBadge: realTable ? false : {
           name: 'GroupBadge',
           props: ['name', 'rateMultiplier', 'userRateMultiplier'],
@@ -388,6 +387,27 @@ describe('user KeysView column settings', () => {
     getAvailableGroups.mockResolvedValue([])
     getUserGroupRates.mockResolvedValue({})
     isCurrentStep.mockReturnValue(false)
+  })
+
+  it('shows and copies the current origin for a branded subsite with no configured API base', async () => {
+    getPublicSettings.mockResolvedValue({ subsite_id: 7, api_base_url: '', custom_endpoints: [] })
+    const wrapper = await mountView()
+    const address = wrapper.get('code[role="button"]')
+    expect(address.text()).toBe(window.location.origin)
+    await address.trigger('click')
+    expect(copyToClipboard).toHaveBeenCalledWith(window.location.origin, 'keys.endpoints.copied')
+  })
+
+  it('keeps main-site endpoint visibility and custom addresses unchanged', async () => {
+    expect((await mountView()).find('code[role="button"]').exists()).toBe(false)
+    getPublicSettings.mockResolvedValue({
+      api_base_url: 'https://api.example.test/gateway',
+      custom_endpoints: [{ name: 'Backup', endpoint: 'https://backup.example.test' }]
+    })
+    const wrapper = await mountView()
+    expect(wrapper.findAll('code[role="button"]').map(item => item.text())).toEqual([
+      'https://api.example.test/gateway', 'https://backup.example.test'
+    ])
   })
 
   it('returns from the existing create form to the hub with only the created ID', async () => {

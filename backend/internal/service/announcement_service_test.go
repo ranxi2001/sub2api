@@ -30,7 +30,7 @@ func (s *announcementRepoStub) Update(_ context.Context, a *Announcement) error 
 	return nil
 }
 
-func (*announcementRepoStub) Delete(context.Context, int64) error {
+func (*announcementRepoStub) Delete(context.Context, int64, *int64) error {
 	return nil
 }
 
@@ -38,7 +38,7 @@ func (*announcementRepoStub) List(context.Context, pagination.PaginationParams, 
 	return nil, nil, nil
 }
 
-func (*announcementRepoStub) ListActive(context.Context, time.Time, bool) ([]Announcement, error) {
+func (*announcementRepoStub) ListActive(context.Context, time.Time, *int64) ([]Announcement, error) {
 	return nil, nil
 }
 

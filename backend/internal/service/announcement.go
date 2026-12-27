@@ -64,18 +64,19 @@ type AnnouncementCondition = domain.AnnouncementCondition
 type Announcement = domain.Announcement
 
 type AnnouncementListFilters struct {
-	Status string
-	Search string
+	SubsiteID *int64 // nil selects only platform-authored announcements
+	Status    string
+	Search    string
 }
 
 type AnnouncementRepository interface {
 	Create(ctx context.Context, a *Announcement) error
 	GetByID(ctx context.Context, id int64) (*Announcement, error)
 	Update(ctx context.Context, a *Announcement) error
-	Delete(ctx context.Context, id int64) error
+	Delete(ctx context.Context, id int64, subsiteID *int64) error
 
 	List(ctx context.Context, params pagination.PaginationParams, filters AnnouncementListFilters) ([]Announcement, *pagination.PaginationResult, error)
-	ListActive(ctx context.Context, now time.Time, forSubsite bool) ([]Announcement, error)
+	ListActive(ctx context.Context, now time.Time, subsiteID *int64) ([]Announcement, error)
 }
 
 type AnnouncementReadRepository interface {

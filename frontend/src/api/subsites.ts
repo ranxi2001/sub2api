@@ -1,4 +1,8 @@
 import { apiClient } from './client'
+import type { Announcement, PaginatedResponse } from '@/types'
+
+export type SubsiteAnnouncementInput = Required<Pick<Announcement,
+  'title' | 'content' | 'status' | 'notify_mode' | 'show_in_header'>>
 
 export interface SubsiteBrand {
   site_name: string
@@ -115,5 +119,13 @@ export const subsitesAPI = {
     (await apiClient.delete(`/my-sites/${id}/groups/${groupId}`)).data,
   customers: async (id: number, page = 1) =>
     (await apiClient.get<SubsiteCustomer[]>(`/my-sites/${id}/customers`, { params: { page, page_size: 50 } })).data,
+  announcements: async (id: number, page = 1) =>
+    (await apiClient.get<PaginatedResponse<Announcement>>(`/my-sites/${id}/announcements`, { params: { page, page_size: 10 } })).data,
+  createAnnouncement: async (id: number, data: SubsiteAnnouncementInput) =>
+    (await apiClient.post<Announcement>(`/my-sites/${id}/announcements`, data)).data,
+  updateAnnouncement: async (id: number, announcementId: number, data: SubsiteAnnouncementInput) =>
+    (await apiClient.put<Announcement>(`/my-sites/${id}/announcements/${announcementId}`, data)).data,
+  deleteAnnouncement: async (id: number, announcementId: number) =>
+    (await apiClient.delete(`/my-sites/${id}/announcements/${announcementId}`)).data,
   ledger: async (id: number) => (await apiClient.get<SubsiteLedger>(`/my-sites/${id}/ledger`)).data
 }

@@ -216,7 +216,7 @@ func (h *AnnouncementHandler) Delete(c *gin.Context) {
 		return
 	}
 
-	if err := h.announcementService.Delete(c.Request.Context(), announcementID); err != nil {
+	if err := h.announcementService.Delete(c.Request.Context(), announcementID, nil); err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
