@@ -538,11 +538,19 @@
               <span class="text-gray-400">{{ t('admin.usage.cacheReadCost') }}</span>
               <span class="font-medium text-white">{{ customerAmount('cache_read_cost') }}</span>
             </div>
+            <div v-if="otherCost > 0" class="flex items-center justify-between gap-4" data-testid="usage-other-cost">
+              <span class="text-gray-400">{{ t('usage.otherCost') }}</span>
+              <span class="font-medium text-white">${{ otherCost.toFixed(8) }}</span>
+            </div>
           </div>
           <!-- Rate and Summary -->
           <div class="flex items-center justify-between gap-6">
             <span class="text-gray-400">{{ t('usage.serviceTier') }}</span>
             <span class="font-semibold text-cyan-300">{{ getUsageServiceTierLabel(tooltipData?.service_tier, t) }}</span>
+          </div>
+          <div v-if="tooltipData?.price_rules" class="flex items-start justify-between gap-6" data-testid="usage-price-rules">
+            <span class="shrink-0 text-gray-400">{{ t('usage.priceRules') }}</span>
+            <span class="text-right font-medium text-white">{{ tooltipData.price_rules }}</span>
           </div>
           <div class="flex items-center justify-between gap-6">
             <span class="text-gray-400">{{ t('usage.rate') }}</span>
@@ -797,6 +805,15 @@ function customerAmount(component: CostComponent): string {
   const amount = detail ? detail[component] : (tooltipData.value?.[component] ?? 0)
   return '$' + amount.toFixed(8)
 }
+// Fees and minimum charges of price rules belong to the request, not to its tokens.
+const otherCost = computed(() => {
+  const row = tooltipData.value
+  if (!row || customerCostsUnavailable.value || (row.billing_mode && row.billing_mode !== BILLING_MODE_TOKEN) || isImageUsage(row)) return 0
+  const { total_cost: total, ...costs } = customerSnapshot.value ?? row
+  const rest = (total ?? 0) - (costs.input_cost ?? 0) - (costs.image_input_cost ?? 0) - (costs.output_cost ?? 0) - (costs.image_output_cost ?? 0)
+    - (costs.cache_creation_cost ?? 0) - (costs.cache_read_cost ?? 0)
+  return rest > 1e-8 ? rest : 0
+})
 function customerUnitPrice(component: CostComponent, tokens: number): string {
   if (customerCostsUnavailable.value) return '—'
   return formatTokenPricePerMillion(customerSnapshot.value?.[component] ?? tooltipData.value?.[component] ?? 0, tokens)

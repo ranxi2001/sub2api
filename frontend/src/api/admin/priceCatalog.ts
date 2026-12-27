@@ -1,5 +1,6 @@
 import { apiClient } from '../client'
 import type { ModelFacts } from '../modelPlaza'
+import type { PriceRules } from '@/utils/priceRules'
 
 export type PriceSource = 'builtin' | 'synced' | 'manual' | 'file'
 export interface PriceProfile {
@@ -18,7 +19,7 @@ export interface PriceProfile {
   capabilities?: string[]
 }
 export interface PriceTariff {
-  mode: 'token' | 'per_request' | 'expression'
+  mode: 'token' | 'per_request' | 'expression' | 'rules'
   per_request?: number
   write_5m?: number
   write_30m?: number
@@ -33,6 +34,7 @@ export interface PriceTariff {
   storage_per_hour?: number
   timezone?: string
   expression?: string
+  rules?: PriceRules
 }
 export interface PriceCard {
   /** Automatic specifications of a catalog row, without the profile's own values. */
@@ -97,10 +99,44 @@ export type PriceProfileEdit = {
   profile?: PriceProfile
   clear_profile?: boolean
 }
-export type PriceQuote = { amount: number; base: number; storage?: number; currency: 'USD' | 'CNY' }
+export interface PriceQuoteRow {
+  context: number
+  output: number
+  amount: number
+  matched?: string[]
+}
+export interface PriceQuoteStep {
+  kind: 'tier' | 'multiplier' | 'fee' | 'min_charge'
+  name?: string
+  value?: number
+  /** Total after this step. */
+  amount: number
+}
+export interface PriceQuote {
+  amount: number
+  base: number
+  storage?: number
+  currency: 'USD' | 'CNY'
+  matched?: string[]
+  steps?: PriceQuoteStep[]
+  compare?: PriceQuoteRow[]
+  /** The visual rules written as one expression. */
+  expression?: string
+}
+export interface PriceQuoteRequest extends PriceEdit {
+  usage: Record<string, number>
+  at?: string
+  storage_token_hours?: number
+  service_tier?: string
+  effort?: string
+  /** A request body, for rules about its parameters. */
+  request?: unknown
+  headers?: Record<string, string>
+  compare?: boolean
+}
 const path = '/admin/price-catalog'
 export const priceCatalogAPI = {
-  quote: async (row: PriceEdit & { usage: Record<string, number>; at?: string; storage_token_hours?: number }) =>
+  quote: async (row: PriceQuoteRequest) =>
     (await apiClient.post<PriceQuote>(path + '/quote', row)).data,
   get: async () => (await apiClient.get<PriceCatalog>(path)).data,
   configure: (revision: number, url: string, minutes: number) =>
