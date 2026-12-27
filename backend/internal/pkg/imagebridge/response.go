@@ -211,7 +211,7 @@ func (r Result) OpenAIEvents(created int64, edit bool) ([]byte, error) {
 	if edit {
 		kind = "image_edit.completed"
 	}
-	var out strings.Builder
+	var out []byte
 	for i, image := range r.Images {
 		event := map[string]any{"type": kind, "created_at": created}
 		if image.Data != "" {
@@ -229,11 +229,11 @@ func (r Result) OpenAIEvents(created int64, edit bool) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		out.WriteString("event: " + kind + "\ndata: ")
-		out.Write(encoded)
-		out.WriteString("\n\n")
+		out = append(out, "event: "+kind+"\ndata: "...)
+		out = append(out, encoded...)
+		out = append(out, "\n\n"...)
 	}
-	return []byte(out.String()), nil
+	return out, nil
 }
 
 // ParseOpenAIResponse reads a complete Images response.

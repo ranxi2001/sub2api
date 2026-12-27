@@ -76,7 +76,7 @@ func (s *GeminiMessagesCompatService) doGeminiUpstream(c *gin.Context, account *
 	if s.upstreamBridge != nil {
 		ctx = s.upstreamBridge.withOpenAIImageResponseHeaderTimeout(ctx, c)
 	}
-	imagesReq, err := http.NewRequestWithContext(ctx, http.MethodPost, buildOpenAIImagesURL(base, path), bytes.NewReader(payload))
+	imagesReq, err := http.NewRequestWithContext(ctx, http.MethodPost, buildOpenAIImagesURL(base, path), bytes.NewReader(payload)) //nolint:gosec // G704: the base URL passed the upstream address check
 	if err != nil {
 		return nil, err
 	}

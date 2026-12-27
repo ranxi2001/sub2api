@@ -181,7 +181,7 @@ func geminiRequestFromClaude(source *http.Request, account *Account, body []byte
 	if err != nil {
 		return nil, &upstreamRouteRequestError{err}
 	}
-	req, err := http.NewRequestWithContext(source.Context(), http.MethodPost, target, bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(source.Context(), http.MethodPost, target, bytes.NewReader(payload)) //nolint:gosec // G704: the base URL passed the upstream address check and the model is escaped
 	if err != nil {
 		return nil, err
 	}

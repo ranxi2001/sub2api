@@ -163,3 +163,33 @@ func (r *routeAccountRepo) GetByID(context.Context, int64) (*Account, error) {
 	copied := *r.account
 	return &copied, nil
 }
+
+func TestBridgedImageSizeFollowsTheMappedModel(t *testing.T) {
+	const body = `{"contents":[{"role":"user","parts":[{"text":"a cat"}]}],"generationConfig":{"responseModalities":["IMAGE"],"imageConfig":{"aspectRatio":"1:1","imageSize":"2K"}}}`
+	for _, tt := range []struct {
+		upstream string
+		bridged  bool
+		want     string
+	}{
+		{"gemini-2.5-flash-image", true, ""}, // One output size: the field is an error there.
+		{"gemini-3-pro-image", true, "2K"},
+		{"gemini-2.5-flash-image", false, "2K"}, // The customer's own body stays as it is.
+	} {
+		account := &Account{ID: 1, Platform: PlatformGemini, Type: AccountTypeAPIKey, Concurrency: 1, Credentials: map[string]any{
+			"api_key": "k", "base_url": "https://relay.example", "model_mapping": map[string]any{"nice-image": tt.upstream},
+		}}
+		upstream := &httpUpstreamRecorder{resp: geminiPicture()}
+		svc := NewGeminiMessagesCompatService(nil, nil, nil, nil, nil, nil, upstream, nil, rawChatCompletionsTestConfig())
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1beta/models/nice-image:generateContent", strings.NewReader(body))
+		if tt.bridged {
+			MarkBridgedImageRequest(c)
+		}
+		_, err := svc.ForwardNative(context.Background(), c, account, "nice-image", "generateContent", false, []byte(body))
+		require.NoError(t, err)
+		require.Contains(t, upstream.lastReq.URL.Path, tt.upstream)
+		config := gjson.GetBytes(upstream.lastBody, "generationConfig.imageConfig")
+		require.Equal(t, tt.want, config.Get("imageSize").String(), "%+v", tt)
+		require.Equal(t, "1:1", config.Get("aspectRatio").String())
+	}
+}
