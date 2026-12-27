@@ -636,7 +636,6 @@ const applyFilters = () => {
   reportLinkFilters.value = {}
   refreshRollingRange()
   pagination.page = 1
-  if (activeTab.value === 'errors') { errPage.value = 1; void loadAdminErrors(); return }
   invalidateModelStatsCache()
   loadLogs()
   loadStats()

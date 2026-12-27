@@ -6768,7 +6768,7 @@ const resetForm = () => {
 function openUpstreamPool() {
   emit('start-pool', {
     kind: gatewayKind.value, name: form.name.trim(), url: gatewayBaseUrl.value.trim(),
-    key: gatewayApiKey.value.trim(), concurrency: form.concurrency, groups: [...form.group_ids], models: [...allowedModels.value]
+    key: gatewayApiKey.value.trim(), concurrency: resolvedConcurrency.value, groups: [...form.group_ids], models: [...allowedModels.value]
   })
 }
 
@@ -8057,10 +8057,10 @@ const importTwoFACredential = async (credential: Record<string, unknown>, email:
     name: form.name.trim() ? `${form.name.trim()} (${email})` : email,
     notes: form.notes || null,
     proxy_id: form.proxy_id,
-    concurrency: form.concurrency,
-    load_factor: form.load_factor ?? undefined,
-    priority: form.priority,
-    rate_multiplier: form.rate_multiplier,
+    concurrency: resolvedConcurrency.value,
+    load_factor: resolvedLoadFactor.value ?? undefined,
+    priority: resolvedPriority.value,
+    rate_multiplier: resolvedRateMultiplier.value,
     group_ids: form.group_ids,
     expires_at: form.expires_at,
     auto_pause_on_expired: autoPauseOnExpired.value,
