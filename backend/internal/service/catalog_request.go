@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/tidwall/gjson"
@@ -16,22 +17,24 @@ import (
 // They are copied when the request arrives, so settlement neither keeps the
 // body alive nor sees a value that the gateway rewrote later.
 type PricingRequest struct {
-	params  map[string][]string
-	headers map[string][]string
+	Params  map[string][]string `json:"params,omitempty"`
+	Headers map[string][]string `json:"headers,omitempty"`
+	// at is when an asynchronous task was accepted. Zero for other requests.
+	at time.Time
 }
 
 func (r *PricingRequest) param(path string) []string {
 	if r == nil {
 		return nil
 	}
-	return r.params[path]
+	return r.Params[path]
 }
 
 func (r *PricingRequest) header(name string) []string {
 	if r == nil {
 		return nil
 	}
-	return r.headers[name]
+	return r.Headers[name]
 }
 
 // pricingRequestFields lists what the active rules read. Without such a rule
@@ -79,11 +82,11 @@ func validPricingHeader(name string) bool {
 // read copies the fields from a request. A body that is not JSON has no
 // parameters.
 func (f pricingRequestFields) read(header http.Header, body []byte) *PricingRequest {
-	out := &PricingRequest{params: make(map[string][]string, len(f.params)), headers: make(map[string][]string, len(f.headers))}
+	out := &PricingRequest{Params: make(map[string][]string, len(f.params)), Headers: make(map[string][]string, len(f.headers))}
 	for _, name := range f.headers {
 		for _, value := range header.Values(name) {
-			if len(out.headers[name]) < maxPricingFieldValues {
-				out.headers[name] = append(out.headers[name], shortField(value))
+			if len(out.Headers[name]) < maxPricingFieldValues {
+				out.Headers[name] = append(out.Headers[name], shortField(value))
 			}
 		}
 	}
@@ -93,7 +96,7 @@ func (f pricingRequestFields) read(header http.Header, body []byte) *PricingRequ
 			var values []string
 			collectParam(root, strings.Split(path, "."), &values)
 			if len(values) > 0 {
-				out.params[path] = values
+				out.Params[path] = values
 			}
 		}
 	}
@@ -193,6 +196,30 @@ func (s *OpenAIGatewayService) WithPricingRequest(ctx context.Context, header ht
 		return ctx
 	}
 	return s.billingService.WithPricingRequest(ctx, header, body)
+}
+
+// PricingRequestFrom returns the fields that WithPricingRequest copied.
+func PricingRequestFrom(ctx context.Context) *PricingRequest { return pricingRequestFrom(ctx) }
+
+// PricingTask is what price rules know of an asynchronous task: the request
+// that created it, and when.
+type PricingTask struct {
+	Request   *PricingRequest
+	CreatedAt time.Time
+}
+
+// WithPricingTask settles a task by the request that created it. The poll that
+// finds the task complete has other parameters, headers and a later time, so
+// nothing of it may decide the price.
+func WithPricingTask(ctx context.Context, task *PricingTask) context.Context {
+	if task == nil {
+		return ctx
+	}
+	request := PricingRequest{at: task.CreatedAt}
+	if task.Request != nil {
+		request.Params, request.Headers = task.Request.Params, task.Request.Headers
+	}
+	return context.WithValue(ctx, pricingRequestCtxKey{}, &request)
 }
 
 func pricingRequestFrom(ctx context.Context) *PricingRequest {

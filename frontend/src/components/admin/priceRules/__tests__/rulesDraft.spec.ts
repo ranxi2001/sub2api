@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { describeConditions, shortCount } from '@/utils/priceRules'
-import { addTemplate, addTier, coveredBy, draftCondition, fromDraft, moveRule, RuleProblem, templateNames, toDraft } from '../rulesDraft'
+import { addTemplate, addTier, addValueMultipliers, coveredBy, draftCondition, fromDraft, moveRule, RuleProblem, templateNames, toDraft } from '../rulesDraft'
 
 const t = (key: string, values?: Record<string, unknown>) => key.replace('modelPlaza.rules.', '') + (values ? JSON.stringify(values) : '')
 
@@ -51,6 +51,19 @@ describe('price rule drafts', () => {
     expect(problem(draft => { draft.adjustments[0].when = [draftCondition('param', { key: 'a' })] })).toEqual(['adjustments', 0, 'value'])
     expect(problem(draft => { draft.min_charge = 'x' })).toEqual(['rules', 0, 'number'])
     expect(problem(draft => { draft.tiers = []; draft.adjustments = [] })).toEqual(['rules', 0, 'empty'])
+  })
+
+  it('turns the values of one field into multipliers', () => {
+    const draft = toDraft()
+    addValueMultipliers(draft, 'header', 'x-priority', [{ value: 'fast', multiplier: 2.5 }, { value: 'flex', multiplier: '0.5' }])
+    addValueMultipliers(draft, 'service_tier', '', [{ value: 'priority', multiplier: 2 }])
+    expect(fromDraft(draft)).toEqual({
+      adjustments: [
+        { name: 'fast', when: [{ field: 'header', op: 'is', key: 'x-priority', values: ['fast'] }], multiplier: 2.5 },
+        { name: 'flex', when: [{ field: 'header', op: 'is', key: 'x-priority', values: ['flex'] }], multiplier: 0.5 },
+        { name: 'priority', when: [{ field: 'service_tier', values: ['priority'] }], multiplier: 2 }
+      ]
+    })
   })
 
   it('offers templates that can be saved as they are', () => {

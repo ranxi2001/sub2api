@@ -555,7 +555,11 @@ func (s *BillingService) priceUsage(p *ModelPricing, in CostInput, longContext b
 	if isPricingFollowUp(in.Ctx) {
 		scope.numbers["requests"] = 0
 	}
-	bd, err := rule.cost(p, scope, in.PricingAt)
+	at := in.PricingAt
+	if scope.request != nil && !scope.request.at.IsZero() {
+		at = scope.request.at
+	}
+	bd, err := rule.cost(p, scope, at)
 	if err != nil {
 		// The upstream call has been made. Charge the card's own prices rather
 		// than nothing, and leave the reason in the log.

@@ -297,13 +297,13 @@ func TestPricingRequestFields(t *testing.T) {
 	require.Equal(t, []string{""}, got.param("messages"), "content is never copied")
 	require.Empty(t, got.param("gone"))
 	require.Len(t, got.param("text")[0], 255)
-	require.Equal(t, map[string][]string{"x-plan": {"gold"}}, got.headers)
+	require.Equal(t, map[string][]string{"x-plan": {"gold"}}, got.Headers)
 
 	tools := `{"tools":[` + strings.TrimSuffix(strings.Repeat(`{"type":"a"},`, 200), ",") + `]}`
 	require.Len(t, fields.read(nil, []byte(tools)).param("tools.*.type"), maxPricingFieldValues)
 	last := pricingRequestFields{params: []string{"a"}}.read(nil, []byte(`{"a":"first","a":"last"}`))
 	require.Equal(t, []string{"last"}, last.param("a"))
-	require.Empty(t, fields.read(nil, []byte(`{"text":`)).params)
+	require.Empty(t, fields.read(nil, []byte(`{"text":`)).Params)
 	require.Nil(t, (*PricingRequest)(nil).param("a"))
 	for path, valid := range map[string]bool{"a.*.b-c_d": true, "*": true, "": false, "a.": false, "a.#.b": false, "a|b": false, "a.b.c.d.e.f.g.h": true, "a.b.c.d.e.f.g.h.i": false} {
 		require.Equal(t, valid, validPricingParam(path), path)
@@ -378,6 +378,40 @@ func TestCatalogRulesChargeOncePerRequest(t *testing.T) {
 	bd, err = s.calculateAnthropicStepCosts(req, steps(1000, 1500))
 	require.NoError(t, err)
 	require.Equal(t, 6.0, bd.ActualCost)
+}
+
+// A video task is charged when a poll finds it complete, by the request that
+// created it.
+func TestCatalogRulesPricingTask(t *testing.T) {
+	edit := rulesEdit(&CatalogRules{
+		Tiers: []CatalogTier{{Name: "1080p", When: []CatalogCondition{{Field: "param", Key: "resolution", Op: "is", Values: []string{"1080p"}}}, Prices: map[string]float64{"output": 60}}},
+		Adjustments: []CatalogAdjustment{
+			{Name: "离线", When: []CatalogCondition{{Field: "param", Key: "service_tier", Op: "is", Values: []string{"flex"}}}, Multiplier: catalogUSD(0.5)},
+			{Name: "夜间", When: []CatalogCondition{{Field: "time", From: "23:00", To: "08:00"}}, Multiplier: catalogUSD(0.8)},
+			{Name: "金牌", When: []CatalogCondition{{Field: "header", Key: "x-plan", Op: "is", Values: []string{"gold"}}}, Multiplier: catalogUSD(0.1)},
+		},
+	})
+	edit.Tariff.Timezone = "Asia/Shanghai"
+	_, s := catalogBilling(t, edit)
+	created := s.WithPricingRequest(context.Background(), http.Header{}, []byte(`{"resolution":"1080p","service_tier":"flex"}`))
+	raw, err := json.Marshal(PricingRequestFrom(created))
+	require.NoError(t, err)
+	var stored *PricingRequest
+	require.NoError(t, json.Unmarshal(raw, &stored))
+
+	poll := s.WithPricingRequest(context.Background(), http.Header{"X-Plan": {"gold"}}, nil)
+	noon := time.Date(2026, 1, 7, 4, 0, 0, 0, time.UTC)
+	cost := func(ctx context.Context) *CostBreakdown {
+		bd, err := s.CalculateCostUnified(CostInput{Ctx: CopyPricingRequest(ctx, context.Background()), Model: edit.Model, Tokens: UsageTokens{OutputTokens: 100_000}, RateMultiplier: 1, PricingAt: noon, Resolver: NewModelPricingResolver(nil, s)})
+		require.NoError(t, err)
+		return bd
+	}
+	bd := cost(WithPricingTask(poll, &PricingTask{Request: stored, CreatedAt: noon.Add(-12 * time.Hour)}))
+	require.InDelta(t, 6*0.5*0.8, bd.TotalCost, 1e-12)
+	require.Equal(t, "1080p · 离线 · 夜间", *bd.billingTierLabel())
+	bd = cost(WithPricingTask(poll, &PricingTask{CreatedAt: noon}))
+	require.Nil(t, bd.billingTierLabel(), "the headers of a poll do not count")
+	require.Equal(t, poll, WithPricingTask(poll, nil))
 }
 
 func TestCatalogRulesPlaza(t *testing.T) {

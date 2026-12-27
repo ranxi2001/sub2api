@@ -1,8 +1,16 @@
 <template>
-  <div class="space-y-5" data-testid="price-rules-editor">
+  <div ref="root" class="space-y-5" data-testid="price-rules-editor">
     <section class="space-y-2">
-      <h3 class="font-medium">{{ r('templates') }}</h3>
-      <div class="flex flex-wrap gap-1.5">
+      <h3 class="font-medium">{{ r('addTitle') }}</h3>
+      <p class="hint">{{ r('addHint') }}</p>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" class="chip strong" :disabled="room < 1" :aria-expanded="byValue" data-testid="rule-by-value" @click="byValue = !byValue">+ {{ r('byValue.title') }}</button>
+        <button type="button" class="chip strong" :disabled="room < 1" data-testid="rule-custom-adjustment" @click="addAdjustment(draft); showLast('rule-adjustment')">+ {{ r('customAdjustment') }}</button>
+        <button type="button" class="chip strong" :disabled="draft.tiers.length >= 20" data-testid="rule-custom-tier" @click="addTier(draft); showLast('rule-tier')">+ {{ r('customTier') }}</button>
+      </div>
+      <PriceValueMultipliers v-if="byValue" :room="room" @add="(field, key, rows) => { addValueMultipliers(draft, field, key, rows); showLast('rule-adjustment') }" @close="byValue = false" />
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="text-xs text-gray-500 dark:text-dark-300">{{ r('templates') }}</span>
         <button v-for="name in templateNames" :key="name" type="button" class="chip" :data-testid="'rule-template-' + name" @click="useTemplate(name)">
           + {{ r('template.' + name) }}
         </button>
@@ -95,13 +103,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import type { PriceRules } from '@/utils/priceRules'
 import PriceConditions from './PriceConditions.vue'
+import PriceValueMultipliers from './PriceValueMultipliers.vue'
 import {
-  addAdjustment, addTemplate, addTier, basePrices, coveredBy, extraPrices, moveRule, templateNames, toDraft,
+  addAdjustment, addTemplate, addTier, addValueMultipliers, basePrices, coveredBy, extraPrices, moveRule, templateNames, toDraft,
   type Amount, type DraftTier, type RulePrice, type RuleProblem, type RulesDraft, type TemplateName
 } from './rulesDraft'
 
@@ -114,6 +123,8 @@ const props = defineProps<{
   sources?: { model: string; rules: PriceRules }[]
 }>()
 const { t } = useI18n()
+const byValue = ref(false)
+const room = computed(() => 20 - draft.value.adjustments.length)
 const p = (key: string) => t('priceCatalog.' + key)
 const r = (key: string) => t('priceCatalog.rules.' + key)
 const extraLabels: Record<typeof extraPrices[number], string> = {
@@ -141,7 +152,16 @@ function discount(value: Amount) {
   const percent = Number((Math.abs(multiplier - 1) * 100).toFixed(2))
   return multiplier === 0 ? r('free') : t(multiplier < 1 ? 'priceCatalog.rules.cheaper' : 'priceCatalog.rules.dearer', { percent })
 }
-const useTemplate = (name: TemplateName) => addTemplate(draft.value, name, r('template.' + name), props.base)
+function useTemplate(name: TemplateName) {
+  showLast('prices' in addTemplate(draft.value, name, r('template.' + name), props.base) ? 'rule-tier' : 'rule-adjustment')
+}
+// A new rule is the last of its list, often below the visible part.
+const root = ref<HTMLElement>()
+async function showLast(kind: 'rule-tier' | 'rule-adjustment') {
+  await nextTick()
+  const added = root.value?.querySelectorAll<HTMLElement>(`[data-testid="${kind}"]`)
+  added?.[added.length - 1]?.querySelector<HTMLInputElement>('[data-testid="rule-name"]')?.focus()
+}
 function copyFrom(select: HTMLSelectElement) {
   const source = props.sources?.find(item => item.model === select.value)
   select.value = ''
@@ -158,6 +178,7 @@ function copyFrom(select: HTMLSelectElement) {
 .hint { @apply text-xs leading-5 text-gray-500 dark:text-dark-300; }
 .link { @apply text-sm font-medium text-primary-700 hover:underline dark:text-primary-300; }
 .chip { @apply rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs transition hover:border-primary-400 hover:text-primary-700 dark:border-dark-600 dark:hover:text-primary-200; }
+.chip.strong { @apply border-primary-300 bg-primary-50 font-medium text-primary-700 disabled:opacity-40 dark:border-primary-700 dark:bg-primary-500/10 dark:text-primary-200; }
 .rule { @apply space-y-3 rounded-xl border border-gray-200 p-3 dark:border-dark-700; }
 .rule.wrong { @apply border-red-300 dark:border-red-700; }
 .icon { @apply flex h-9 w-8 shrink-0 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent dark:text-dark-300 dark:hover:bg-dark-700; }

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	middleware "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -28,6 +29,7 @@ func TestSeedanceHandlerLifecycleAndOwnership(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
 	}
+	created := &service.PricingRequest{Params: map[string][]string{"resolution": {"1080p"}}}
 	newContext := func(method string) (*gin.Context, *httptest.ResponseRecorder) {
 		c, w := grokMediaSlotContext(context.Background(), method == http.MethodPost)
 		key, _ := middleware.GetAPIKeyFromContext(c)
@@ -38,6 +40,9 @@ func TestSeedanceHandlerLifecycleAndOwnership(t *testing.T) {
 		}
 		c.Request = httptest.NewRequest(method, "/api/v3/contents/generations/tasks", strings.NewReader(body))
 		c.Params = gin.Params{{Key: "task_id", Value: "task-ark"}}
+		if method == http.MethodPost {
+			c.Request = c.Request.WithContext(service.WithPricingTask(c.Request.Context(), &service.PricingTask{Request: created}))
+		}
 		return c, w
 	}
 	c, w := newContext(http.MethodPost)
@@ -45,6 +50,9 @@ func TestSeedanceHandlerLifecycleAndOwnership(t *testing.T) {
 	require.Equal(t, 200, w.Code, w.Body.String())
 	require.Positive(t, owner)
 	require.Len(t, bindings.pending, 1)
+	for _, pending := range bindings.pending {
+		require.Contains(t, string(pending), `"pricing_request":{"params":{"resolution":["1080p"]}}`)
+	}
 	slots.assertReleased(t)
 	for _, method := range []string{http.MethodGet, http.MethodDelete} {
 		c, w = newContext(method)
@@ -89,6 +97,8 @@ func TestSeedanceHandlerLifecycleAndOwnership(t *testing.T) {
 			require.Equal(t, "doubao-seedance", billed.BillingModel)
 			require.Equal(t, 12345, billed.Usage.OutputTokens)
 			require.Zero(t, billed.VideoCount)
+			require.Equal(t, created, billed.PricingTask.Request)
+			require.WithinDuration(t, time.Now(), billed.PricingTask.CreatedAt, time.Minute)
 		} else {
 			require.Nil(t, billed)
 		}

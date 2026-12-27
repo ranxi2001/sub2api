@@ -81,7 +81,7 @@ const r = (key: string) => t('priceCatalog.rules.' + key)
 const listId = useId()
 const commonParams = [
   'thinking.type', 'thinking.budget_tokens', 'reasoning.effort', 'reasoning_effort', 'tools.*.type', 'stream', 'service_tier',
-  'generationConfig.thinkingConfig.thinkingBudget', 'size', 'quality', 'n'
+  'generationConfig.thinkingConfig.thinkingBudget', 'size', 'quality', 'n', 'resolution', 'duration', 'generate_audio', 'content.*.type'
 ]
 const choices = computed<Partial<Record<ConditionField, { value: string; label: string }[]>>>(() => ({
   weekday: weekdays.map(value => ({ value, label: t('modelPlaza.rules.days.' + value) })),

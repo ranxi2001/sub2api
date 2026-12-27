@@ -61,5 +61,9 @@ func prepareSeedanceCompletionBilling(ctx context.Context, h *OpenAIGatewayHandl
 	merged.RequestID = service.StableGrokVideoBillingRequestID(taskID)
 	merged.ResponseID = taskID
 	merged.Duration = service.GrokVideoE2EDuration(pending.CreatedAt, time.Now())
+	merged.PricingTask = &service.PricingTask{Request: pending.PricingRequest}
+	if created, parseErr := time.Parse(time.RFC3339Nano, pending.CreatedAt); parseErr == nil {
+		merged.PricingTask.CreatedAt = created
+	}
 	return &merged
 }

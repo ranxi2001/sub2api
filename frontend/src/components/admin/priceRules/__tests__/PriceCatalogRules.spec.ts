@@ -26,6 +26,7 @@ const quote = {
 
 function open(row: object, rows: object[] = []) {
   return mount(PriceCatalogEditor, {
+    attachTo: document.body,
     props: { row, rows, error: '', busy: false } as never,
     global: {
       plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { ...dashboard, priceCatalog: en } } })],
@@ -45,6 +46,33 @@ describe('price rules in the catalog editor', () => {
     api.quote.mockResolvedValue(quote)
   })
   afterEach(() => vi.useRealTimers())
+
+  it('sets a multiplier for each value of a request header', async () => {
+    const wrapper = open(card)
+    await wrapper.get('[data-testid="catalog-tab-tariffTitle"]').trigger('click')
+    await wrapper.get('[data-testid="catalog-tariff-editor"] input[type="checkbox"]').setValue(true)
+    await wrapper.get('[data-testid="tariff-mode"]').setValue('rules')
+    await wrapper.get('[data-testid="tariff-timezone"]').setValue('Asia/Shanghai')
+    await wrapper.get('[data-testid="rule-by-value"]').trigger('click')
+    const add = () => wrapper.get<HTMLButtonElement>('[data-testid="by-value-add"]')
+    await wrapper.get('[data-testid="by-value-value"]').setValue('fast')
+    await wrapper.get('[data-testid="by-value-multiplier"]').setValue('2.5')
+    expect(add().element.disabled).toBe(true)
+    await wrapper.get('[data-testid="by-value-key"]').setValue('x-priority')
+    await wrapper.get('[data-testid="by-value-more"]').trigger('click')
+    expect(add().element.disabled).toBe(true)
+    await wrapper.findAll('[data-testid="by-value-value"]')[1].setValue('flex')
+    await wrapper.findAll('[data-testid="by-value-multiplier"]')[1].setValue('0.5')
+    await add().trigger('click')
+    expect(wrapper.find('[data-testid="value-multipliers"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-testid="rule-adjustment"]')).toHaveLength(2)
+    expect(document.activeElement).toBe(wrapper.findAll('[data-testid="rule-adjustment"]')[1].get('[data-testid="rule-name"]').element)
+    await preview()
+    expect(api.quote.mock.calls[0][0].tariff.rules.adjustments).toEqual([
+      { name: 'fast', when: [{ field: 'header', op: 'is', key: 'x-priority', values: ['fast'] }], multiplier: 2.5 },
+      { name: 'flex', when: [{ field: 'header', op: 'is', key: 'x-priority', values: ['flex'] }], multiplier: 0.5 }
+    ])
+  })
 
   it('builds rules from templates, previews them and saves', async () => {
     const wrapper = open(card)

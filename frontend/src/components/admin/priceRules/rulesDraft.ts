@@ -239,6 +239,20 @@ export function addTier(draft: RulesDraft) {
 export function addAdjustment(draft: RulesDraft) {
   draft.adjustments.push({ id: nextId(), name: '', when: [], multiplier: '', fee: '' })
 }
+
+/** Fields whose value can set a multiplier. */
+export const valueFields = ['header', 'param', 'service_tier', 'effort'] as const
+export type ValueField = typeof valueFields[number]
+
+/** Adds one adjustment per value. Users see the names, so a header stays out of them. */
+export function addValueMultipliers(draft: RulesDraft, field: ValueField, key: string, rows: { value: string; multiplier: Amount }[]) {
+  const named = field === 'header' || field === 'param'
+  for (const { value, multiplier } of rows) {
+    draft.adjustments.push({
+      id: nextId(), name: [...value].slice(0, 40).join(''), when: [draftCondition(field, named ? { op: 'is', key, values: [value] } : { values: [value] })], multiplier, fee: ''
+    })
+  }
+}
 export function moveRule<T>(list: T[], index: number, step: number) {
   const to = index + step
   if (to < 0 || to >= list.length) return
