@@ -1236,7 +1236,6 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 				streamNonFailoverErr = writeContextRejection(c, resp.StatusCode, true, account.Platform, payloadBytes)
 				return true
 			}
-			shouldFailover := openAIStreamFailedEventShouldFailover(payloadBytes, message)
 			safeguardHit := isClaudeSafeguardForAccount(account, http.StatusOK, payloadBytes, originalModel, billingModel, upstreamModel)
 			shouldFailover := false
 			if !safeguardHit {

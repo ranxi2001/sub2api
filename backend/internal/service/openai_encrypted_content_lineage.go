@@ -523,7 +523,6 @@ func (t *openAIWSInvalidEncryptedTurnTracker) flush() {
 func (s *OpenAIGatewayService) markOpenAIWSInvalidEncryptedContentLineageFromPayload(
 	c *gin.Context,
 	payload []byte,
-	errMessage string,
 	logKey string,
 	accountID int64,
 	turn int,
@@ -533,15 +532,13 @@ func (s *OpenAIGatewayService) markOpenAIWSInvalidEncryptedContentLineageFromPay
 	if len(digests) == 0 {
 		return
 	}
-	s.markOpenAIWSInvalidEncryptedContentLineageForAccount(
+	s.markOpenAIWSInvalidEncryptedContentLineage(
 		getOpenAIGroupIDFromContext(c),
 		openAIEncryptedLineageKey(c, accountID, s.openAIWSLineageSessionHashFromContext(c, payload)),
 		digests,
-		targeted,
 	)
-	logOpenAIWSModeInfo("%s account_id=%d turn=%d digests=%d targeted=%v", logKey, accountID, turn, len(digests), targeted)
+	logOpenAIWSModeInfo("%s account_id=%d turn=%d digests=%d", logKey, accountID, turn, len(digests))
 }
-
 // stripSessionInvalidEncryptedContentLogged 对 payload 执行会话失效密文剥离并
 // 输出观测日志（logKey / logKey+"_skip"），返回（可能已替换的）payload 与剥离
 // 项数；未命中或剥离失败时原样返回。
@@ -653,4 +650,42 @@ func collectOpenAIEncryptedContentDigestsForErrorRaw(payload []byte, errMessage 
 	hasPreviousResponseID := strings.TrimSpace(gjson.Get(raw, "previous_response_id").String()) != ""
 	unambiguousSingle := len(allDigests) == 1 && len(targetItemIDs) == 0 && !hasPreviousResponseID
 	return allDigests, unambiguousSingle
+}
+
+func (s *OpenAIGatewayService) markOpenAIWSInvalidEncryptedContentLineage(groupID int64, sessionHash string, digests []string) {
+	if s == nil || len(digests) == 0 || strings.TrimSpace(sessionHash) == "" {
+		return
+	}
+	stateStore := s.getOpenAIWSStateStore()
+	if stateStore == nil {
+		return
+	}
+	stateStore.MarkSessionInvalidEncryptedContent(groupID, sessionHash, digests, s.openAIWSSessionStickyTTL())
+}
+
+func extractOpenAIInvalidEncryptedItemIDs(errMessage string) []string {
+	matches := openAIInvalidEncryptedItemIDPattern.FindAllStringSubmatch(errMessage, -1)
+	if len(matches) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(matches))
+	seen := make(map[string]struct{}, len(matches))
+	for _, match := range matches {
+		id := match[1]
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func openAIEncryptedLineageItemType(itemType string) bool {
+	switch strings.TrimSpace(itemType) {
+	case "reasoning", "compaction", "compaction_summary":
+		return true
+	default:
+		return false
+	}
 }
