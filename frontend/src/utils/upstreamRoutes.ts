@@ -118,9 +118,26 @@ export function findUpstreamRouteProblem(rows: UpstreamRouteRow[]): { index: num
   return null
 }
 
-/** The format an ordinary text (or Images) request ends up in, or null when no rule covers it. */
-export function resolveUpstreamFormat(rows: UpstreamRouteRow[], from: APIFormat): APIFormat | null {
-  const row = rows.find(item => !splitModels(item.models).length && (!item.from.length || item.from.includes(from)) && convertsAPIFormat(from, item.to))
-  if (!row) return null
-  return row.to === 'same' ? from : row.to
+/** Case-insensitive; * matches any run of characters. Keep in step with matchModelWildcard. */
+function matchesModel(pattern: string, model: string): boolean {
+  const parts = pattern.toLowerCase().split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+  return new RegExp(`^${parts.join('.*')}$`).test(model.toLowerCase())
+}
+
+/**
+ * The rule that serves a client format and the format it sends, or null when
+ * the account's ordinary behavior applies. Without a model only rules for all
+ * models count.
+ */
+export function resolveUpstreamRoute(rows: UpstreamRouteRow[], from: APIFormat, model = ''): { index: number; to: APIFormat } | null {
+  const name = model.trim()
+  const image = /image|banana/i.test(name)
+  const index = rows.findIndex(row => {
+    const models = splitModels(row.models)
+    return (!models.length || (name !== '' && models.some(pattern => matchesModel(pattern, name)))) &&
+      (!row.from.length || row.from.includes(from)) && convertsAPIFormat(from, row.to, image)
+  })
+  if (index < 0) return null
+  const { to } = rows[index]
+  return { index, to: to === 'same' ? from : to }
 }

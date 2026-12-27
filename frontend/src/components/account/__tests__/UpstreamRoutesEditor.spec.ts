@@ -70,4 +70,15 @@ describe('UpstreamRoutesEditor', () => {
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="upstream-routes-result"]').text()).toContain('resultConvert {"format":"Responses"}')
   })
+
+  it('shows where one model goes', async () => {
+    const { wrapper } = mountEditor([emptyUpstreamRoute({ models: '*image*', to: 'gemini' })])
+    const result = wrapper.get('[data-testid="upstream-routes-result"]')
+    expect(result.text()).toContain('previewHint')
+    expect(result.text()).not.toContain('resultConvert')
+    await wrapper.get('[data-testid="upstream-routes-preview-model"]').setValue('gemini-3-pro-image')
+    expect(result.text()).not.toContain('previewHint')
+    expect(result.text()).toContain('resultConvert {"format":"Gemini"}')
+    expect(result.text()).toContain('rule {"n":1}')
+  })
 })

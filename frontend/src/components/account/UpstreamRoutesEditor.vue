@@ -128,17 +128,30 @@
     </button>
 
     <div v-if="modelValue.length" class="rounded-lg bg-gray-50 p-3 text-xs dark:bg-dark-800/60" data-testid="upstream-routes-result">
-      <p class="mb-1.5 text-gray-500 dark:text-gray-400">{{ t('admin.accounts.upstreamRoutes.result') }}</p>
+      <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <p class="font-medium text-gray-700 dark:text-gray-300">{{ t('admin.accounts.upstreamRoutes.result') }}</p>
+        <input
+          v-model="previewModel"
+          type="text"
+          class="input w-full py-1.5 font-mono text-xs sm:w-64"
+          :placeholder="t('admin.accounts.upstreamRoutes.previewModel')"
+          :aria-label="t('admin.accounts.upstreamRoutes.previewModel')"
+          data-testid="upstream-routes-preview-model"
+        />
+      </div>
       <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
         <template v-for="item in results" :key="item.from">
           <dt class="text-gray-600 dark:text-gray-300">{{ API_FORMAT_LABELS[item.from] }}</dt>
           <dd class="text-gray-900 dark:text-gray-100">
-            <template v-if="!item.to">{{ t('admin.accounts.upstreamRoutes.resultDefault') }}</template>
-            <template v-else-if="item.to === item.from">{{ t('admin.accounts.upstreamRoutes.resultSame') }}</template>
-            <template v-else>{{ t('admin.accounts.upstreamRoutes.resultConvert', { format: API_FORMAT_LABELS[item.to] }) }}</template>
+            <template v-if="!item.route">{{ t('admin.accounts.upstreamRoutes.resultDefault') }}</template>
+            <template v-else>
+              {{ item.route.to === item.from ? t('admin.accounts.upstreamRoutes.resultSame') : t('admin.accounts.upstreamRoutes.resultConvert', { format: API_FORMAT_LABELS[item.route.to] }) }}
+              <span class="ml-1 text-gray-400 dark:text-gray-500">{{ t('admin.accounts.upstreamRoutes.rule', { n: item.route.index + 1 }) }}</span>
+            </template>
           </dd>
         </template>
       </dl>
+      <p v-if="hiddenRules" class="mt-2 text-gray-500 dark:text-gray-400">{{ t('admin.accounts.upstreamRoutes.previewHint') }}</p>
     </div>
   </div>
 </template>
@@ -159,7 +172,7 @@ import {
   UPSTREAM_ROUTE_TEMPLATES,
   emptyUpstreamRoute,
   findUpstreamRouteProblem,
-  resolveUpstreamFormat,
+  resolveUpstreamRoute,
   type APIFormat,
   type UpstreamRouteRow
 } from '@/utils/upstreamRoutes'
@@ -180,7 +193,9 @@ const template = ref('')
 const getRowKey = createStableObjectKeyResolver<UpstreamRouteRow>('upstream-route')
 const full = computed(() => props.modelValue.length >= MAX_UPSTREAM_ROUTES)
 const problem = computed(() => findUpstreamRouteProblem(props.modelValue))
-const results = computed(() => API_FORMATS.map(from => ({ from, to: resolveUpstreamFormat(props.modelValue, from) })))
+const previewModel = ref('')
+const results = computed(() => API_FORMATS.map(from => ({ from, route: resolveUpstreamRoute(props.modelValue, from, previewModel.value) })))
+const hiddenRules = computed(() => !previewModel.value.trim() && props.modelValue.some(row => row.models.trim()))
 
 function applyTemplate(append: boolean) {
   const rows = UPSTREAM_ROUTE_TEMPLATES[template.value]?.()

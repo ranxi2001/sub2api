@@ -6,7 +6,7 @@ import {
   emptyUpstreamRoute,
   findUpstreamRouteProblem,
   readUpstreamRoutes,
-  resolveUpstreamFormat,
+  resolveUpstreamRoute,
   supportsUpstreamRoutes
 } from '../upstreamRoutes'
 
@@ -44,7 +44,18 @@ describe('upstream routes', () => {
       emptyUpstreamRoute({ from: ['anthropic'], to: 'same' }),
       emptyUpstreamRoute({ to: 'chat_completions' })
     ]
-    expect(API_FORMATS.map(format => resolveUpstreamFormat(rows, format))).toEqual(['chat_completions', 'chat_completions', 'anthropic', 'chat_completions', null])
+    expect(API_FORMATS.map(format => resolveUpstreamRoute(rows, format)?.to)).toEqual(['chat_completions', 'chat_completions', 'anthropic', 'chat_completions', undefined])
+    expect(resolveUpstreamRoute(rows, 'anthropic')).toEqual({ index: 1, to: 'anthropic' })
+  })
+
+  it('counts rules limited to a model once the model is known', () => {
+    const rows = [emptyUpstreamRoute({ models: 'gpt-5.*, *image*', to: 'gemini' }), emptyUpstreamRoute({ to: 'chat_completions' })]
+    expect(resolveUpstreamRoute(rows, 'responses', ' GPT-5.4 ')).toEqual({ index: 0, to: 'gemini' })
+    expect(resolveUpstreamRoute(rows, 'responses', 'gpt-5x4')).toEqual({ index: 1, to: 'chat_completions' })
+    expect(resolveUpstreamRoute(rows, 'openai_images', 'gemini-3-pro-image')).toEqual({ index: 0, to: 'gemini' })
+    expect(resolveUpstreamRoute(rows, 'openai_images', 'gpt-4')).toBeNull()
+    const images = [emptyUpstreamRoute({ from: ['gemini', 'openai_images'], models: '*image*', to: 'openai_images' })]
+    expect(resolveUpstreamRoute(images, 'gemini', 'gemini-3-pro-image')).toEqual({ index: 0, to: 'openai_images' })
   })
 
   it('ships templates the server accepts', () => {
