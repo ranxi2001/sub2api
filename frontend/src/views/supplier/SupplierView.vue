@@ -1,7 +1,7 @@
 <template>
   <main class="mx-auto max-w-7xl space-y-6 p-6">
     <header class="flex flex-wrap items-center justify-between gap-4"><div><h1 class="text-2xl font-bold">{{ t('supplierPortal.title') }}</h1><p v-if="profile?.name" class="text-sm text-gray-500">{{ profile.name }}</p></div>
-      <nav class="flex gap-2"><button v-for="item in tabs" :key="item.key" class="btn" :class="tab===item.key?'btn-primary':'btn-secondary'" @click="tab=item.key">{{ t(`supplierPortal.${item.key}`) }}</button><button class="btn btn-secondary" @click="handleLogout">{{ t('common.logout') }}</button></nav>
+      <nav class="flex gap-2"><button v-for="item in tabs" :key="item.key" class="btn" :class="tab===item.key?'btn-primary':'btn-secondary'" @click="tab=item.key">{{ t(`supplierPortal.${item.key}`) }}</button><button class="btn btn-secondary" @click="handleLogout">{{ t('nav.logout') }}</button></nav>
     </header>
     <p v-if="error" role="alert" class="rounded-xl bg-red-50 p-4 text-red-700">{{ t('supplierPortal.error') }}</p>
     <section v-if="tab==='overview'" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

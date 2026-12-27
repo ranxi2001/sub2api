@@ -27,7 +27,7 @@ describe('SupplierView', () => {
     push.mockResolvedValue(undefined)
     const wrapper = mount(SupplierView)
     await flushPromises()
-    const logoutButton = wrapper.findAll('button').find((b) => b.text() === 'common.logout')
+    const logoutButton = wrapper.findAll('button').find((b) => b.text() === 'nav.logout')
     expect(logoutButton).toBeDefined()
     await logoutButton!.trigger('click')
     await flushPromises()
