@@ -7,6 +7,9 @@ const { get, post, put } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put:
 const remove = vi.hoisted(() => vi.fn())
 vi.mock('@/api/client', () => ({ default: { get, post, put, delete: remove } }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+const { logout, push } = vi.hoisted(() => ({ logout: vi.fn(), push: vi.fn() }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ logout }) }))
+vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
 
 describe('SupplierView', () => {
   beforeEach(() => {
@@ -14,7 +17,22 @@ describe('SupplierView', () => {
     post.mockReset()
     put.mockReset()
     remove.mockReset()
+    logout.mockReset()
+    push.mockReset()
     get.mockImplementation((path: string) => Promise.resolve({ data: path.endsWith('/overview') ? { profile: { name: 'Supplier A', today: {}, counts: {} }, items: [] } : { items: [] } }))
+  })
+
+  it('logs out from the header and returns to the login page', async () => {
+    logout.mockResolvedValue(undefined)
+    push.mockResolvedValue(undefined)
+    const wrapper = mount(SupplierView)
+    await flushPromises()
+    const logoutButton = wrapper.findAll('button').find((b) => b.text() === 'nav.logout')
+    expect(logoutButton).toBeDefined()
+    await logoutButton!.trigger('click')
+    await flushPromises()
+    expect(logout).toHaveBeenCalledTimes(1)
+    expect(push).toHaveBeenCalledWith('/login')
   })
 
   it('renders supplier accounts and the write-only import form', async () => {

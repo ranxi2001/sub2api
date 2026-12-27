@@ -1,7 +1,7 @@
 <template>
   <main class="mx-auto max-w-7xl space-y-6 p-6">
     <header class="flex flex-wrap items-center justify-between gap-4"><div><h1 class="text-2xl font-bold">{{ t('supplierPortal.title') }}</h1><p v-if="profile?.name" class="text-sm text-gray-500">{{ profile.name }}</p></div>
-      <nav class="flex gap-2"><button v-for="item in tabs" :key="item.key" class="btn" :class="tab===item.key?'btn-primary':'btn-secondary'" @click="tab=item.key">{{ t(`supplierPortal.${item.key}`) }}</button></nav>
+      <nav class="flex gap-2"><button v-for="item in tabs" :key="item.key" class="btn" :class="tab===item.key?'btn-primary':'btn-secondary'" @click="tab=item.key">{{ t(`supplierPortal.${item.key}`) }}</button><button class="btn btn-secondary" @click="handleLogout">{{ t('nav.logout') }}</button></nav>
     </header>
     <p v-if="error" role="alert" class="rounded-xl bg-red-50 p-4 text-red-700">{{ t('supplierPortal.error') }}</p>
     <section v-if="tab==='overview'" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -46,9 +46,13 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import api from '@/api/client'
+import { useAuthStore } from '@/stores/auth'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
-const { t } = useI18n(); const tab=ref('overview'); const busy=ref(false);const error=ref(false)
+const { t } = useI18n(); const router = useRouter(); const authStore = useAuthStore()
+async function handleLogout(){try{await authStore.logout()}catch{/* 与主框架一致：退出接口失败也照常回登录页 */}await router.push('/login')}
+const tab=ref('overview'); const busy=ref(false);const error=ref(false)
 const profile=ref<any>(null);const overview=ref<any[]>([]);const accounts=ref<any[]>([]);const report=ref<any[]>([]);const rateChanges=ref<any[]>([]);const from=ref(new Date(Date.now()-29*86400000).toISOString().slice(0,10));const to=ref(new Date().toISOString().slice(0,10))
 const form=reactive({name:'',platform:'openai',base:'',rate:1,allow:false,forbidDistillation:false,forbidCoding:false})
 const keys = ref([''])
