@@ -113,11 +113,8 @@ import {
 } from '@/components/payment/paymentFlow'
 import { usePaymentStore } from '@/stores/payment'
 import { useAuthStore } from '@/stores/auth'
-<<<<<<< HEAD
 import { useLotteryStore } from '@/stores/lottery'
-=======
 import { useSubscriptionStore } from '@/stores/subscriptions'
->>>>>>> 6e3fcb815 (fix(payment): follow paid orders through fulfillment and scope checkout recovery)
 import { paymentAPI } from '@/api/payment'
 import type { PublicOrderVerifyResult } from '@/api/payment'
 import type { OrderStatus, PaymentOrder } from '@/types/payment'
@@ -130,11 +127,8 @@ const route = useRoute()
 const router = useRouter()
 const paymentStore = usePaymentStore()
 const authStore = useAuthStore()
-<<<<<<< HEAD
 const lottery = useLotteryStore()
-=======
 const subscriptionStore = useSubscriptionStore()
->>>>>>> 6e3fcb815 (fix(payment): follow paid orders through fulfillment and scope checkout recovery)
 
 type ResolvedOrder = PaymentOrder | PublicOrderVerifyResult
 
@@ -237,11 +231,8 @@ function refreshAfterFulfillment(nextOrder: ResolvedOrder | null): void {
     return
   }
 
-<<<<<<< HEAD
   userBalanceRefreshStarted = true
   void lottery.refresh(true)
-=======
->>>>>>> 6e3fcb815 (fix(payment): follow paid orders through fulfillment and scope checkout recovery)
   void authStore.refreshUser().catch(() => {
     // The order result remains authoritative even if refreshing profile data fails.
   })

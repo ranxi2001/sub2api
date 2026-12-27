@@ -1,13 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-<<<<<<< HEAD
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 const { refreshLottery } = vi.hoisted(() => ({ refreshLottery: vi.fn() }))
 vi.mock('@/stores/lottery', () => ({ useLotteryStore: () => ({ enabled: true, refresh: refreshLottery }) }))
-=======
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 
 enableAutoUnmount(afterEach)
->>>>>>> 6e3fcb815 (fix(payment): follow paid orders through fulfillment and scope checkout recovery)
 
 const routeState = vi.hoisted(() => ({
   query: {} as Record<string, unknown>,
