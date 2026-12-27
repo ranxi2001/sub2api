@@ -50,6 +50,27 @@ func TestRequestRewriteFollowsTheCustomersHeader(t *testing.T) {
 	require.JSONEq(t, `{"model":"gpt-5"}`, sent, "only calls that generate something change")
 }
 
+func TestRequestRewriteOnRoutesWithTheirOwnPath(t *testing.T) {
+	ctx := withRequestRewrite(context.Background(), testRewrites(t, priorityRewrite), http.Header{"X-Priority": {"fast"}}, []byte(`{"model":"gpt-5"}`))
+	account := &Account{ID: 7, Credentials: map[string]any{"api_key": "k"}, upstreamRoute: &UpstreamRoute{To: APIFormatSame, URL: "https://vendor.example/generate"}}
+	for path, want := range map[string]string{
+		"/v1/responses":          `{"model":"gpt-5","service_tier":"priority"}`,
+		"/v1/images/generations": `{"model":"gpt-5","service_tier":"priority"}`,
+		"/v1/models/gpt-5":       `{"model":"gpt-5"}`,
+	} {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.openai.com"+path, strings.NewReader(`{"model":"gpt-5"}`))
+		require.NoError(t, err)
+		_, err = sendUpstreamRoute(account, req, nil, func(raw string) (string, error) { return raw, nil }, func(req *http.Request) (*http.Response, error) {
+			require.Equal(t, "/generate", req.URL.Path)
+			sent, err := io.ReadAll(ApplyRequestRewrites(req, 7).Body)
+			require.NoError(t, err)
+			require.JSONEq(t, want, string(sent), path)
+			return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
+		})
+		require.NoError(t, err)
+	}
+}
+
 func TestRequestRewriteChanges(t *testing.T) {
 	rules := `[{"name":"All","changes":[
 		{"target":"param","action":"default","key":"temperature","value":0.5},

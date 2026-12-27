@@ -565,8 +565,19 @@ func customAPICallFrom(ctx context.Context) *customAPICall {
 	return call
 }
 
+type rewritableCallCtxKey struct{}
+
+// keepRewritable is for a request whose address is about to change to one that
+// an administrator entered, which can have any path.
+func keepRewritable(req *http.Request) context.Context {
+	if !isRewritableCall(req) {
+		return req.Context()
+	}
+	return context.WithValue(req.Context(), rewritableCallCtxKey{}, true)
+}
+
 func isRewritableCall(req *http.Request) bool {
-	if customAPICallFrom(req.Context()) != nil {
+	if customAPICallFrom(req.Context()) != nil || req.Context().Value(rewritableCallCtxKey{}) != nil {
 		return true
 	}
 	path := strings.TrimRight(req.URL.Path, "/")
