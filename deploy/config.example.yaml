@@ -389,6 +389,11 @@ gateway:
   # Unset: 1/4 of min(RAM, cgroup limit, GOMEMLIMIT), at least 1 GiB.
   # 显式值含 0 保留；0 禁用。未设置时按内存自动计算；参见 EDGE_SECURITY.md。
   # request_body_memory_budget_bytes: 1073741824
+  # Optional shared HTTP Responses forwarding budget in bytes, independent of ingress.
+  # Charge 4x the prepared body for requests >= 8 MiB. See EDGE_SECURITY.md.
+  # HTTP Responses 转发预算，0 关闭。按缩图等处理后的正文计，达到 8 MiB 按 4 倍预留。
+  # 单次超限返回 413，并发占满返回 503。与入站预算独立，修改后重启网关。
+  responses_forward_memory_budget_bytes: 0
   # Individual socket read/write idle deadlines, not the entire SSE lifetime; 0 disables.
   # 上传单次读取、下游单次写入/flush 超时（秒），不会限制正常长流的总时长；0 禁用。
   # Keep below the reverse proxy's `client_body_timeout` so the application's structured 408 is the one the client sees.
