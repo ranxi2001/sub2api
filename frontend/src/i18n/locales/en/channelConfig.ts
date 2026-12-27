@@ -1,6 +1,7 @@
 export default {
   directory: 'Channel directory',
-  title: 'Channel management',
+  title: 'Upstream connections',
+  formerTitle: 'Channel management',
   description: 'Manage upstream providers, all channels, member accounts and provider links, and set up balance alerts.',
   create: 'New channel',
   total: 'Total channels',
@@ -31,7 +32,7 @@ export default {
   memberDetails: 'Member accounts ({count})',
   pageSelect: 'Select groups on this page',
 
- channels:'Channel management', observations:'Requests and latency',
+ channels:'Upstream connections', observations:'Requests and latency',
  currentChannel:'Current channel ID (0 for all)', identityHelp:'Names, URLs and account membership classify upstreams. Model pricing is separate. Changing ownership does not enable wallet costs; a shared domain does not imply a shared wallet or alert scope.',
  connections:'Provider channels and cost sources', costMode:'Profit cost source', estimate:'Multiplier estimate', wallet:'Wallet consumption',
  costHelp:'Changes are saved on selection. Wallet consumption uses the report window; missing readings remain unavailable. Renaming or linking preserves this choice.',
