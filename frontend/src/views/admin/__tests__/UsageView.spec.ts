@@ -853,6 +853,33 @@ describe('admin UsageView errors tab filter forwarding', () => {
     vi.useRealTimers()
   })
 
+  const mountErrorsView = async () => {
+    const wrapper = mount(UsageView, {
+      global: { stubs: {
+        AppLayout: AppLayoutStub, UsageStatsCards: true, UsageFilters: UsageFiltersStub,
+        UsageTable: true, UsageExportProgress: true, UsageCleanupDialog: true,
+        UserBalanceHistoryModal: true, AuditLogModal: true, Pagination: true, Select: true,
+        DateRangePicker: true, Icon: true, TokenUsageTrend: true,
+        ModelDistributionChart: true, GroupDistributionChart: true, EndpointDistributionChart: true,
+        UserTokenRanking: true, OpsErrorLogTable: true, OpsErrorDetailModal: true,
+      } },
+    })
+    vi.advanceTimersByTime(120)
+    await flushPromises()
+    return wrapper
+  }
+
+  const deferErrorList = () => {
+    type Page = { items: { id: number }[]; total: number }
+    let resolve!: (page: Page) => void
+    let reject!: (error: Error) => void
+    listErrorLogs.mockReturnValueOnce(new Promise<Page>((res, rej) => {
+      resolve = res
+      reject = rej
+    }))
+    return { resolve, reject }
+  }
+
   it('opens a fixed email report directly on errors with exact encoded dimensions', async () => {
     Object.assign(routeQuery, { tab: 'errors', start_date: '2026-12-04T09:32:00.123Z', end_date: '2026-12-04T09:37:00.123Z', account_id: '42', group_id: '7', model: 'model/a + 漢', platform: 'openai', error_code: 'rate_limit_exceeded', reason_key: 'b'.repeat(32), report_key: 'a'.repeat(32), client_status: '200', upstream_status: '0', report_balance_mode: 'collapse' })
     const wrapper = mount(UsageView, { global: { stubs: {
@@ -951,6 +978,76 @@ describe('admin UsageView errors tab filter forwarding', () => {
     expect(wrapper.find('[data-testid="error-request-insights"]').exists()).toBe(false)
     expect(wrapper.findComponent(UsageStatsCards).exists()).toBe(true)
     wrapper.unmount()
+  })
+  it('keeps the latest error rows and total when requests finish in reverse order', async () => {
+    const wrapper = await mountErrorsView()
+    const first = deferErrorList()
+    listErrorLogs.mockResolvedValueOnce({ items: [{ id: 22 }], total: 22 })
+    await wrapper.findAll('[data-testid="usage-detail-tab"]')[1].trigger('click')
+    const vm = wrapper.vm as any
+    vm.filters.user_id = 2
+    vm.applyFilters()
+    await flushPromises()
+    expect(listErrorLogs).toHaveBeenLastCalledWith(expect.objectContaining({ user_id: 2 }))
+
+    first.resolve({ items: [{ id: 11 }], total: 11 })
+    await flushPromises()
+    expect(vm.errRows).toEqual([{ id: 22 }])
+    expect(vm.errTotal).toBe(22)
+    wrapper.unmount()
+  })
+
+  it('ignores a stale failure while the next error page is loading', async () => {
+    const wrapper = await mountErrorsView()
+    const first = deferErrorList()
+    const second = deferErrorList()
+    await wrapper.findAll('[data-testid="usage-detail-tab"]')[1].trigger('click')
+    const vm = wrapper.vm as any
+    vm.onErrPage(2)
+    first.reject(new Error('stale'))
+    await flushPromises()
+    expect(vm.appStore.showError).not.toHaveBeenCalled()
+    expect(vm.errLoading).toBe(true)
+
+    second.resolve({ items: [{ id: 21 }], total: 21 })
+    await flushPromises()
+    expect(vm.errLoading).toBe(false)
+    expect(vm.errRows).toEqual([{ id: 21 }])
+    wrapper.unmount()
+  })
+
+  it('discards pending results when filters change on another tab', async () => {
+    const wrapper = await mountErrorsView()
+    const first = deferErrorList()
+    const tabs = wrapper.findAll('[data-testid="usage-detail-tab"]')
+    await tabs[1].trigger('click')
+    await tabs[0].trigger('click')
+    const vm = wrapper.vm as any
+    vm.filters.user_id = 2
+    vm.applyFilters()
+    first.resolve({ items: [{ id: 11 }], total: 11 })
+    await flushPromises()
+    expect(listErrorLogs).toHaveBeenCalledTimes(1)
+    expect(vm.errRows).toEqual([])
+    expect(vm.errTotal).toBe(0)
+
+    await tabs[1].trigger('click')
+    await flushPromises()
+    expect(listErrorLogs).toHaveBeenCalledTimes(2)
+    expect(listErrorLogs).toHaveBeenLastCalledWith(expect.objectContaining({ user_id: 2 }))
+    wrapper.unmount()
+  })
+
+  it('does not notify after the view is unmounted', async () => {
+    const wrapper = await mountErrorsView()
+    const first = deferErrorList()
+    await wrapper.findAll('[data-testid="usage-detail-tab"]')[1].trigger('click')
+    const { showError } = (wrapper.vm as any).appStore
+    wrapper.unmount()
+    first.reject(new Error('unmounted'))
+    await flushPromises()
+    expect(showError).not.toHaveBeenCalled()
+
   })
 })
 
