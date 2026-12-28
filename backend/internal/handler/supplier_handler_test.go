@@ -267,7 +267,10 @@ func TestSupplierFullCreate(t *testing.T) {
 	require.Equal(t, 8, input.Concurrency)
 	require.Empty(t, input.Extra)
 	require.Equal(t, "secret", input.Credentials["access_token"])
-	require.Empty(t, input.Credentials["nested"].([]any)[0])
+	nested, ok := input.Credentials["nested"].([]any)
+	require.True(t, ok)
+	require.Len(t, nested, 1)
+	require.Empty(t, nested[0])
 }
 
 func TestSupplierFullEditScope(t *testing.T) {
