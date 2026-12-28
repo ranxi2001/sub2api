@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -340,4 +341,82 @@ func TestCatfkOrderLifecycle(t *testing.T) {
 	recordedPaid, err := json.Number(paidAmount).Float64()
 	require.NoError(t, err)
 	require.Equal(t, 14.8, recordedPaid)
+}
+
+func TestCatfkCreditLinksCardsRedeemedByHand(t *testing.T) {
+	const shopURL = "https://catfk.com/shop/store"
+	ordered := time.Now().UTC().Add(-time.Hour)
+	after, before := ordered.Add(time.Minute), ordered.Add(-time.Minute)
+	for _, test := range []struct {
+		name          string
+		cards         []string
+		foreign       bool
+		usedAt        time.Time
+		linked        string
+		status        string
+		amount, added float64
+		receipt       string
+	}{
+		{name: "card already redeemed by the buyer", cards: []string{"used"}, usedAt: after, linked: "{11}", status: "redeemed", amount: 10, receipt: "{1}"},
+		{name: "remaining card is still credited", cards: []string{"used", "fresh"}, usedAt: after, status: "redeemed", amount: 15, added: 5, receipt: "{1,2}"},
+		{name: "redeemed by someone else", cards: []string{"fresh", "used"}, foreign: true, usedAt: after, status: "paid", receipt: "{}"},
+		{name: "redeemed before the order", cards: []string{"used"}, usedAt: before, status: "paid", receipt: "{}"},
+		{name: "linked to another order", cards: []string{"used"}, usedAt: after, linked: "{7,1}", status: "paid", receipt: "{}"},
+		{name: "same card delivered twice", cards: []string{"used", "used"}, usedAt: after, status: "paid", receipt: "{}"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := t.Context()
+			client := newPaymentConfigServiceTestClient(t)
+			migration, err := os.ReadFile("../../migrations/431_catfk_orders.sql")
+			require.NoError(t, err)
+			for _, statement := range []string{string(migration), "ALTER TABLE catfk_orders ADD COLUMN receipt_redeem_ids TEXT NOT NULL DEFAULT '{}'"} {
+				_, err = client.ExecContext(ctx, statement)
+				require.NoError(t, err)
+			}
+			user, err := client.User.Create().SetEmail("user@example.org").SetPasswordHash("hash").SetBalance(10).Save(ctx)
+			require.NoError(t, err)
+			usedBy := user.ID
+			if test.foreign {
+				usedBy++
+			}
+			insert := `INSERT INTO catfk_orders (trade_no,user_id,shop_url,goods_key,quantity,visitor_id,status,created_at,receipt_redeem_ids) VALUES ($1,$2,$3,'key',1,'visitor',$4,$5,$6)`
+			_, err = client.ExecContext(ctx, insert, "trade", user.ID, shopURL, "paid", ordered, "{}")
+			require.NoError(t, err)
+			if test.linked != "" {
+				_, err = client.ExecContext(ctx, insert, "other", user.ID, shopURL, "redeemed", ordered, test.linked)
+				require.NoError(t, err)
+			}
+			users := &mockUserRepo{getByIDUser: &User{ID: user.ID, Email: user.Email}}
+			users.updateBalanceFn = func(ctx context.Context, id int64, amount float64) error {
+				_, err := dbent.TxFromContext(ctx).Client().User.UpdateOneID(id).AddBalance(amount).Save(ctx)
+				return err
+			}
+			codes := &paymentOrderLifecycleRedeemRepo{codesByCode: map[string]*RedeemCode{
+				"used":  {ID: 1, Status: StatusUsed, Type: RedeemTypeBalance, Value: 10, UsedBy: &usedBy, UsedAt: &test.usedAt},
+				"fresh": {ID: 2, Status: StatusUnused, Type: RedeemTypeBalance, Value: 5},
+			}}
+			service := NewCatfkService(nil, NewRedeemService(codes, users, nil, nil, nil, client, nil, nil))
+
+			err = service.credit(ctx, user.ID, shopURL, "trade", test.cards)
+			if test.status == "paid" {
+				require.ErrorIs(t, err, errCatfkUpstream)
+			} else {
+				require.NoError(t, err)
+				// Reconciliation may run again after the order is closed.
+				require.NoError(t, service.credit(ctx, user.ID, shopURL, "trade", test.cards))
+			}
+			order, err := service.load(ctx, user.ID, shopURL, "trade")
+			require.NoError(t, err)
+			require.Equal(t, test.status, order.Status)
+			require.Equal(t, test.amount, order.Amount)
+			require.Equal(t, 10+test.added, client.User.GetX(ctx, user.ID).Balance)
+			rows, err := client.QueryContext(ctx, `SELECT CAST(receipt_redeem_ids AS TEXT) FROM catfk_orders WHERE trade_no='trade'`)
+			require.NoError(t, err)
+			defer func() { _ = rows.Close() }()
+			require.True(t, rows.Next())
+			var receipt string
+			require.NoError(t, rows.Scan(&receipt))
+			require.Equal(t, test.receipt, receipt)
+		})
+	}
 }
