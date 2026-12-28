@@ -1,12 +1,14 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -108,9 +110,23 @@ func (h *ChannelHandler) MutateMatureProvider(c *gin.Context) {
 	var out *service.MatureProvider
 	switch c.Request.Method {
 	case "POST":
+		if in.AuthMode == service.MatureProviderAuthModeKey {
+			if deps := h.providerKeyAccess.Load(); deps != nil {
+				probeCtx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+				site := deps.probe.InspectProviderSite(probeCtx, in.BaseURL)
+				cancel()
+				if site.FailureReason == "" || in.SiteType == "" {
+					in.SiteType = site.SiteType
+				}
+			}
+		}
 		out, err = r.CreateMatureProvider(c.Request.Context(), in)
 	case "PUT":
-		out, err = r.UpdateMatureProvider(c.Request.Context(), id, in)
+		if in.MaxConcurrency != nil && h.providerLimitUpdate != nil {
+			out, err = h.providerLimitUpdate(c.Request.Context(), r, id, in)
+		} else {
+			out, err = r.UpdateMatureProvider(c.Request.Context(), id, in)
+		}
 	case "DELETE":
 		err = r.DeleteMatureProvider(c.Request.Context(), id, *in.Revision)
 	}

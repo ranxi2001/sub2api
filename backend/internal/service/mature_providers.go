@@ -33,10 +33,12 @@ const (
 	MatureProviderAuthModeToken    = "token"
 	MatureProviderAuthModePassword = "password"
 	MatureProviderAuthModeKeyProbe = "key_probe"
+	MatureProviderAuthModeKey      = "key"
 )
 
 type ProviderMetrics struct {
 	Balance       *float64 `json:"balance"`
+	BalanceScope  string   `json:"balance_scope,omitempty"`
 	TodaySpend    *float64 `json:"today_spend"`
 	TotalSpend    *float64 `json:"total_spend"`
 	TotalRecharge *float64 `json:"total_recharge"`
@@ -66,6 +68,7 @@ type MatureProvider struct {
 	Status                  string          `json:"status"`
 	Metrics                 ProviderMetrics `json:"metrics"`
 	ObservedAt              *time.Time      `json:"observed_at"`
+	Hold                    *ProviderHold   `json:"hold,omitempty"`
 	UpdatedAt               time.Time       `json:"updated_at"`
 }
 
@@ -108,7 +111,7 @@ type MatureProviderRepository interface {
 	WithMatureProviderSession(context.Context, int64, int64, func(context.Context, *MatureProvider, string) (ProviderSessionUpdate, error)) (*MatureProvider, error)
 	ReserveMatureProviderKey(context.Context, int64, string, string) (bool, int, []byte, error)
 	CompleteMatureProviderKey(context.Context, int64, string, string, int, []byte) error
-	ClaimMatureProviderRefresh(context.Context) (int64, int64, error)
+	ClaimMatureProviderRefresh(ctx context.Context, keyReady bool) (int64, int64, error)
 }
 
 type ProviderSessionUpdate struct {
@@ -139,7 +142,7 @@ func ValidateMatureProviderInput(in *MatureProviderInput) error {
 	if in.AuthMode == "" {
 		in.AuthMode = "token"
 	}
-	if in.AuthMode != "token" && in.AuthMode != "password" && in.AuthMode != MatureProviderAuthModeKeyProbe {
+	if in.AuthMode != "token" && in.AuthMode != "password" && in.AuthMode != MatureProviderAuthModeKeyProbe && in.AuthMode != MatureProviderAuthModeKey {
 		return ErrMatureProviderValidation
 	}
 	// key_probe derives its balance from Sub2API member accounts' probe
@@ -156,6 +159,25 @@ func ValidateMatureProviderInput(in *MatureProviderInput) error {
 	if in.Name == "" || utf8.RuneCountInString(in.Name) > 120 || utf8.RuneCountInString(in.Notes) > 1000 || strings.IndexFunc(in.Name, unicode.IsControl) >= 0 {
 		return ErrMatureProviderValidation
 	}
+	for _, n := range []*float64{in.CostMultiplier, in.LowBalanceThreshold} {
+		if n != nil && (math.IsNaN(*n) || math.IsInf(*n, 0) || *n < 0 || *n > 1e9) {
+			return ErrMatureProviderValidation
+		}
+	}
+	if in.AuthMode == MatureProviderAuthModeKey {
+		if in.SiteType != "" && in.SiteType != "sub2api" && in.SiteType != "newapi" && in.SiteType != "other" {
+			return ErrMatureProviderValidation
+		}
+		if in.Account != "" || in.UserID != "" || in.Password != "" || in.AccessToken != "" || in.RefreshToken != "" || in.TokenType != "" {
+			return ErrMatureProviderValidation
+		}
+		root, err := ProviderSiteRoot(in.BaseURL)
+		if err != nil {
+			return ErrMatureProviderValidation
+		}
+		in.BaseURL = root
+		return nil
+	}
 	if in.SiteType != "sub2api" && in.SiteType != "newapi" {
 		return ErrMatureProviderValidation
 	}
@@ -169,11 +191,6 @@ func ValidateMatureProviderInput(in *MatureProviderInput) error {
 	}
 	if ip := net.ParseIP(host); ip != nil && (isPrivateIP(ip) || !ip.IsGlobalUnicast()) {
 		return ErrMatureProviderValidation
-	}
-	for _, n := range []*float64{in.CostMultiplier, in.LowBalanceThreshold} {
-		if n != nil && (math.IsNaN(*n) || math.IsInf(*n, 0) || *n < 0 || *n > 1e9) {
-			return ErrMatureProviderValidation
-		}
 	}
 	in.BaseURL = strings.TrimRight(u.String(), "/")
 	return nil

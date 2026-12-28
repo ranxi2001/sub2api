@@ -97,7 +97,10 @@ func upstreamBalanceProbeAllowed(baseURL string, rate upstreamBillingProbeHTTPRe
 // default 30 days of per-model and per-day logs. Upstreams that predate these
 // parameters ignore them.
 func upstreamBalanceProbeURL(baseURL string, now time.Time) string {
-	endpoint := buildOpenAIEndpointURL(baseURL, upstreamBalanceProbePath)
+	return upstreamBalanceProbeEndpoint(buildOpenAIEndpointURL(baseURL, upstreamBalanceProbePath), now)
+}
+
+func upstreamBalanceProbeEndpoint(endpoint string, now time.Time) string {
 	parsed, err := url.Parse(endpoint)
 	if err != nil {
 		return endpoint

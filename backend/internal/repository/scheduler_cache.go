@@ -1853,6 +1853,7 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 	keys := append([]string{}, service.UpstreamPoolManagedKeys...)
 	keys = append(keys, []string{
 		service.UpstreamCostGuardStateExtraKey,
+		service.ProviderHoldExtraKey,
 		service.OAuthDegradationActionExtraKey,
 		// Images candidate authorization runs before full-account hydration.
 		service.ExtraImageModelsKey,

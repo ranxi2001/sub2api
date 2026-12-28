@@ -22,6 +22,14 @@ func TestProviderAccountMigrations(t *testing.T) {
 			"account_id BIGINT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE",
 			"provider_id BIGINT REFERENCES mature_providers(id) ON DELETE SET NULL",
 		}},
+		{"463_upstream_key_auth.sql", []string{
+			"CHECK (auth_mode IN ('token', 'password', 'key_probe', 'key'))",
+			"CHECK (site_type IN ('sub2api', 'newapi', 'other'))",
+			"ADD COLUMN hold JSONB",
+			"ADD COLUMN observation JSONB",
+			"ADD COLUMN chosen_group TEXT NOT NULL DEFAULT ''",
+			"ADD COLUMN chosen_rate NUMERIC(20,8)",
+		}},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			prefix, _, _ := strings.Cut(tc.file, "_")

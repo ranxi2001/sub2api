@@ -102,6 +102,7 @@ func cloneAccountJSONMap(value map[string]any) (map[string]any, error) {
 
 var duplicateAccountDiscardedExtraKeys = map[string]struct{}{
 	UpstreamCostGuardStateExtraKey: {},
+	ProviderHoldExtraKey:           {},
 	UpstreamCostGuardExtraKey:      {},
 	OAuthDegradationActionExtraKey: {},
 	OpenAITwoFAAdmissionExtraKey:   {},

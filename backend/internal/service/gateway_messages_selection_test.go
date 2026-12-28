@@ -90,6 +90,32 @@ func TestGatewayProtocolMessagesCandidateReadFailurePreservesLegacy(t *testing.T
 	require.Equal(t, 1, repo.queries)
 }
 
+func TestGatewayMessagesProviderHoldBlocksSelectionAndRefresh(t *testing.T) {
+	base, ctx := gatewayProtocolFixture(PlatformAnthropic)
+	repo := &gatewayMessagesCandidateRepo{gatewayProtocolAdmissionRepo: base}
+	ctx = WithGatewayMessagesSelection(ctx, "public-model")
+	gateway := &GatewayService{accountRepo: repo}
+
+	candidates, err := gateway.appendGatewayMessagesCandidates(ctx, &repo.group.ID, PlatformAnthropic, nil)
+	require.NoError(t, err)
+	require.Len(t, candidates, 1)
+	require.NotNil(t, candidates[0].gatewayMessagesView)
+	require.True(t, gateway.isAccountSchedulableForSelection(&candidates[0]))
+
+	repo.account.Extra = map[string]any{ProviderHoldExtraKey: map[string]any{"reason": "manual"}}
+	heldCandidates, err := gateway.appendGatewayMessagesCandidates(ctx, &repo.group.ID, PlatformAnthropic, nil)
+	require.NoError(t, err)
+	require.Empty(t, heldCandidates)
+	_, err = gateway.hydrateSelectedAccount(ctx, &candidates[0])
+	require.Error(t, err)
+
+	delete(repo.account.Extra, ProviderHoldExtraKey)
+	restored, err := gateway.appendGatewayMessagesCandidates(ctx, &repo.group.ID, PlatformAnthropic, nil)
+	require.NoError(t, err)
+	require.Len(t, restored, 1)
+	require.True(t, gateway.isAccountSchedulableForSelection(&restored[0]))
+}
+
 func TestGatewayProtocolMessagesCandidateSourceRefreshesAfterWarmSnapshot(t *testing.T) {
 	base, ctx := gatewayProtocolFixture(PlatformAnthropic)
 	repo := &gatewayMessagesCandidateRepo{gatewayProtocolAdmissionRepo: base}

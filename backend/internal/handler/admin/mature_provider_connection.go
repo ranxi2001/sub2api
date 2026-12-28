@@ -38,6 +38,12 @@ func (h *ChannelHandler) SetMatureProviderDependencies(encryptor service.SecretE
 }
 
 func (h *ChannelHandler) encryptMatureProviderInput(in *service.MatureProviderInput) error {
+	if in.AuthMode == service.MatureProviderAuthModeKey {
+		if in.Account != "" || in.UserID != "" || in.Password != "" || in.AccessToken != "" || in.RefreshToken != "" || in.TokenType != "" {
+			return service.ErrMatureProviderValidation
+		}
+		return nil
+	}
 	if in.AuthMode == service.MatureProviderAuthModeKeyProbe {
 		// key_probe records never hold a credential; a credential field sent
 		// with this mode is a client bug, not something to store silently.
@@ -128,7 +134,11 @@ func (h *ChannelHandler) refreshMatureProvider(ctx context.Context, id, revision
 	if err != nil {
 		return nil, err
 	}
-	if current, getErr := r.GetMatureProvider(ctx, id); getErr == nil && current.AuthMode == service.MatureProviderAuthModeKeyProbe {
+	current, getErr := r.GetMatureProvider(ctx, id)
+	if getErr == nil && current.AuthMode == service.MatureProviderAuthModeKey {
+		return h.refreshKeyMatureProvider(ctx, r, current, revision)
+	}
+	if getErr == nil && current.AuthMode == service.MatureProviderAuthModeKeyProbe {
 		// Refreshing a key_probe provider re-derives its balance from member
 		// account snapshots. It must not fall into the credential session
 		// path, which would demand a cipher this mode never has.
