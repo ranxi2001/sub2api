@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"math/rand/v2"
 	"sync/atomic"
 	"time"
 
@@ -12,7 +13,7 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
-const BalanceSettlementBatchSize = 256
+const BalanceSettlementBatchSize = 64
 const balanceSettlementPoll = 250 * time.Millisecond
 
 type BalanceSettlementBatch struct {
@@ -141,6 +142,7 @@ func (p *UsageRecordWorkerPool) startBalanceSettlements(ctx context.Context, cfg
 		timer := time.NewTimer(0)
 		defer timer.Stop()
 		var lastWarning time.Time
+		var backoff time.Duration
 		for {
 			select {
 			case <-ctx.Done():
@@ -166,9 +168,21 @@ func (p *UsageRecordWorkerPool) startBalanceSettlements(ctx context.Context, cfg
 				// Align polling across gateways. The transaction lock elects one
 				// writer per overlapping poll, without a long-lived SQL connection.
 				next := time.Now().Truncate(balanceSettlementPoll).Add(balanceSettlementPoll)
-				if err == nil && batch.Selected == BalanceSettlementBatchSize {
-					// Drain immediately. Never switch every hot request to a synchronous debit.
-					next = time.Now()
+				if err != nil || batch.Deferred > 0 {
+					// Sleep outside the transaction. Skip at least one poll and
+					// desynchronize gateways even if the retry write rolled back.
+					if backoff == 0 {
+						backoff = balanceSettlementPoll
+					} else {
+						backoff = min(2*time.Second, 2*backoff)
+					}
+					next = time.Now().Add(backoff + rand.N(backoff))
+				} else {
+					backoff = 0
+					if batch.Selected == BalanceSettlementBatchSize {
+						// Drain immediately. Never switch every hot request to a synchronous debit.
+						next = time.Now()
+					}
 				}
 				if ctx.Err() == nil && time.Since(lastWarning) >= 10*time.Second {
 					if err != nil {

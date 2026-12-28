@@ -104,8 +104,42 @@ func TestBillingLockTimeoutLeakRegression(t *testing.T) {
 		require.Equal(t, requests, logs, "every successful request must leave a usage row")
 		require.Equal(t, requests, pending)
 
-		require.NoError(t, holder.Rollback())
+		// Sequence increments survive savepoint rollbacks. Count attempts
+		// without relying on timing to detect recursive lock retries.
+		_, err = db.ExecContext(ctx, `CREATE SEQUENCE debit_attempts;
+            CREATE FUNCTION count_attempt() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN PERFORM nextval('debit_attempts'); RETURN NULL; END $$;
+            CREATE TRIGGER count_attempt BEFORE UPDATE OF balance ON users
+            FOR EACH STATEMENT EXECUTE FUNCTION count_attempt()`)
+		require.NoError(t, err)
 		batch, err := repo.FlushBalanceSettlements(ctx)
+		require.NoError(t, err)
+		require.Equal(t, requests, batch.Deferred)
+		require.Empty(t, batch.Results)
+		var attempts int
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT last_value FROM debit_attempts`).Scan(&attempts))
+		require.Equal(t, 1, attempts)
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*) FROM billing_balance_settlements
+            WHERE attempts=1 AND available_at>now()`).Scan(&pending))
+		require.Equal(t, requests, pending)
+		// A new request can still enqueue under the hot lock and make
+		// progress in its own transaction while the first batch backs off.
+		cmd.RequestID, usage.RequestID = "next-batch", "next-batch"
+		got, err := repo.ApplyUsage(ctx, &cmd, &usage)
+		require.NoError(t, err)
+		require.True(t, got.Result.BalanceQueued)
+		require.NoError(t, holder.Rollback())
+		batch, err = repo.FlushBalanceSettlements(ctx)
+		require.NoError(t, err)
+		require.Equal(t, 1, batch.Selected)
+		require.Zero(t, batch.Deferred)
+		batch, err = repo.FlushBalanceSettlements(ctx)
+		require.NoError(t, err)
+		require.Zero(t, batch.Selected)
+		require.Eventually(t, func() bool {
+			return db.QueryRowContext(ctx, `SELECT count(*) FROM billing_balance_settlements WHERE available_at<=now()`).Scan(&pending) == nil && pending == requests
+		}, 4*time.Second, 25*time.Millisecond)
+		batch, err = repo.FlushBalanceSettlements(ctx)
 		require.NoError(t, err)
 		require.Equal(t, requests, batch.Selected)
 		require.Zero(t, batch.Deferred)
@@ -114,10 +148,10 @@ func TestBillingLockTimeoutLeakRegression(t *testing.T) {
 			`SELECT (SELECT count(*) FROM usage_billing_quotes WHERE debited_user_id=$1 AND wallet_debit=0.01),
 			        (SELECT count(*) FROM billing_balance_settlements WHERE user_id=$1)`,
 			cmd.UserID).Scan(&receipts, &pending))
-		require.Equal(t, requests, receipts)
+		require.Equal(t, requests+1, receipts)
 		require.Zero(t, pending)
 		var balance string
 		require.NoError(t, db.QueryRowContext(ctx, "SELECT balance::text FROM users WHERE id=$1", cmd.UserID).Scan(&balance))
-		require.Equal(t, "99.36000000", balance, "64 x 0.01 must be deducted exactly once")
+		require.Equal(t, "99.35000000", balance, "65 x 0.01 must be deducted exactly once")
 	})
 }

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -187,8 +188,8 @@ func TestSecurityPenaltyConfigCacheCopiesAndExpiry(t *testing.T) {
 	require.NoError(t, err)
 	entry := s.cachedPtr.Load()
 	require.NotNil(t, entry)
-	require.False(t, entry.expires.Before(before.Add(time.Second)))
-	require.False(t, entry.expires.After(time.Now().Add(time.Second)))
+	require.False(t, entry.expires.Before(before.Add(penaltyConfigTTL)))
+	require.False(t, entry.expires.After(time.Now().Add(penaltyConfigTTL)))
 	// Keep scheduler pauses out of the independent copy-isolation assertions.
 	s.cachedPtr.Store(&securityPenaltyCacheEntry{cfg: entry.cfg, expires: time.Now().Add(time.Hour)})
 	want := v1
@@ -249,6 +250,9 @@ func TestSecurityPenaltyConfigRefreshFailuresAreNotCached(t *testing.T) {
 				return valid, nil
 			}}, nil)
 			expired := &securityPenaltyCacheEntry{cfg: penaltyTestConfig(), expires: time.Now().Add(-time.Second)}
+			if tc.err != nil {
+				expired.expires = time.Now().Add(-penaltyConfigMaxStale)
+			}
 			s.cachedPtr.Store(expired)
 			got, err := s.GetConfig(t.Context())
 			require.Error(t, err)
@@ -333,4 +337,52 @@ func TestSecurityPenaltyConfigPreservesEmptyScopeJSON(t *testing.T) {
 		require.Contains(t, string(raw), `"group_ids":[]`)
 		require.Contains(t, string(raw), `"exempt_user_ids":[]`)
 	}
+}
+
+func TestSecurityPenaltyConfigStaleOnReadError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		failure := errors.New("storage offline")
+		var values map[string]string
+		calls := 0
+		s := NewSecurityPenaltyService(nil, &securityPenaltyConfigSettings{read: func(context.Context) (map[string]string, error) {
+			calls++
+			if values == nil {
+				return nil, failure
+			}
+			return values, nil
+		}}, nil)
+		_, err := s.GetConfig(ctx)
+		require.ErrorIs(t, err, failure, "cold start")
+		cfg := penaltyTestConfig()
+		values = securityPenaltyConfigValues(t, cfg)
+		fresh, err := s.GetConfig(ctx)
+		require.NoError(t, err)
+		values = nil
+		time.Sleep(penaltyConfigTTL)
+		stale, err := s.GetConfig(ctx)
+		require.NoError(t, err)
+		require.Equal(t, fresh, stale)
+		require.True(t, stale.Applies(7))
+		require.False(t, stale.Applies(8))
+		stale.trustedUserIDs[0] = 7
+		again, err := s.GetConfig(ctx)
+		require.NoError(t, err)
+		require.Equal(t, fresh, again)
+		require.Equal(t, 3, calls)
+		time.Sleep(penaltyConfigMaxStale - time.Millisecond)
+		_, err = s.GetConfig(ctx)
+		require.NoError(t, err)
+		require.EqualValues(t, 2, s.staleRefreshes.Load())
+		time.Sleep(time.Millisecond)
+		_, err = s.GetConfig(ctx)
+		require.ErrorIs(t, err, failure, "retry window must not extend stale lifetime")
+		cfg.Enabled = false
+		cfg.Version++
+		values = securityPenaltyConfigValues(t, cfg)
+		recovered, err := s.GetConfig(ctx)
+		require.NoError(t, err)
+		require.Equal(t, cfg.Version, recovered.Version)
+		require.False(t, recovered.Applies(7))
+	})
 }

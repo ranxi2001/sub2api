@@ -251,14 +251,15 @@ func TestBalanceSettlementBoundedAdmission(t *testing.T) {
 	repo.EnableBalanceMerge(service.BalanceMergeScope{Users: map[int64]bool{cmd.UserID: true}})
 	cmd.BalanceCost, cmd.APIKeyQuotaCost, usage.ActualCost = 0.01, 0, 0.01
 	cmd.QuotedActualCost = &cmd.BalanceCost
-	for i := range service.BalanceSettlementBatchSize + 1 {
+	const events = 257
+	for i := range events {
 		cmd.RequestID = fmt.Sprintf("pending-%d", i)
 		usage.RequestID = cmd.RequestID
 		got, err := repo.ApplyUsage(ctx, &cmd, &usage)
 		require.NoError(t, err)
 		require.True(t, got.Result.BalanceQueued)
 	}
-	for _, want := range []int{257, 1, 0} {
+	for want := events; ; want = max(0, want-service.BalanceSettlementBatchSize) {
 		var rows, total int
 		require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*),sum(event_count) FROM billing_balance_pending WHERE user_id=$1`, cmd.UserID).Scan(&rows, &total))
 		require.LessOrEqual(t, rows, 128)
@@ -269,6 +270,9 @@ func TestBalanceSettlementBoundedAdmission(t *testing.T) {
 		batch, err := repo.FlushBalanceSettlements(ctx)
 		require.NoError(t, err)
 		require.Equal(t, min(want, service.BalanceSettlementBatchSize), batch.Selected)
+		if want == 0 {
+			break
+		}
 		require.Zero(t, batch.Deferred)
 	}
 }
