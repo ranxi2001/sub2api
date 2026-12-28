@@ -34,7 +34,7 @@ func TestSupplierPricingPostgres(t *testing.T) {
     INSERT INTO accounts(id,name,supplier_id,platform,type) VALUES(11,'mine',42,'openai','oauth'),(12,'private',43,'openai','oauth');
     UPDATE accounts SET supplier_review_status='approved',schedulable=true WHERE id=11;
     INSERT INTO account_groups VALUES(11,7)`)
-	ddl, err := migrations.FS.ReadFile("463_supplier_rate_acceptance_catalog.sql")
+	ddl, err := migrations.FS.ReadFile("465_supplier_rate_acceptance_catalog.sql")
 	require.NoError(t, err)
 	exec(string(ddl))
 	exec(`UPDATE accounts SET credentials='{"plan_type":"pro","access_token":"old"}' WHERE id=11`)

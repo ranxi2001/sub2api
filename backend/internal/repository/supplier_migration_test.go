@@ -44,7 +44,7 @@ func TestSupplierControlsMigration(t *testing.T) {
 }
 
 func TestSupplierRateAcceptanceCatalogMigration(t *testing.T) {
-	const file = "463_supplier_rate_acceptance_catalog.sql"
+	const file = "465_supplier_rate_acceptance_catalog.sql"
 	data, err := migrations.FS.ReadFile(file)
 	require.NoError(t, err)
 	_, err = validateMigrationExecutionMode(file, string(data))
