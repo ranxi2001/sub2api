@@ -118,6 +118,12 @@ func (r *usageBillingRepository) flushBalanceSettlements(ctx context.Context, us
 	if _, err = tx.ExecContext(ctx, "SET LOCAL lock_timeout='100ms'"); err != nil {
 		return empty, err
 	}
+	// The worker commits after at most 64 events, hence at most 64
+	// distinct wallet rows. Preserve the single-wallet admission window.
+	limit := service.BalanceSettlementBatchSize
+	if userID != 0 {
+		limit = 256
+	}
 	var ids pq.Int64Array
 	var batch service.BalanceSettlementBatch
 	err = tx.QueryRowContext(ctx, `SELECT array_agg(id ORDER BY user_id,id),
@@ -125,7 +131,7 @@ func (r *usageBillingRepository) flushBalanceSettlements(ctx context.Context, us
         FROM (SELECT id,user_id,created_at FROM billing_balance_settlements
         WHERE available_at<=now() AND ($2::bigint=0 OR user_id=$2)
         ORDER BY available_at,id LIMIT $1 FOR UPDATE SKIP LOCKED) ready`,
-		service.BalanceSettlementBatchSize, userID).Scan(&ids, &batch.OldestAgeSeconds)
+		limit, userID).Scan(&ids, &batch.OldestAgeSeconds)
 	if err != nil || len(ids) == 0 {
 		return empty, err
 	}
@@ -164,13 +170,17 @@ func settleBalanceGroup(ctx context.Context, tx *sql.Tx, ids []int64, batch *ser
 			batch.Results = append(batch.Results, results...)
 			return nil
 		}
+		// A hot wallet can span every half. Do not spend the poison
+		// isolation budget repeatedly waiting on the same lock.
+		var state interface{ SQLState() string }
+		locked := errors.As(err, &state) && state.SQLState() == "55P03"
 		if _, err = tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT wallet_batch"); err != nil {
 			return err
 		}
 		if _, err = tx.ExecContext(ctx, "RELEASE SAVEPOINT wallet_batch"); err != nil {
 			return err
 		}
-		if len(ids) > 1 {
+		if !locked && len(ids) > 1 {
 			half := len(ids) / 2
 			if err = settleBalanceGroup(ctx, tx, ids[:half], batch, budget); err != nil {
 				return err
@@ -179,7 +189,7 @@ func settleBalanceGroup(ctx context.Context, tx *sql.Tx, ids []int64, batch *ser
 		}
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE billing_balance_settlements SET attempts=attempts+1,
-        available_at=clock_timestamp() + interval '1 second' * (1 << least(attempts,8))
+        available_at=clock_timestamp() + interval '1 second' * (1 << least(attempts,8)) + random() * interval '500 milliseconds'
         WHERE id=ANY($1::bigint[])`, pq.Array(ids))
 	batch.Deferred += len(ids)
 	return err

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -97,9 +98,20 @@ type SecurityPenaltyAdmission struct {
 	TargetGroupID *int64
 }
 
+const (
+	penaltyConfigTTL      = 5 * time.Second
+	penaltyConfigMaxStale = 20 * time.Minute
+	penaltyConfigRetry    = time.Second
+)
+
 type securityPenaltyCacheEntry struct {
+	retryAt time.Time
 	cfg     SecurityPenaltyConfig
 	expires time.Time
+}
+
+func (e *securityPenaltyCacheEntry) usable(now time.Time) bool {
+	return e != nil && (now.Before(e.expires) || now.Before(e.retryAt))
 }
 
 var errSecurityPenaltyConfigSuperseded = errors.New("security penalty config refresh superseded")
@@ -111,6 +123,7 @@ type SecurityPenaltyService struct {
 	cacheGeneration uint64
 	cachedPtr       atomic.Pointer[securityPenaltyCacheEntry]
 	refreshSF       singleflight.Group
+	staleRefreshes  atomic.Uint64
 }
 
 func NewSecurityPenaltyService(db *sql.DB, settings SettingRepository, keys *APIKeyService) *SecurityPenaltyService {
@@ -126,7 +139,7 @@ func (s *SecurityPenaltyService) GetConfig(ctx context.Context) (SecurityPenalty
 		return DefaultSecurityPenaltyConfig(), nil
 	}
 	for {
-		if entry := s.cachedPtr.Load(); entry != nil && time.Now().Before(entry.expires) {
+		if entry := s.cachedPtr.Load(); entry.usable(time.Now()) {
 			return cloneSecurityPenaltyConfig(entry.cfg), nil
 		}
 		if err := ctx.Err(); err != nil {
@@ -142,14 +155,30 @@ func (s *SecurityPenaltyService) GetConfig(ctx context.Context) (SecurityPenalty
 				s.cacheMu.Unlock()
 				return nil, errSecurityPenaltyConfigSuperseded
 			}
-			if entry := s.cachedPtr.Load(); entry != nil && time.Now().Before(entry.expires) {
+			if entry := s.cachedPtr.Load(); entry.usable(time.Now()) {
 				s.cacheMu.Unlock()
 				return entry.cfg, nil
 			}
 			s.cacheMu.Unlock()
 			values, err := s.settings.GetMultiple(ctx, []string{SettingKeySecurityPenalty, SettingKeyRiskControlEnabled, SettingKeyCyberPolicyUserAllowlist})
 			if err != nil {
-				return nil, err
+				// Only storage failures qualify. Invalid settings still fail closed.
+				s.cacheMu.Lock()
+				defer s.cacheMu.Unlock()
+				if generation != s.cacheGeneration {
+					return nil, errSecurityPenaltyConfigSuperseded
+				}
+				entry := s.cachedPtr.Load()
+				now := time.Now()
+				if entry == nil || !now.Before(entry.expires.Add(penaltyConfigMaxStale)) {
+					return nil, err
+				}
+				// Never move the original expiry, including on repeated failures.
+				stale := *entry
+				stale.retryAt = now.Add(min(penaltyConfigRetry, penaltyConfigMaxStale-now.Sub(entry.expires)))
+				s.cachedPtr.Store(&stale)
+				slog.Warn("security_penalty.config_stale", "stale_ms", now.Sub(entry.expires).Milliseconds(), "max_stale_ms", penaltyConfigMaxStale.Milliseconds(), "fallback_total", s.staleRefreshes.Add(1))
+				return stale.cfg, nil
 			}
 			cfg := DefaultSecurityPenaltyConfig()
 			if raw := values[SettingKeySecurityPenalty]; raw != "" {
@@ -176,7 +205,7 @@ func (s *SecurityPenaltyService) GetConfig(ctx context.Context) (SecurityPenalty
 			}
 			s.cachedPtr.Store(&securityPenaltyCacheEntry{
 				cfg:     cfg,
-				expires: time.Now().Add(time.Second),
+				expires: time.Now().Add(penaltyConfigTTL),
 			})
 			return cfg, nil
 		})
