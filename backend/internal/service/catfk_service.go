@@ -3,7 +3,9 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -378,14 +380,18 @@ func (service *CatfkService) credit(ctx context.Context, userID int64, shopURL, 
 	var amount float64
 	for _, card := range cards {
 		code, err := service.redeem.redeemRepo.GetByCode(txCtx, strings.TrimSpace(card))
-		if err != nil || code == nil || !code.CanUse() || code.Type != RedeemTypeBalance || code.Value <= 0 {
+		if err != nil || code == nil || code.Type != RedeemTypeBalance || code.Value <= 0 || slices.Contains(codeIDs, code.ID) {
 			return errCatfkUpstream
 		}
-		if err := service.redeem.applyRedeemTx(txCtx, userID, code); err != nil {
+		if code.CanUse() {
+			if err := service.redeem.applyRedeemTx(txCtx, userID, code); err != nil {
+				return errCatfkUpstream
+			}
+			codes = append(codes, code)
+		} else if !catfkRedeemedByBuyer(txCtx, tx.Client(), userID, trade, code) {
 			return errCatfkUpstream
 		}
 		amount += code.Value
-		codes = append(codes, code)
 		codeIDs = append(codeIDs, code.ID)
 	}
 	if _, err := tx.Client().ExecContext(txCtx, `UPDATE catfk_orders SET amount=$1,receipt_redeem_ids=$3 WHERE trade_no=$2`, amount, trade, pq.Array(codeIDs)); err != nil {
@@ -398,6 +404,25 @@ func (service *CatfkService) credit(ctx context.Context, userID int64, shopURL, 
 		service.redeem.afterRedeem(ctx, userID, code)
 	}
 	return nil
+}
+
+// catfkRedeemedByBuyer reports whether the buyer already redeemed this delivered
+// card by hand, so the order can be closed without crediting it again. A card
+// used before the order existed, or already linked to another order, was never
+// delivered for this payment and must stay open for review.
+func catfkRedeemedByBuyer(ctx context.Context, client *dbent.Client, userID int64, trade string, code *RedeemCode) bool {
+	if !code.IsUsed() || code.UsedBy == nil || *code.UsedBy != userID || code.UsedAt == nil {
+		return false
+	}
+	rows, err := client.QueryContext(ctx, `SELECT 1 FROM catfk_orders WHERE trade_no=$1 AND created_at <= $2
+		AND NOT EXISTS (SELECT 1 FROM catfk_orders other WHERE other.trade_no <> $1
+			AND REPLACE(REPLACE(CAST(other.receipt_redeem_ids AS TEXT), '{', ','), '}', ',') LIKE $3)`,
+		trade, code.UsedAt.UTC(), fmt.Sprintf("%%,%d,%%", code.ID))
+	if err != nil {
+		return false
+	}
+	defer func() { _ = rows.Close() }()
+	return rows.Next()
 }
 
 // A missing or malformed quote is unknown, never a fabricated zero payment.
