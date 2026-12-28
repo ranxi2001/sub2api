@@ -237,7 +237,7 @@
             @click="showTooltip($event, row)">
             <span class="flex items-center gap-1.5">
               <span class="font-medium text-green-600 dark:text-green-400">${{ row.actual_cost?.toFixed(6) || '0.000000' }}</span>
-              <span v-if="row.discount_original_rate != null" data-testid="usage-discount-marker" class="ml-1 inline-flex rounded bg-emerald-100 px-1 py-px text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">{{ t('usage.discountApplied', { original: formatMultiplier(row.rate_multiplier), original: formatMultiplier(row.discount_original_rate) }) }}</span>
+              <span v-if="row.discount_original_rate != null" data-testid="usage-discount-marker" class="ml-1 inline-flex rounded bg-emerald-100 px-1 py-px text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">{{ t('usage.discountApplied', { actual: formatMultiplier(row.rate_multiplier), original: formatMultiplier(row.discount_original_rate) }) }}</span>
               <span
                 v-if="showLongContextBadge && row.long_context_billing_applied"
                 data-testid="long-context-billing-marker"
