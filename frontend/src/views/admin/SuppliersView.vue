@@ -34,7 +34,14 @@
               <th>{{ t('common.status') }}</th><th>{{ t('common.actions') }}</th>
             </tr></thead>
             <tbody><tr v-for="item in suppliers ?? []" :key="item.id">
-              <td class="font-semibold">{{ item.name }}</td><td>{{ item.contact_name || '—' }}</td>
+              <td class="font-semibold">{{ item.name }}
+                <details v-if="accounts?.some(account => account.supplier_id === item.id)" class="text-xs font-normal">
+                  <summary class="cursor-pointer">{{ t('supplierPortal.rateState') }}</summary>
+                  <p v-for="account in accounts.filter(row => row.supplier_id === item.id)" :key="account.account_id">
+                    {{ account.account_name }} · {{ account.effective_rate ?? '—' }} · {{ t(`supplierPortal.rateSources.${account.rate_source}`) }} · {{ t(`supplierPortal.${account.pricing_status}`) }}
+                  </p>
+                </details>
+              </td><td>{{ item.contact_name || '—' }}</td>
               <td><span class="badge" :class="sourceColors[item.source]">{{ item.source ? t(`supplierPortal.sources.${item.source}`) : '—' }}</span></td>
               <td>{{ item.default_settlement_rate ?? '—' }}</td><td>{{ counts ? counts.get(item.id) ?? 0 : '—' }}</td>
               <td><span class="badge" :class="item.status === 'active' ? 'badge-success' : 'badge-gray'">{{ t(`supplierPortal.${item.status}`) }}</span></td>

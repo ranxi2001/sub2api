@@ -62,6 +62,11 @@ func RegisterAdminRoutes(
 		admin.PUT("/supplier-groups/:id", gin.HandlerFunc(stepUpAuth), h.Supplier.AdminGroup)
 		admin.GET("/supplier-accounts/pending", h.Supplier.ReviewQueue)
 		admin.POST("/supplier-accounts/:id/review", gin.HandlerFunc(stepUpAuth), h.Supplier.Review)
+		admin.GET("/supplier-rate-products", h.Supplier.AdminRateProducts)
+		admin.POST("/supplier-rate-products", gin.HandlerFunc(stepUpAuth), h.Supplier.SaveProduct)
+		admin.PUT("/supplier-rate-products/:id", gin.HandlerFunc(stepUpAuth), h.Supplier.SaveProduct)
+		admin.DELETE("/supplier-rate-products/:id", gin.HandlerFunc(stepUpAuth), h.Supplier.SaveProduct)
+		admin.PUT("/supplier-accounts/:id/product", gin.HandlerFunc(stepUpAuth), h.Supplier.AdminAssignRateProduct)
 	}
 	registerQQBotAdminRoutes(admin, h)
 	if h.Team != nil {

@@ -1,10 +1,10 @@
 <template>
-  <AppLayout>
+  <component :is="supplier ? 'section' : AppLayout" :class="{ 'flex h-[80vh] flex-col': supplier }">
     <TablePageLayout>
       <template #filters>
         <div ref="whitelistBatchStatusTarget" />
         <div class="flex flex-wrap-reverse items-start justify-between gap-3">
-          <AccountTableFilters
+          <AccountTableFilters :supplier="supplier"
             class="lg:w-auto lg:flex-1"
             v-model:searchQuery="params.search"
             :filters="params"
@@ -13,7 +13,8 @@
             @change="debouncedReload"
             @update:searchQuery="debouncedReload"
           />
-          <AccountTableActions
+          <button v-if="supplier" class="btn btn-primary" @click="showCreate = true">{{ t('admin.accounts.createAccount') }}</button>
+          <AccountTableActions v-else
             :loading="loading"
             @refresh="handleManualRefresh"
             @create="showCreate = true"
@@ -218,7 +219,7 @@
         </div>
       </template>
       <template #table>
-        <AccountBulkActionsBar
+        <AccountBulkActionsBar v-if="!supplier"
           :selected-ids="selIds"
           :total-results="pagination.total"
           :selecting-all="selectingAllResults"
@@ -268,6 +269,8 @@
             <span class="font-mono text-xs text-gray-500 dark:text-gray-400">#{{ value }}</span>
           </template>
           <template #cell-name="{ row, value }">
+            <span v-if="supplier">{{ value }}</span>
+            <template v-else>
             <UpstreamCostGuardStatus :extra="row.extra" :user-id="authStore.user?.id" />
             <a v-if="row.upstream_channel_binding" href="/admin/upstream-channels" class="block text-xs text-primary-600" data-testid="account-current-upstream">{{ row.upstream_channel_binding.channel ? `${row.upstream_channel_binding.channel.name} · ${row.upstream_channel_binding.channel.code}` : t('upstreamEntities.unbound') }}</a>
             <div class="flex flex-col">
@@ -312,6 +315,7 @@
               </span>
               <ExcelBPS403Badge :account="row" :groups="accountGroupsForRow(row)" :global-bps-enabled="appStore.cachedPublicSettings?.excel_bps_enabled !== false" />
             </div>
+            </template>
           </template>
           <template #cell-notes="{ value }">
             <span v-if="value" :title="value" class="block max-w-xs truncate text-sm text-gray-600 dark:text-gray-300">{{ value }}</span>
@@ -356,19 +360,26 @@
           </template>
           <template #cell-status="{ row }">
             <div class="flex items-center gap-1.5">
-              <AccountStatusIndicator :account="row" :global-bps-enabled="appStore.cachedPublicSettings?.excel_bps_enabled !== false" @show-temp-unsched="handleShowTempUnsched" />
+              <div v-if="supplier" class="space-y-1 text-sm">
+                <span>{{ t(`supplierPortal.${row.pricing_status ?? row.review_status}`) }}</span>
+                <p v-if="row.pricing_status !== 'accepted'" class="text-amber-700">{{ t('supplierPortal.pendingHint') }}</p>
+                <p><span v-if="row.supplier_rate_previous != null">{{ row.supplier_rate_previous }}× → </span>{{ row.applicable_rate ?? '—' }} · {{ t(`supplierPortal.rateSources.${row.rate_source ?? 'none'}`) }}</p>
+              </div>
+              <AccountStatusIndicator v-else :account="row" :global-bps-enabled="appStore.cachedPublicSettings?.excel_bps_enabled !== false" @show-temp-unsched="handleShowTempUnsched" />
+              <button v-if="supplier && row.pricing_status === 'awaiting_acceptance'" class="btn btn-primary px-2 py-1 text-xs" @click="acceptSupplierRate(row)">{{ t('supplierPortal.acceptRate') }}</button>
             </div>
           </template>
           <template #cell-schedulable="{ row }">
             <div class="flex flex-col items-start gap-1">
-              <SchedulableTimerControl v-if="authStore.isAdmin" :account-id="row.id" :account-name="row.name" :schedulable="row.schedulable" :switching="togglingSchedulableIds.has(row.id)" :can-manage-timers="authStore.isAdmin" :notice-user-id="authStore.user?.id" :refresh-key="timerRefreshKey" @executed="handleTimerExecuted" @toggle="handleToggleSchedulable(row)" />
-              <button type="button" role="switch" :aria-checked="row.schedulable" :aria-label="t('admin.accounts.schedulable')" @click="handleToggleSchedulable(row)" :disabled="togglingSchedulableIds.has(row.id)" class="relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus:ring-offset-dark-800" :class="[row.schedulable ? 'bg-primary-500 hover:bg-primary-600' : 'bg-gray-200 hover:bg-gray-300 dark:bg-dark-600 dark:hover:bg-dark-500']" :title="row.schedulable ? t('admin.accounts.schedulableEnabled') : t('admin.accounts.schedulableDisabled')">
+              <SchedulableTimerControl v-if="!supplier && authStore.isAdmin" :account-id="row.id" :account-name="row.name" :schedulable="row.schedulable" :switching="togglingSchedulableIds.has(row.id)" :can-manage-timers="authStore.isAdmin" :notice-user-id="authStore.user?.id" :refresh-key="timerRefreshKey" @executed="handleTimerExecuted" @toggle="handleToggleSchedulable(row)" />
+              <button type="button" role="switch" :aria-checked="row.schedulable" :aria-label="t('admin.accounts.schedulable')" @click="handleToggleSchedulable(row)" :disabled="(supplier && (row.review_status !== 'approved' || !row.supplier_rate_accepted)) || togglingSchedulableIds.has(row.id)" class="relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus:ring-offset-dark-800" :class="[row.schedulable ? 'bg-primary-500 hover:bg-primary-600' : 'bg-gray-200 hover:bg-gray-300 dark:bg-dark-600 dark:hover:bg-dark-500']" :title="row.schedulable ? t('admin.accounts.schedulableEnabled') : t('admin.accounts.schedulableDisabled')">
                 <span class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out" :class="[row.schedulable ? 'translate-x-4' : 'translate-x-0']" />
               </button>
             </div>
           </template>
           <template #cell-performance="{ row }">
-            <AccountPerformanceCell :metrics="performanceMetrics[row.id]" :unavailable="performanceUnavailable" :can-configure="authStore.isAdmin" :notice-user-id="authStore.isAdmin ? authStore.user?.id : null" :upstream-error-threshold="performanceErrorThreshold" @configure="performanceAccount = row" />
+            <AccountPerformanceCell v-if="supplier" :metrics="row.performance" :unavailable="!row.performance" :can-configure="false" />
+            <AccountPerformanceCell v-else :metrics="performanceMetrics[row.id]" :unavailable="performanceUnavailable" :can-configure="authStore.isAdmin" :notice-user-id="authStore.isAdmin ? authStore.user?.id : null" :upstream-error-threshold="performanceErrorThreshold" @configure="performanceAccount = row" />
           </template>
           <template #cell-today_stats="{ row }">
             <AccountTodayStatsCell
@@ -388,7 +399,12 @@
             </div>
           </template>
           <template #cell-usage="{ row }">
-            <AccountUsageCell
+            <div v-if="supplier" class="space-y-1 text-xs tabular-nums">
+              <p>{{ t('supplierPortal.hourRequests') }}: {{ row.hour_requests }} · {{ row.hour_tokens }} {{ t('supplierPortal.tokens') }}</p>
+              <p>{{ t('supplierPortal.todayRequests') }}: {{ row.today_requests }}</p>
+              <p>{{ t('admin.accounts.stats.todayTokens') }}: {{ row.today_tokens }} · ${{ row.today_cost }}</p>
+            </div>
+            <AccountUsageCell v-else
               :account="row"
               :notice-user-id="authStore.isAdmin ? authStore.user?.id : null"
               :today-stats="todayStatsByAccountId[String(row.id)] ?? null"
@@ -461,7 +477,8 @@
             />
           </template>
           <template #cell-priority="{ row }">
-            <AccountPriorityCell
+            <span v-if="supplier">{{ row.priority }}</span>
+            <AccountPriorityCell v-else
               :account="row"
               @updated="handleAccountUpdated"
               @error="(message: string) => appStore.showError(message)"
@@ -517,7 +534,7 @@
           </template>
           <template #cell-actions="{ row }">
             <div class="flex items-center gap-1">
-              <div v-if="authStore.isAdmin && row.type === 'gateway'" class="flex items-center gap-1">
+              <div v-if="!supplier && authStore.isAdmin && row.type === 'gateway'" class="flex items-center gap-1">
                 <button type="button" class="rounded-lg p-1.5 text-xs text-emerald-600 disabled:opacity-50"
                   data-testid="gateway-sync-saved" :disabled="gatewayModelSyncIds.has(row.id)" @click="syncGatewayModels(row)">
                   {{ t(gatewayModelSyncIds.has(row.id) ? 'admin.accounts.syncUpstreamModelsLoading' : 'admin.accounts.syncUpstreamModels') }}
@@ -532,7 +549,11 @@
                 <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" /></svg>
                 <span class="text-xs">{{ t('common.delete') }}</span>
               </button>
-              <button @click="openMenu(row, $event)" class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-dark-700 dark:hover:text-white">
+              <details v-if="supplier"><summary class="cursor-pointer text-xs">{{ t('common.more') }}</summary>
+                <button class="btn btn-secondary text-xs" @click="handleViewStats(row)">{{ t('admin.accounts.usageStatistics') }}</button>
+              </details>
+              <button v-if="supplier" class="btn btn-secondary text-xs" @click="handleTest(row)">{{ t('admin.accounts.testAccountConnection') }}</button>
+              <button v-else @click="openMenu(row, $event)" class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-dark-700 dark:hover:text-white">
                 <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 12a.75.75 0 11-1.5 0 .75.75 0 011.5 0zM12.75 12a.75.75 0 11-1.5 0 .75.75 0 011.5 0zM18.75 12a.75.75 0 11-1.5 0 .75.75 0 011.5 0z" /></svg>
                 <span class="text-xs">{{ t('common.more') }}</span>
               </button>
@@ -543,15 +564,20 @@
       </template>
       <template #pagination><Pagination v-if="pagination.total > 0" :page="pagination.page" :total="pagination.total" :page-size="pagination.page_size" @update:page="handlePageChange" @update:pageSize="handlePageSizeChange" /></template>
     </TablePageLayout>
+    <template v-if="!supplier">
     <NewAPIUpstreamConfigDialog v-if="authStore.isAdmin" :show="newAPIConfigAccount !== null" :account="newAPIConfigAccount" @close="newAPIConfigAccount = null" @saved="reload" />
     <BaseDialog :show="showUpstreamPools" :title="t('upstreamPools.upstreamAccountsAndSharedConcurrency')" width="full" @close="showUpstreamPools = false">
       <UpstreamPools v-if="showUpstreamPools && authStore.isAdmin" ref="upstreamPools" :user-id="authStore.user?.id" in-dialog @changed="reload" />
     </BaseDialog>
-    <CreateAccountModal :show="showCreate" :proxies="proxies" :proxies-loading="proxiesLoading" :proxies-load-error="proxiesLoadError" :groups="groups" @retry-proxies="retryProxyCatalog" @close="showCreate = false" @created="handleAccountsCreated" @start-pool="startPoolImport" />
-    <EditAccountModal :show="showEdit" :account="edAcc" :proxies="proxies" :proxies-loading="proxiesLoading" :proxies-load-error="proxiesLoadError" :groups="groups" @retry-proxies="retryProxyCatalog" @close="showEdit = false" @updated="handleAccountUpdated" />
+    </template>
+    <CreateAccountModal :supplier="supplier" :show="showCreate" :proxies="proxies" :proxies-loading="proxiesLoading" :proxies-load-error="proxiesLoadError" :groups="groups" @retry-proxies="retryProxyCatalog" @close="showCreate = false" @created="handleAccountsCreated" @start-pool="startPoolImport" />
+    <EditAccountModal :supplier="supplier" :show="showEdit" :account="edAcc" :proxies="proxies" :proxies-loading="proxiesLoading" :proxies-load-error="proxiesLoadError" :groups="groups" @retry-proxies="retryProxyCatalog" @close="showEdit = false" @updated="handleAccountUpdated" />
+    <template v-if="!supplier">
     <ReAuthAccountModal :show="showReAuth" :account="reAuthAcc" @close="closeReAuthModal" @reauthorized="handleAccountUpdated" />
-    <AccountTestModal :show="showTest" :account="testingAcc" @close="closeTestModal" @tested="reload" />
-    <AccountStatsModal :show="showStats" :account="statsAcc" @close="closeStatsModal" />
+    </template>
+    <AccountTestModal :supplier="supplier" :show="showTest" :account="testingAcc" @close="closeTestModal" @tested="reload" />
+    <AccountStatsModal :supplier="supplier" :show="showStats" :account="statsAcc" @close="closeStatsModal" />
+    <template v-if="!supplier">
     <IQTestModal :show="showIQTest" :account="iqTestingAcc" :accounts="accounts" @close="closeIQTestModal" />
     <ScheduledTestsPanel :show="showSchedulePanel" :account-id="scheduleAcc?.id ?? null" :model-options="scheduleModelOptions" @close="closeSchedulePanel" />
     <AccountActionMenu :show="menu.show" :account="menu.acc" :anchor-rect="menu.anchorRect" @close="menu.show = false" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @iq-test="handleIQTest" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" />
@@ -573,7 +599,9 @@
       @whitelists-saved="reload"
     />
     <TempUnschedStatusModal :show="showTempUnsched" :account="tempUnschedAcc" @close="showTempUnsched = false" @reset="handleTempUnschedReset" />
+    </template>
     <ConfirmDialog :show="showDeleteDialog" :title="t('admin.accounts.deleteAccount')" :message="t('admin.accounts.deleteConfirm', { name: deletingAcc?.name })" :confirm-text="t('common.delete')" :cancel-text="t('common.cancel')" :danger="true" @confirm="confirmDelete" @cancel="showDeleteDialog = false" />
+    <template v-if="!supplier">
     <ConfirmDialog :show="showCreateShadowDialog" :title="t('admin.accounts.createSparkShadow')" :message="t('admin.accounts.createSparkShadowConfirm', { name: creatingShadowAcc?.name })" @confirm="confirmCreateSparkShadow" @cancel="showCreateShadowDialog = false" />
     <ConfirmDialog :show="showExportDataDialog" :title="t('admin.accounts.dataExport')" :message="t('admin.accounts.dataExportConfirmMessage')" :confirm-text="t('admin.accounts.dataExportConfirm')" :cancel-text="t('common.cancel')" @confirm="handleExportData" @cancel="showExportDataDialog = false">
       <label v-if="authStore.isAdmin" class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
@@ -586,10 +614,13 @@
     <TotpStepUpDialog :controller="accountExportStepUp" />
     <AccountPerformanceDialog v-if="performanceAccount" :key="performanceAccount.id" :account-id="performanceAccount.id" :account-name="performanceAccount.name" :notice-user-id="authStore.isAdmin ? authStore.user?.id : null" :upstream-error-threshold="performanceErrorThreshold" @close="performanceAccount = null" @updated="refreshPerformance" />
     <BulkExport2FADialog v-if="authStore.isAdmin && export2faIds.length" :account-ids="export2faIds" @close="export2faIds = []" />
-  </AppLayout>
+    </template>
+  </component>
 </template>
 
 <script setup lang="ts">
+import { supplierAccounts } from '@/api/supplierAccounts'
+const { supplier = false, initialSearch = '' } = defineProps<{ supplier?: boolean; initialSearch?: string }>()
 import UpstreamPools from '@/components/admin/operations/UpstreamPools.vue'
 import UpstreamCostGuardStatus from '@/components/account/UpstreamCostGuardStatus.vue'
 import { isValidAccountCostMultiplier } from '@/utils/accountCost'
@@ -665,6 +696,7 @@ const concurrencyUpgradeEnabled = ref(false)
 let concurrencyUpgradeRequest = 0
 
 const loadConcurrencyUpgradeState = async () => {
+  if (supplier) return
   const request = ++concurrencyUpgradeRequest
   try {
     const capabilities = await adminAPI.accounts.getManagementCapabilities()
@@ -768,7 +800,7 @@ const loadProxies = async (): Promise<void> => {
   proxiesLoadError.value = false
   const seq = ++proxiesLoadSeq
   try {
-    const list: AccountProxy[] = await adminAPI.proxies.getAllWithCount()
+    const list: AccountProxy[] = supplier ? await supplierAccounts.proxies() : await adminAPI.proxies.getAllWithCount()
     if (!accountViewDisposed && seq > proxiesAppliedSeq) {
       proxiesAppliedSeq = seq
       proxies.value = list
@@ -855,7 +887,7 @@ const HIDDEN_COLUMNS_VERSION_KEY = 'account-hidden-columns-version'
 const HIDDEN_COLUMNS_CURRENT_VERSION = 'scheduler-score-hidden-by-default'
 
 // Account filter settings
-const ACCOUNT_FILTER_STORAGE_KEY = 'account-filter-values'
+const ACCOUNT_FILTER_STORAGE_KEY = supplier ? 'supplier-account-filter-values' : 'account-filter-values'
 type AccountFilterValues = {
   platform: string
   status: string
@@ -1143,6 +1175,7 @@ const queueBatchedUsage = (account: Account, options?: { force?: boolean }) => {
 }
 
 const refreshTodayStatsBatch = async () => {
+  if (supplier) return
   if (accountViewDisposed) return
   const ids = accounts.value.map(account => account.id)
   const context = JSON.stringify([accountListContextVersion, [...ids].sort((a, b) => a - b), pagination.page, params])
@@ -1378,13 +1411,13 @@ const {
   handlePageChange: baseHandlePageChange,
   handlePageSizeChange: baseHandlePageSizeChange
 } = useTableLoader<AccountListItem, any>({
-  fetchFn: adminAPI.accounts.list,
+  fetchFn: supplier ? supplierAccounts.list : adminAPI.accounts.list,
   initialParams: {
     ...loadInitialAccountFilterValues(),
     type: '',
     privacy_mode: '',
     group: '',
-    search: '',
+    search: initialSearch,
     lite: '1',
     include_scheduler_score: shouldIncludeSchedulerScore() ? '1' : '0',
     sort_by: sortState.sort_by,
@@ -1472,6 +1505,7 @@ const loadPerformanceErrorThreshold = async () => {
 let performanceAbort: AbortController | null = null
 let performanceRequest = 0
 const refreshPerformance = async () => {
+  if (supplier) return
   const ids = accounts.value.map(account => account.id)
   if (!isColumnVisible('performance') || !ids.length) return
   performanceAbort?.abort()
@@ -1609,6 +1643,7 @@ const applyUpstreamBillingRateSnapshots = async (
 }
 
 const refreshUpstreamBillingRates = async (force = false) => {
+  if (supplier) return
   if (accountViewDisposed || upstreamBillingRateRefreshing.value || loading.value || accounts.value.length === 0) return
   if (!force && (
     probingUpstreamBilling.size > 0 ||
@@ -1658,6 +1693,7 @@ const refreshUpstreamBillingRates = async (force = false) => {
 // Persisted metrics refresh independently of the optional whole-list refresh.
 // This reader never probes upstreams or enables model discovery.
 const refreshVisibleStats = () => {
+  if (supplier) return
   if (accountViewDisposed || document.hidden || loading.value || !accounts.value.length || isAnyModalOpen.value || menu.show || showAccountToolsDropdown.value || showAutoRefreshDropdown.value) return
   void refreshTodayStatsBatch()
   void refreshUpstreamBillingRates()
@@ -2292,6 +2328,10 @@ const allColumns = computed(() => {
     { key: 'notes', label: t('admin.accounts.columns.notes'), sortable: false },
     { key: 'actions', label: t('admin.accounts.columns.actions'), sortable: false }
   )
+  if (supplier) {
+    const keys = ['name', 'platform_type', 'capacity', 'status', 'schedulable', 'performance', 'usage', 'priority', 'created_at', 'actions']
+    return c.filter(column => keys.includes(column.key))
+  }
   return c
 })
 
@@ -2303,7 +2343,7 @@ const toggleableColumns = computed(() =>
 // Filtered columns based on visibility
 const cols = computed(() =>
   allColumns.value.filter(col =>
-    col.key === 'select' || col.key === 'name' || col.key === 'actions' || !hiddenColumns.has(col.key)
+    supplier || col.key === 'select' || col.key === 'name' || col.key === 'actions' || !hiddenColumns.has(col.key)
   )
 )
 
@@ -2312,7 +2352,7 @@ const loadAccountDetails = async (account: Pick<AccountListItem, 'id'>): Promise
   if (accountDetailLoading.has(account.id)) return null
   accountDetailLoading.add(account.id)
   try {
-    return await adminAPI.accounts.getById(account.id)
+    return await (supplier ? supplierAccounts.detail : adminAPI.accounts.getById)(account.id)
   } catch (error) {
     console.error('Failed to load account details:', error)
     appStore.showError(extractApiErrorMessage(error, t('common.error')))
@@ -2802,6 +2842,7 @@ const handleProbeUpstreamBilling = async (account: Account) => {
   }
 }
 const handleAccountUpdated = (updatedAccount: Account) => {
+  if (supplier) { reload(); return }
   patchAccountInList(updatedAccount)
   enterAutoRefreshSilentWindow()
 }
@@ -3060,13 +3101,23 @@ const confirmCreateSparkShadow = async () => {
   }
 }
 const handleDelete = (a: Account) => { deletingAcc.value = a; showDeleteDialog.value = true }
-const confirmDelete = async () => { if(!deletingAcc.value) return; try { await adminAPI.accounts.delete(deletingAcc.value.id); showDeleteDialog.value = false; deletingAcc.value = null; reload() } catch (error) { console.error('Failed to delete account:', error) } }
+const acceptSupplierRate = async (account: {id: number; rate_version: number}) => {
+  try {
+    await supplierAccounts.acceptRate(account)
+    appStore.showSuccess(t('supplierPortal.rateAccepted'))
+    reload()
+  } catch (error) {
+    console.error('Failed to accept supplier rate:', error)
+    appStore.showError(t('supplierPortal.error'))
+  }
+}
+const confirmDelete = async () => { if(!deletingAcc.value) return; try { await (supplier ? supplierAccounts.remove : adminAPI.accounts.delete)(deletingAcc.value.id); showDeleteDialog.value = false; deletingAcc.value = null; reload() } catch (error) { console.error('Failed to delete account:', error) } }
 const handleToggleSchedulable = async (a: Account) => {
   if (togglingSchedulableIds.has(a.id)) return
   const nextSchedulable = !a.schedulable
   togglingSchedulableIds.add(a.id)
   try {
-    const updated = await adminAPI.accounts.setSchedulable(a.id, nextSchedulable)
+    const updated = await (supplier ? supplierAccounts.schedule : adminAPI.accounts.setSchedulable)(a.id, nextSchedulable)
     timerRefreshKey.value++
     updateSchedulableInList([a.id], updated?.schedulable ?? nextSchedulable)
     enterAutoRefreshSilentWindow()
@@ -3135,6 +3186,7 @@ const handleClickOutside = (event: MouseEvent) => {
 }
 
 onMounted(async () => {
+  if (supplier) return load()
   if (typeof window !== 'undefined') {
     desktopViewportMediaQuery = window.matchMedia(desktopViewportQuery)
     isDesktopViewport.value = desktopViewportMediaQuery.matches

@@ -52,6 +52,10 @@ type supplierBoardAccount struct {
 	Schedulable    bool     `json:"schedulable"`
 	SupplierPaused bool     `json:"supplier_paused"`
 	EffectiveRate  *float64 `json:"effective_rate"`
+	RateSource     string   `json:"rate_source"`
+	PricingStatus  string   `json:"pricing_status"`
+	RateAccepted   bool     `json:"rate_accepted"`
+	ProductID      *int64   `json:"product_id"`
 	Reason         string   `json:"reason,omitempty"`
 }
 
@@ -63,11 +67,12 @@ type supplierBoardGroup struct {
 
 func (h *SupplierHandler) AdminBoard(c *gin.Context) {
 	rows, err := h.db.QueryContext(c.Request.Context(), `SELECT g.id,g.name,a.id,a.name,s.id,s.name,a.platform,a.status,a.schedulable,a.supplier_paused,
- CASE WHEN a.supplier_rate_override THEN a.rate_multiplier ELSE s.default_settlement_rate END,
- a.extra->'supplier_auto_bind'->'skipped'
+ CASE WHEN a.supplier_rate_source<>'none' THEN a.rate_multiplier END,a.supplier_rate_source,
+ CASE WHEN a.supplier_review_status='rejected' THEN 'rejected' WHEN a.supplier_rate_accepted THEN 'accepted' WHEN a.supplier_rate_source='none' THEN 'unpriced' ELSE 'awaiting_acceptance' END,
+ a.supplier_rate_accepted,a.supplier_product_id,a.extra->'supplier_auto_bind'->'skipped'
  FROM accounts a JOIN suppliers s ON s.id=a.supplier_id AND s.deleted_at IS NULL
  LEFT JOIN (account_groups ag JOIN groups g ON g.id=ag.group_id AND g.deleted_at IS NULL) ON ag.account_id=a.id
- WHERE a.deleted_at IS NULL AND (g.id IS NOT NULL OR a.supplier_review_status='approved') ORDER BY g.id,a.id`)
+	 WHERE a.deleted_at IS NULL ORDER BY g.id,a.id`)
 	if err != nil {
 		supplierError(c, err)
 		return
@@ -81,7 +86,7 @@ func (h *SupplierHandler) AdminBoard(c *gin.Context) {
 		var account supplierBoardAccount
 		var skipped []byte
 		if err = rows.Scan(&groupID, &groupName, &account.AccountID, &account.AccountName, &account.SupplierID, &account.SupplierName,
-			&account.Platform, &account.Status, &account.Schedulable, &account.SupplierPaused, &account.EffectiveRate, &skipped); err != nil {
+			&account.Platform, &account.Status, &account.Schedulable, &account.SupplierPaused, &account.EffectiveRate, &account.RateSource, &account.PricingStatus, &account.RateAccepted, &account.ProductID, &skipped); err != nil {
 			supplierError(c, err)
 			return
 		}

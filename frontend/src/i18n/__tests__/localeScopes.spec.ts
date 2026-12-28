@@ -25,6 +25,7 @@ describe('locale scope loading', () => {
       expect(resolveRouteLocaleScopes(path, false, false)).toEqual(['core', 'console'])
     }
     expect(resolveRouteLocaleScopes('/dashboard', true, true)).toEqual(['core', 'console', 'admin', 'supplier'])
+    expect(resolveRouteLocaleScopes("/supplier/accounts", true, false)).toEqual(["core", "console", "admin", "supplier"])
     expect(resolveRouteLocaleScopes('/register', false, false)).toEqual(['core', 'supplier'])
   })
 

@@ -28,6 +28,7 @@ type SupplierHandler struct {
 	probe       supplierModelProbe
 	concurrency *service.ConcurrencyService
 	ops         service.OpsRepository
+	performance func(context.Context, []int64) (map[int64]service.AccountPerformance, error)
 }
 
 func NewSupplierHandler(db *sql.DB) *SupplierHandler { return &SupplierHandler{db: db} }
@@ -96,8 +97,8 @@ const supplierCost = `COALESCE(u.account_stats_cost,usage_free_tier_quote(u.cust
 
 func (h *SupplierHandler) summary(c *gin.Context) (json.RawMessage, error) {
 	var data []byte
-	err := h.db.QueryRowContext(c.Request.Context(), `SELECT json_build_object('id',s.id,'name',s.name,'contact_name',s.contact_name,'contact_info',s.contact_info,'settlement_note',s.settlement_note,
- 'counts',(SELECT json_build_object('pending',COUNT(*) FILTER(WHERE supplier_review_status='pending'),'approved',COUNT(*) FILTER(WHERE supplier_review_status='approved'),'rejected',COUNT(*) FILTER(WHERE supplier_review_status='rejected')) FROM accounts WHERE supplier_id=s.id AND deleted_at IS NULL),
+	err := h.db.QueryRowContext(c.Request.Context(), `SELECT json_build_object('id',s.id,'name',s.name,'contact_name',s.contact_name,'contact_info',s.contact_info,'settlement_note',s.settlement_note,'status',s.status,'default_settlement_rate',s.default_settlement_rate,
+ 'counts',(SELECT json_build_object('accountCount',COUNT(*),'supplyingCount',COUNT(*) FILTER(WHERE schedulable AND status='active'),'paused',COUNT(*) FILTER(WHERE supplier_paused),'awaiting_acceptance',COUNT(*) FILTER(WHERE supplier_review_status='pending' AND supplier_rate_source<>'none'),'unpriced',COUNT(*) FILTER(WHERE supplier_review_status='pending' AND supplier_rate_source='none')) FROM accounts WHERE supplier_id=s.id AND deleted_at IS NULL),
  'today',(SELECT json_build_object('requests',COUNT(*),'accrued_amount',COALESCE(SUM(`+supplierCost+`),0)) FROM usage_logs u JOIN accounts a ON a.id=u.account_id WHERE a.supplier_id=s.id AND u.created_at>=CURRENT_DATE))
  FROM suppliers s WHERE s.id=$1 AND s.deleted_at IS NULL AND s.status='active'`, supplierID(c)).Scan(&data)
 	return data, err
@@ -119,7 +120,7 @@ func (h *SupplierHandler) Overview(c *gin.Context) {
 		supplierError(c, err)
 		return
 	}
-	rows, err := h.db.QueryContext(ctx, `SELECT id,platform FROM accounts WHERE deleted_at IS NULL ORDER BY platform`)
+	rows, err := h.db.QueryContext(ctx, `SELECT id,platform FROM accounts WHERE supplier_id=$1 AND deleted_at IS NULL ORDER BY platform`, supplierID(c))
 	if err != nil {
 		supplierError(c, err)
 		return
@@ -151,25 +152,17 @@ func (h *SupplierHandler) Overview(c *gin.Context) {
 	for _, id := range ids {
 		active[platforms[id]] += loads[id]
 	}
-	now := time.Now()
 	items := []gin.H{}
 	for platform, load := range active {
-		stats, err := h.ops.GetRealtimeTrafficSummary(ctx, &service.OpsDashboardFilter{Platform: platform, StartTime: now.Add(-time.Minute), EndTime: now})
+		var requests, tokens, hourRequests, hourTokens int64
+		err := h.db.QueryRowContext(ctx, `SELECT COUNT(*) FILTER(WHERE u.created_at>=NOW()-interval '1 minute'),COALESCE(SUM(u.input_tokens+u.output_tokens+u.cache_creation_tokens+u.cache_read_tokens) FILTER(WHERE u.created_at>=NOW()-interval '1 minute'),0),COUNT(*),COALESCE(SUM(u.input_tokens+u.output_tokens+u.cache_creation_tokens+u.cache_read_tokens),0) FROM usage_logs u JOIN accounts a ON u.account_id=a.id WHERE a.supplier_id=$1 AND a.platform=$2 AND a.deleted_at IS NULL AND u.created_at>=NOW()-interval '60 minutes'`, supplierID(c), platform).Scan(&requests, &tokens, &hourRequests, &hourTokens)
 		if err != nil {
 			supplierError(c, err)
 			return
 		}
-		items = append(items, gin.H{"platform": platform, "rpm": stats.QPS.Current * 60, "tpm": stats.TPS.Current * 60, "concurrency": load})
+		items = append(items, gin.H{"platform": platform, "rpm": requests, "tpm": tokens, "hour_requests": hourRequests, "hour_tokens": hourTokens, "concurrency": load})
 	}
 	c.JSON(200, gin.H{"profile": profile, "items": items})
-}
-
-func (h *SupplierHandler) Accounts(c *gin.Context) {
-	h.list(c, `SELECT a.id,a.name,a.platform,a.type,a.status,a.schedulable,a.supplier_review_status review_status,a.supplier_review_note review_note,
- CASE WHEN a.supplier_review_status='approved' THEN a.rate_multiplier END settlement_rate,a.supplier_declared_rate declared_rate,
- a.supply_allow_distillation_group,a.supply_forbid_distillation,a.supply_forbid_coding_annotation,
- COUNT(u.id) FILTER(WHERE u.created_at>=CURRENT_DATE) today_requests,COUNT(u.id) total_requests
- FROM accounts a LEFT JOIN usage_logs u ON u.account_id=a.id WHERE a.supplier_id=$1 AND a.deleted_at IS NULL GROUP BY a.id ORDER BY a.id DESC`, supplierID(c))
 }
 
 func (h *SupplierHandler) accountFilter(c *gin.Context) (int64, bool) {

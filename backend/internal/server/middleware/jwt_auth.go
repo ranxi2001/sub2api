@@ -83,7 +83,7 @@ func jwtAuth(
 			AbortWithError(c, 403, "SITE_ACCESS_DENIED", "This account does not belong to this site")
 			return
 		}
-		if user.SupplierID != nil && !strings.HasPrefix(c.FullPath(), "/api/v1/supplier/") && c.FullPath() != "/api/v1/auth/me" && c.FullPath() != "/api/v1/auth/logout" {
+		if user.SupplierID != nil && !supplierSelfRoute(c.FullPath()) {
 			AbortWithError(c, 403, "SUPPLIER_ONLY", "Supplier console required")
 			return
 		}
@@ -121,3 +121,14 @@ func jwtAuth(
 }
 
 // Deprecated: prefer GetAuthSubjectFromContext in auth_subject.go.
+
+func supplierSelfRoute(path string) bool {
+	if strings.HasPrefix(path, "/api/v1/supplier/") {
+		return true
+	}
+	switch strings.TrimPrefix(path, "/api/v1/") {
+	case "auth/me", "auth/logout", "user", "user/profile", "user/password", "user/security/summary", "user/security/events", "user/security/events/:id", "user/totp/status", "user/totp/verification-method", "user/totp/send-code", "user/totp/setup", "user/totp/enable", "user/totp/disable", "user/totp/step-up", "user/passkeys", "user/passkeys/register/begin", "user/passkeys/register/finish", "user/passkeys/:id":
+		return true
+	}
+	return false
+}

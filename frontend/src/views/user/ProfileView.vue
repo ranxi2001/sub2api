@@ -1,10 +1,14 @@
 <template>
-  <AppLayout>
+    <component :is="embedded ? 'div' : AppLayout">
     <div
       data-testid="profile-shell"
       class="mx-auto max-w-[950px] space-y-6"
     >
-      <ProfileInfoCard
+      <template v-if="embedded">
+        <ProfileAvatarCard :user="user" embedded />
+        <ProfileEditForm :initial-username="user?.username || ''" embedded />
+      </template>
+      <ProfileInfoCard v-else
         :user="user"
         :linuxdo-enabled="linuxdoOAuthEnabled"
         :dingtalk-enabled="dingtalkOAuthEnabled"
@@ -32,12 +36,12 @@
         </div>
       </div>
 
-      <ProfileQQBotCard />
+      <ProfileQQBotCard v-if="!embedded" />
       <SecurityRecords />
       <ProfilePasswordForm />
 
       <ProfileBalanceNotifyCard
-        v-if="user && balanceLowNotifyEnabled"
+        v-if="!embedded && user && balanceLowNotifyEnabled"
         :enabled="user.balance_notify_enabled ?? true"
         :threshold="user.balance_notify_threshold"
         :extra-emails="user.balance_notify_extra_emails ?? []"
@@ -48,7 +52,7 @@
       <ProfileTotpCard />
       <ProfilePasskeyCard :enabled="passkeyEnabled" />
     </div>
-  </AppLayout>
+    </component>
 </template>
 
 <script setup lang="ts">
@@ -57,6 +61,8 @@ import { useI18n } from 'vue-i18n'
 import { Icon } from '@/components/icons'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import ProfileBalanceNotifyCard from '@/components/user/profile/ProfileBalanceNotifyCard.vue'
+import ProfileAvatarCard from '@/components/user/profile/ProfileAvatarCard.vue'
+import ProfileEditForm from '@/components/user/profile/ProfileEditForm.vue'
 import ProfileInfoCard from '@/components/user/profile/ProfileInfoCard.vue'
 import ProfileQQBotCard from '@/components/user/profile/ProfileQQBotCard.vue'
 import SecurityRecords from '@/features/security-penalties/SecurityRecords.vue'
@@ -68,6 +74,7 @@ import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 
 const { t } = useI18n()
+const { embedded = false } = defineProps<{ embedded?: boolean }>()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const user = computed(() => authStore.user)

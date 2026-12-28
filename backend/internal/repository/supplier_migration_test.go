@@ -42,3 +42,22 @@ func TestSupplierControlsMigration(t *testing.T) {
 		require.Contains(t, source, clause)
 	}
 }
+
+func TestSupplierRateAcceptanceCatalogMigration(t *testing.T) {
+	const file = "465_supplier_rate_acceptance_catalog.sql"
+	data, err := migrations.FS.ReadFile(file)
+	require.NoError(t, err)
+	_, err = validateMigrationExecutionMode(file, string(data))
+	require.NoError(t, err)
+	source := strings.Join(strings.Fields(string(data)), " ")
+	for _, clause := range []string{
+		"CREATE TABLE IF NOT EXISTS supplier_rate_products",
+		"supplier_product_id BIGINT REFERENCES supplier_rate_products(id)",
+		"supplier_rate_accepted BOOLEAN NOT NULL DEFAULT FALSE",
+		"UPDATE accounts SET schedulable=false,supplier_rate_accepted=false",
+		"supplier_rate_acceptance_guard",
+		"NOT NEW.supplier_rate_accepted",
+	} {
+		require.Contains(t, source, clause)
+	}
+}

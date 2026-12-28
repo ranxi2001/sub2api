@@ -20,6 +20,7 @@ import (
 type supplierTestAdmin struct {
 	service.AdminService
 	created []*service.CreateAccountInput
+	updated *service.UpdateAccountInput
 	deleted int64
 	rate    *float64
 }
@@ -36,6 +37,7 @@ func (admin *supplierTestAdmin) DeleteAccount(_ context.Context, id int64) error
 
 func (admin *supplierTestAdmin) UpdateAccount(_ context.Context, id int64, input *service.UpdateAccountInput) (*service.Account, error) {
 	admin.rate = input.RateMultiplier
+	admin.updated = input
 	return &service.Account{ID: id}, nil
 }
 
@@ -74,18 +76,15 @@ func TestSupplierPortalImport(t *testing.T) {
 		body, count, review := item, 1, "pending"
 		var rate *float64
 		if batch {
-			body, count, review = `{"items":[`+item+`,`+item+`]}`, 2, "approved"
+			body, count, review = `{"items":[`+item+`,`+item+`]}`, 2, "pending"
 			rate = new(float64)
 		}
 		mock.ExpectBegin()
-		mock.ExpectQuery("SELECT key,value FROM settings").WillReturnRows(sqlmock.NewRows([]string{"key", "value"}))
+
 		mock.ExpectQuery("SELECT default_settlement_rate FROM suppliers.*FOR SHARE").WithArgs(42).WillReturnRows(sqlmock.NewRows([]string{"rate"}).AddRow(rate))
 		for index := 1; index <= count; index++ {
-			mock.ExpectExec("UPDATE accounts SET supplier_id=.*supplier_review_status=").WithArgs(index, 42, review, 4.0, batch, nil, true, nil).WillReturnResult(sqlmock.NewResult(0, 1))
-			if batch {
-				mock.ExpectQuery("SELECT supplier_id,platform").WithArgs(index).WillReturnRows(sqlmock.NewRows([]string{"supplier_id", "platform", "mapping"}).AddRow(42, "openai", `{"gpt-test":"gpt-test"}`))
-				mock.ExpectExec("UPDATE accounts SET extra=jsonb_set").WithArgs(index, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
-			}
+			mock.ExpectExec("UPDATE accounts SET supplier_id=.*supplier_review_status=").WithArgs(index, 42, review, 4.0, false, nil, true, nil).WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectQuery("SELECT a.id,a.supplier_review_status").WithArgs(index, 42).WillReturnRows(sqlmock.NewRows([]string{"id", "review", "price", "source", "version", "previous", "state"}).AddRow(index, "pending", rate, "supplier_custom", 1, nil, "awaiting_acceptance"))
 		}
 		mock.ExpectCommit()
 		response := supplierRequest("POST", body, handler.Import)
@@ -121,17 +120,42 @@ func TestSupplierDeleteScope(t *testing.T) {
 	}
 }
 
-func TestSupplierAdminRateApprovesPendingAndEvaluatesRules(t *testing.T) {
-	handler, mock, admin := supplierHandlerFixture(t)
-	mock.ExpectBegin()
-	mock.ExpectQuery("SELECT key,value FROM settings").WillReturnRows(sqlmock.NewRows([]string{"key", "value"}))
-	mock.ExpectExec("UPDATE accounts SET supplier_rate_override=true.*'pending','approved'").WithArgs(11).WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec("UPDATE accounts SET supplier_review_status='approved'.*schedulable=NOT supplier_paused.*supplier_review_status='pending'").WithArgs(11, 0).WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectQuery("SELECT supplier_id,platform.*NOT supplier_paused").WithArgs(11).WillReturnRows(sqlmock.NewRows([]string{"sid", "platform", "mapping"}).AddRow(42, "openai", `{}`))
-	mock.ExpectExec("UPDATE accounts SET extra=jsonb_set").WithArgs(11, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectCommit()
-	require.Equal(t, 204, supplierRequest("PUT", `{"rate":0.75}`, handler.AdminRate).Code)
-	require.Equal(t, 0.75, *admin.rate)
+func TestSupplierAcceptance(t *testing.T) {
+	for _, test := range []struct {
+		status  int
+		version int64
+	}{{404, 0}, {409, 2}, {200, 1}} {
+		handler, mock, _ := supplierHandlerFixture(t)
+		mock.ExpectBegin()
+		mock.ExpectQuery("SELECT key,value FROM settings").WillReturnRows(sqlmock.NewRows([]string{"key", "value"}).AddRow("supplier_auto_bind_rules", `[{"platform":"openai","group_ids":[7]}]`))
+		rows := sqlmock.NewRows([]string{"version", "available"})
+		if test.version > 0 {
+			rows.AddRow(test.version, true)
+		}
+		mock.ExpectQuery("SELECT supplier_rate_version.*WHERE id=.*AND supplier_id=.*FOR UPDATE").WithArgs(11, 42).WillReturnRows(rows)
+		if test.status == 200 {
+			mock.ExpectExec("UPDATE accounts SET supplier_rate_accepted=true.*schedulable=NOT supplier_paused.*supplier_id=").WithArgs(11, 42, 1).WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectQuery("SELECT supplier_id,platform.*AND supplier_rate_accepted").WithArgs(11).WillReturnRows(sqlmock.NewRows([]string{"id", "platform", "mapping"}).AddRow(42, "openai", `{}`))
+			mock.ExpectExec("SAVEPOINT supplier_bind").WillReturnResult(sqlmock.NewResult(0, 0))
+			mock.ExpectQuery("INSERT INTO account_groups").WithArgs(11, 7).WillReturnRows(sqlmock.NewRows([]string{"live"}).AddRow(true))
+			mock.ExpectExec("RELEASE SAVEPOINT").WillReturnResult(sqlmock.NewResult(0, 0))
+			mock.ExpectExec("UPDATE accounts SET extra").WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectCommit()
+		} else {
+			mock.ExpectRollback()
+		}
+		require.Equal(t, test.status, supplierRequest("POST", `{"rate_version":1,"supplier_id":77}`, handler.AcceptRate).Code)
+	}
+}
+func TestSupplierCannotStartUnaccepted(t *testing.T) {
+	handler, mock, _ := supplierHandlerFixture(t)
+	mock.ExpectQuery("SELECT platform,supplier_review_status,supplier_rate_accepted").WithArgs(11, 42).WillReturnRows(sqlmock.NewRows([]string{"platform", "review", "accepted"}).AddRow("openai", "approved", false))
+	require.Equal(t, 409, supplierRequest("PUT", `{"schedulable":true}`, handler.Update).Code)
+}
+func TestSupplierPricesScoped(t *testing.T) {
+	handler, mock, _ := supplierHandlerFixture(t)
+	mock.ExpectQuery(`SELECT row_to_json.*WHERE a.supplier_id=\$1 AND a.deleted_at IS NULL`).WithArgs(42).WillReturnRows(sqlmock.NewRows([]string{"row"}).AddRow(`{"id":11,"applicable_rate":0.05}`))
+	require.JSONEq(t, `{"items":[{"id":11,"applicable_rate":0.05}]}`, supplierRequest("GET", "", handler.Prices).Body.String())
 }
 
 func TestSupplierDefaultRatePatch(t *testing.T) {
@@ -149,12 +173,12 @@ func TestSupplierDefaultRatePatch(t *testing.T) {
 
 func TestSupplierBoardGroupsAndUnbound(t *testing.T) {
 	handler, mock, _ := supplierHandlerFixture(t)
-	mock.ExpectQuery("SELECT g.id,g.name.*supplier_rate_override.*LEFT JOIN .*account_groups").WillReturnRows(
-		sqlmock.NewRows([]string{"gid", "group", "id", "name", "sid", "supplier", "platform", "status", "schedule", "paused", "rate", "skipped"}).
-			AddRow(7, "group A", 1, "one", 42, "vendor", "openai", "active", true, false, 0.5, nil).
-			AddRow(7, "group A", 2, "two", 42, "vendor", "openai", "active", false, true, 0, nil).
-			AddRow(nil, nil, 3, "three", 42, "vendor", "openai", "active", true, false, 1, `[{"group_id":7,"reason":"supplier_binding_forbidden"}]`).
-			AddRow(nil, nil, 4, "four", 42, "vendor", "openai", "active", true, false, 1, `[]`))
+	mock.ExpectQuery("SELECT g.id,g.name.*supplier_rate_source.*LEFT JOIN .*account_groups").WillReturnRows(
+		sqlmock.NewRows([]string{"gid", "group", "id", "name", "sid", "supplier", "platform", "status", "schedule", "paused", "rate", "rate_source", "pricing_status", "rate_accepted", "product_id", "skipped"}).
+			AddRow(7, "group A", 1, "one", 42, "vendor", "openai", "active", true, false, 0.5, "account_custom", "accepted", true, nil, nil).
+			AddRow(7, "group A", 2, "two", 42, "vendor", "openai", "active", false, true, 0, "account_custom", "accepted", true, nil, nil).
+			AddRow(nil, nil, 3, "three", 42, "vendor", "openai", "active", false, false, 1, "supplier_custom", "awaiting_acceptance", false, nil, `[{"group_id":7,"reason":"supplier_binding_forbidden"}]`).
+			AddRow(nil, nil, 4, "four", 42, "vendor", "openai", "active", false, false, 1, "standard_product", "awaiting_acceptance", false, nil, `[]`))
 	response := supplierRequest("GET", "", handler.AdminBoard)
 	require.Equal(t, 200, response.Code)
 	var board struct {
@@ -218,7 +242,7 @@ func TestSupplierAccountFilterHidesOtherSupplierAccount(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	defer func() { _ = db.Close() }()
-	mock.ExpectQuery("SELECT id FROM accounts WHERE id=\\$1 AND supplier_id=\\$2").WithArgs(int64(44), int64(12)).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	mock.ExpectQuery("SELECT id FROM accounts WHERE (a.)?id=\\$1 AND (a.)?supplier_id=\\$2").WithArgs(int64(44), int64(12)).WillReturnRows(sqlmock.NewRows([]string{"id"}))
 	engine := gin.New()
 	handler := NewSupplierHandler(db)
 	engine.GET("/supplier/usage", func(c *gin.Context) { c.Set("supplier_id", int64(12)); handler.Usage(c) })
@@ -226,4 +250,52 @@ func TestSupplierAccountFilterHidesOtherSupplierAccount(t *testing.T) {
 	engine.ServeHTTP(response, httptest.NewRequest("GET", "/supplier/usage?account_id=44", nil))
 	require.Equal(t, 404, response.Code)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSupplierFullCreate(t *testing.T) {
+	h, m, admin := supplierHandlerFixture(t)
+	m.ExpectBegin()
+	m.ExpectQuery("SELECT default_settlement_rate FROM suppliers.*FOR SHARE").WithArgs(42).WillReturnRows(sqlmock.NewRows([]string{"rate"}).AddRow(nil))
+	m.ExpectExec("UPDATE accounts SET supplier_id=.*supplier_rate_accepted=FALSE,schedulable=FALSE").WithArgs(1, 42, "pending", 0.0, false, nil, nil, true).WillReturnResult(sqlmock.NewResult(0, 1))
+	m.ExpectQuery("SELECT a.id,a.supplier_review_status").WithArgs(1, 42).WillReturnRows(sqlmock.NewRows([]string{"id", "review", "price", "source", "version", "previous", "state"}).AddRow(1, "pending", nil, "none", 0, nil, "unpriced"))
+	m.ExpectCommit()
+	result := supplierRequest("POST", `{"name":"edge","platform":"openai","type":"oauth","credentials":{"access_token":"secret","nested":[{"provider_id":4}]},"extra":{"supplier_auto_bind":true},"concurrency":8,"declared_rate":0,"supply_forbid_coding_annotation":true}`, h.CreateFull)
+	require.Equal(t, 201, result.Code)
+	require.NotContains(t, result.Body.String(), "secret")
+	input := admin.created[0]
+	require.True(t, input.SupplierImport && input.SkipDefaultGroupBind)
+	require.Equal(t, 8, input.Concurrency)
+	require.Empty(t, input.Extra)
+	require.Equal(t, "secret", input.Credentials["access_token"])
+	nested, ok := input.Credentials["nested"].([]any)
+	require.True(t, ok)
+	require.Len(t, nested, 1)
+	require.Empty(t, nested[0])
+}
+
+func TestSupplierFullEditScope(t *testing.T) {
+	h, m, _ := supplierHandlerFixture(t)
+	m.ExpectBegin()
+	m.ExpectQuery("SELECT extra.*supplier_id=.*FOR UPDATE").WithArgs(11, 42).WillReturnRows(sqlmock.NewRows([]string{"binding"}))
+	m.ExpectRollback()
+	require.Equal(t, 404, supplierRequest("PATCH", "{}", h.EditFull).Code)
+	m.ExpectQuery("SELECT id FROM accounts.*supplier_id=").WithArgs(11, 42).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	require.Equal(t, 404, supplierRequest("POST", "{}", h.TestConnection).Code)
+}
+
+func TestSupplierFullEdit(t *testing.T) {
+	h, m, admin := supplierHandlerFixture(t)
+	m.ExpectBegin()
+	m.ExpectQuery("SELECT extra.*supplier_id=.*FOR UPDATE").WithArgs(11, 42).WillReturnRows(sqlmock.NewRows([]string{"binding"}).AddRow(`{"rule":7}`))
+	m.ExpectExec("UPDATE accounts SET supplier_declared_rate=.*supplier_rate_accepted AND NOT supplier_paused").WithArgs(11, 42, 0.25, true, nil, nil).WillReturnResult(sqlmock.NewResult(0, 1))
+	m.ExpectExec("SELECT supplier_unbind").WithArgs(11).WillReturnResult(sqlmock.NewResult(0, 1))
+	m.ExpectExec("INSERT INTO scheduler_outbox").WithArgs(11).WillReturnResult(sqlmock.NewResult(0, 1))
+	m.ExpectCommit()
+	m.ExpectQuery("SELECT row_to_json.*a.supplier_id=").WithArgs(11, 42).WillReturnRows(sqlmock.NewRows([]string{"item"}).AddRow(`{"id":11,"extra":{"supplier_auto_bind":{"rule":7}}}`))
+	response := supplierRequest("PATCH", `{"name":"edge","platform":"openai","type":"apikey","declared_rate":0.25,"supply_allow_distillation_group":true,"credentials":{"api_key":"new","provider_key":42},"extra":{"supplier_auto_bind":false,"parent_account_id":1}}`, h.EditFull)
+	require.Equal(t, 200, response.Code)
+	require.JSONEq(t, `{"id":11,"extra":{}}`, response.Body.String())
+	require.Equal(t, map[string]any{"api_key": "new"}, admin.updated.Credentials)
+	require.Equal(t, map[string]any{"supplier_auto_bind": json.RawMessage(`{"rule":7}`)}, admin.updated.Extra)
+	require.Nil(t, admin.updated.RateMultiplier)
 }

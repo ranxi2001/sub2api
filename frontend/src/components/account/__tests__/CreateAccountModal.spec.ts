@@ -1,3 +1,4 @@
+import { supplierAccounts } from '@/api/supplierAccounts'
 vi.mock('@/components/common/NewFeatureBadge.vue', () => ({ default: { template: '<span />' } }))
 vi.mock('@/api/admin/upstreamChannels', () => ({ listUpstreamChannels: vi.fn(), readChannelBindings: vi.fn(), bindChannelAccounts: vi.fn() }))
 import { readChannelBindings, listUpstreamChannels } from '@/api/admin/upstreamChannels'
@@ -208,10 +209,10 @@ const ModelWhitelistSelectorStub = defineComponent({
   >models</button>`,
 })
 
-function mountModal(groups: any[] = [], realDialog = false, proxies: any[] = [], realGatewayControls = false) {
+function mountModal(groups: any[] = [], realDialog = false, proxies: any[] = [], realGatewayControls = false, supplier = false) {
   return mount(CreateAccountModal, {
     attachTo: realDialog ? document.body : undefined,
-    props: { show: true, proxies, groups },
+    props: { show: true, proxies, groups, supplier },
     global: {
       stubs: {
         BaseDialog: realDialog ? false : BaseDialogStub,
@@ -3038,4 +3039,18 @@ describe('CreateAccountModal OpenAI ignore default service_tier downgrade', () =
       'openai_ignore_default_service_tier_downgrade'
     )
   })
+})
+
+it('creates a supplier account with the shared API key form', async () => {
+  const create = vi.spyOn(supplierAccounts, 'create').mockResolvedValue({ id: 8 } as any)
+  const wrapper = mountModal([], false, [], false, true)
+  await selectButtonByText(wrapper, 'OpenAI')
+  await selectButtonByText(wrapper, 'API Key')
+  await wrapper.get('[data-tour="account-form-name"]').setValue('Edge')
+  await wrapper.get('form#create-account-form input[type="password"]').setValue('test-api-key')
+  await wrapper.get('fieldset input[step="any"]').setValue('0.15')
+  await wrapper.get('#create-account-form').trigger('submit.prevent')
+  await flushPromises()
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ name: 'Edge', type: 'apikey', credentials: expect.objectContaining({ api_key: 'test-api-key' }) }), expect.objectContaining({ declared_rate: 0.15 }))
+  expect(wrapper.emitted('created')).toHaveLength(1)
 })

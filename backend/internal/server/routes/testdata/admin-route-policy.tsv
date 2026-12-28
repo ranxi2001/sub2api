@@ -941,3 +941,8 @@ PUT	/api/v1/admin/supplier-groups/:id	write	admin	route	false	true	-
 POST	/api/v1/admin/suppliers	write	admin	none	false	true	-
 GET	/api/v1/admin/supplier-accounts/pending	read	admin	none	false	true	-
 POST	/api/v1/admin/supplier-accounts/:id/review	write	admin	route	false	true	-
+GET	/api/v1/admin/supplier-rate-products	read	admin	none	false	true	-
+POST	/api/v1/admin/supplier-rate-products	write	admin	route	false	true	-
+PUT	/api/v1/admin/supplier-rate-products/:id	write	admin	route	false	true	-
+DELETE	/api/v1/admin/supplier-rate-products/:id	write	admin	route	false	true	-
+PUT	/api/v1/admin/supplier-accounts/:id/product	write	admin	route	false	true	-

@@ -6,7 +6,6 @@ import (
 	"context"
 	"database/sql/driver"
 	"encoding/json"
-	"errors"
 	"testing"
 
 	"entgo.io/ent/dialect"
@@ -107,7 +106,7 @@ func (supplierResultMatcher) Match(value driver.Value) bool {
 		result.Skipped[0] == (SupplierBindingSkip{GroupID: 7, Reason: "supplier_binding_forbidden"})
 }
 
-func TestSupplierDefaultRateApprovesAndBindsPastForbiddenGroup(t *testing.T) {
+func TestSupplierDefaultRateRequiresAcceptanceBeforeBinding(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	defer func() { _ = db.Close() }()
@@ -115,21 +114,7 @@ func TestSupplierDefaultRateApprovesAndBindsPastForbiddenGroup(t *testing.T) {
 	settings := SupplierBindingSettings{Rules: []SupplierBindRule{{Platform: "openai", GroupIDs: []int64{7, 8}}}}
 	mock.ExpectBegin()
 	mock.ExpectExec("SELECT set_config").WithArgs("19").WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec("UPDATE accounts SET rate_multiplier=.*supplier_review_status='approved'.*NOT supplier_rate_override.*supplier_review_status='pending'").WithArgs(42, 0.0, 19, true).WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectQuery("SELECT a.id FROM accounts.*NOT EXISTS .*account_groups").WithArgs(42).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(12))
-	mock.ExpectQuery("SELECT supplier_id,platform.*supplier_review_status='approved'.*NOT supplier_paused").WithArgs(12).WillReturnRows(sqlmock.NewRows([]string{"sid", "platform", "models"}).AddRow(42, "openai", `{}`))
-	for _, groupID := range []int64{7, 8} {
-		mock.ExpectExec("SAVEPOINT supplier_bind").WillReturnResult(sqlmock.NewResult(0, 0))
-		insert := mock.ExpectQuery("INSERT INTO account_groups.*ON CONFLICT DO NOTHING").WithArgs(12, groupID)
-		if groupID == 7 {
-			insert.WillReturnError(errors.New("pq: supplier policy forbids group binding"))
-			mock.ExpectExec("ROLLBACK TO SAVEPOINT supplier_bind").WillReturnResult(sqlmock.NewResult(0, 0))
-		} else {
-			insert.WillReturnRows(sqlmock.NewRows([]string{"live"}).AddRow(true))
-		}
-		mock.ExpectExec("RELEASE SAVEPOINT supplier_bind").WillReturnResult(sqlmock.NewResult(0, 0))
-	}
-	mock.ExpectExec("UPDATE accounts SET extra=jsonb_set").WithArgs(12, supplierResultMatcher{}).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("UPDATE accounts SET supplier_rate_override=false.*NOT supplier_rate_override").WithArgs(42).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	tx, err := db.BeginTx(ctx, nil)
 	require.NoError(t, err)

@@ -1527,6 +1527,18 @@ export interface GrokModelDiagnostics {
 }
 
 export interface Account {
+  declared_rate?: number
+  rate_version?: number
+  supply_allow_distillation_group?: boolean
+  supply_forbid_distillation?: boolean
+  supply_forbid_coding_annotation?: boolean
+  review_status?: string
+  supplier_rate_accepted?: boolean
+  applicable_rate?: number | null
+  pricing_status?: string
+  rate_source?: string
+  product_name?: string | null
+  supplier_rate_previous?: number | null
   stream_only: boolean
   moderation_scope_eligible?: boolean
   upstream_channel_binding?: import('@/api/admin/upstreamChannels').ChannelBinding
