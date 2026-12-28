@@ -56,6 +56,12 @@ func providerPostgres(t *testing.T) *sql.DB {
 	db, err := sql.Open("postgres", dsn)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	// A listening Docker port can briefly precede a usable PostgreSQL session.
+	require.Eventually(t, func() bool {
+		pingCtx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		return db.PingContext(pingCtx) == nil
+	}, 15*time.Second, 200*time.Millisecond, "PostgreSQL must accept connections before inspecting the schema")
 	var tables int
 	require.NoError(t, db.QueryRow("SELECT count(*) FROM pg_tables WHERE schemaname='public'").Scan(&tables))
 	require.Zero(t, tables)
