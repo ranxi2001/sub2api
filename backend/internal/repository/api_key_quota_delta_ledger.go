@@ -32,7 +32,7 @@ func (r *usageBillingRepository) FlushAPIKeyQuotaDeltas(ctx context.Context, aut
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var locked bool
 	if err = tx.QueryRowContext(ctx, `SELECT pg_try_advisory_xact_lock($1)`, int64(0x53554232514c444c)).Scan(&locked); err != nil || !locked {
 		return 0, err
@@ -45,7 +45,7 @@ func (r *usageBillingRepository) FlushAPIKeyQuotaDeltas(ctx context.Context, aut
 	if err != nil {
 		return 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	type item struct {
 		id, key int64
 		delta   string
