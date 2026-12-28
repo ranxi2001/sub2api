@@ -7,15 +7,22 @@ import (
 	"errors"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/lib/pq"
 )
 
-func readProviderObservation(raw []byte, account *service.Account, providerBase, digest string) *service.ProviderKeyObservation {
-	if len(raw) == 0 || digest == "" {
-		return nil
-	}
+const providerObservationIdentityColumns = `a.platform,a.type,
+ COALESCE(a.credentials->>'base_url',''),COALESCE(a.credentials#>>'{api_base_urls,chat_completions}',''),
+ COALESCE(encode(sha256(convert_to(NULLIF(a.credentials->>'api_key','') || chr(10) || $2,'UTF8')),'hex'),''),
+ COALESCE(a.credentials->>'api_protocol','')`
+
+func providerObservationAddressMatches(account *service.Account, providerBase string) bool {
 	root, err := service.ProviderSiteRoot(providerBase)
 	accountRoot, accountErr := service.ProviderAccountSiteRoot(account)
-	if err != nil || accountErr != nil || root != accountRoot {
+	return err == nil && accountErr == nil && root == accountRoot
+}
+
+func readProviderObservation(raw []byte, account *service.Account, providerBase, digest string) *service.ProviderKeyObservation {
+	if len(raw) == 0 || digest == "" || !providerObservationAddressMatches(account, providerBase) {
 		return nil
 	}
 	observation, err := service.UnmarshalProviderKeyObservation(raw)
@@ -47,7 +54,7 @@ func (r *accountRepository) ListProviderAccountCandidates(ctx context.Context) (
 }
 
 func (r *accountRepository) ListProviderRefreshTargets(ctx context.Context, providerID int64) ([]service.ProviderRefreshTarget, error) {
-	rows, err := r.sql.QueryContext(ctx, `SELECT m.account_id,COALESCE(pa.chosen_group,''),pa.chosen_rate
+	rows, err := r.sql.QueryContext(ctx, `SELECT m.account_id,COALESCE(pa.chosen_group,''),pa.chosen_rate,COALESCE(pa.chosen_key_digest,'')
  FROM (`+providerMembership+`) m JOIN accounts a ON a.id=m.account_id
  LEFT JOIN provider_accounts pa ON pa.account_id=m.account_id
  WHERE m.provider_id=$1 AND a.type IN ('apikey','gateway')
@@ -59,7 +66,7 @@ func (r *accountRepository) ListProviderRefreshTargets(ctx context.Context, prov
 	var out []service.ProviderRefreshTarget
 	for rows.Next() {
 		var target service.ProviderRefreshTarget
-		if err := rows.Scan(&target.AccountID, &target.ChosenGroup, &target.ChosenRate); err != nil {
+		if err := rows.Scan(&target.AccountID, &target.ChosenGroup, &target.ChosenRate, &target.ChoiceKeyDigest); err != nil {
 			return nil, err
 		}
 		out = append(out, target)
@@ -67,10 +74,11 @@ func (r *accountRepository) ListProviderRefreshTargets(ctx context.Context, prov
 	return out, rows.Err()
 }
 
-func (r *accountRepository) SetProviderAccountChoice(ctx context.Context, accountID int64, group string, rate *float64) error {
+func (r *accountRepository) SetProviderAccountChoice(ctx context.Context, accountID int64, group string, rate *float64, keyDigest string) error {
 	_, err := r.providerExecutor(ctx).ExecContext(ctx, `UPDATE provider_accounts
- SET chosen_group=$2,chosen_rate=$3,observation=CASE WHEN chosen_group=$2 AND chosen_rate IS NOT DISTINCT FROM $3::numeric THEN observation ELSE NULL END
- WHERE account_id=$1`, accountID, group, rate)
+ SET chosen_group=$2,chosen_rate=$3,chosen_key_digest=$4,
+ observation=CASE WHEN chosen_group=$2 AND chosen_rate IS NOT DISTINCT FROM $3::numeric AND chosen_key_digest=$4 THEN observation ELSE NULL END
+ WHERE account_id=$1`, accountID, group, rate, keyDigest)
 	return err
 }
 
@@ -96,7 +104,14 @@ func (r *channelRepository) SaveProviderKeyRefresh(ctx context.Context, provider
 	if err != nil {
 		return nil, err
 	}
+	digests, err := lockProviderObservationIdentities(ctx, tx, provider, observations)
+	if err != nil {
+		return nil, err
+	}
 	for id, observation := range observations {
+		if observation.KeyDigest == "" || digests[id] != observation.KeyDigest {
+			continue
+		}
 		raw, err := service.MarshalProviderKeyObservation(observation)
 		if err != nil {
 			return nil, err
@@ -105,7 +120,8 @@ func (r *channelRepository) SaveProviderKeyRefresh(ctx context.Context, provider
  SELECT m.account_id,m.provider_id,$3 FROM (`+providerMembership+`) m WHERE m.account_id=$1 AND m.provider_id=$2
  ON CONFLICT (account_id) DO UPDATE SET observation=EXCLUDED.observation
  WHERE provider_accounts.provider_id=EXCLUDED.provider_id
- AND (provider_accounts.observation IS NULL OR provider_accounts.observation->>'checked_at' <= EXCLUDED.observation->>'checked_at')`, id, provider.ID, raw); err != nil {
+ AND (provider_accounts.observation->>'key_digest' IS DISTINCT FROM $4
+ OR (provider_accounts.observation->>'checked_at')::timestamptz <= $5)`, id, provider.ID, raw, observation.KeyDigest, observation.CheckedAt); err != nil {
 			return nil, err
 		}
 	}
@@ -137,11 +153,43 @@ func (r *channelRepository) SaveProviderKeyRefresh(ctx context.Context, provider
 	return out, nil
 }
 
+func lockProviderObservationIdentities(ctx context.Context, tx *sql.Tx, provider *service.MatureProvider, observations map[int64]service.ProviderKeyObservation) (map[int64]string, error) {
+	if len(observations) == 0 {
+		return nil, nil
+	}
+	ids := make([]int64, 0, len(observations))
+	for id := range observations {
+		ids = append(ids, id)
+	}
+	// A refresh uses a copy of the account obtained before the remote calls.
+	// Take account locks in the same order as bulk account updates and verify
+	// the current key and effective address before writing those observations.
+	rows, err := tx.QueryContext(ctx, `SELECT a.id,`+providerObservationIdentityColumns+`
+ FROM (`+providerMembership+`) m JOIN accounts a ON a.id=m.account_id
+ WHERE m.provider_id=$1 AND a.id=ANY($3) AND a.deleted_at IS NULL
+ ORDER BY a.id FOR SHARE OF a`, provider.ID, provider.BaseURL, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	digests := make(map[int64]string, len(ids))
+	for rows.Next() {
+		var id int64
+		var account service.Account
+		var base, chat, digest, protocol string
+		if err := rows.Scan(&id, &account.Platform, &account.Type, &base, &chat, &digest, &protocol); err != nil {
+			return nil, err
+		}
+		account.Credentials = providerAddressCredentials(base, chat, protocol)
+		if digest != "" && providerObservationAddressMatches(&account, provider.BaseURL) {
+			digests[id] = digest
+		}
+	}
+	return digests, rows.Err()
+}
+
 func readProviderObservations(ctx context.Context, tx sqlExecutor, providerID int64, providerBase string) ([]*service.ProviderKeyObservation, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT a.platform,a.type,pa.observation,
- COALESCE(a.credentials->>'base_url',''),COALESCE(a.credentials#>>'{api_base_urls,chat_completions}',''),
- COALESCE(encode(sha256(convert_to(NULLIF(a.credentials->>'api_key','') || chr(10) || $2,'UTF8')),'hex'),''),
- COALESCE(a.credentials->>'api_protocol','')
+	rows, err := tx.QueryContext(ctx, `SELECT pa.observation,`+providerObservationIdentityColumns+`
  FROM (`+providerMembership+`) m JOIN accounts a ON a.id=m.account_id
  LEFT JOIN provider_accounts pa ON pa.account_id=a.id
  WHERE m.provider_id=$1 ORDER BY m.account_id`, providerID, providerBase)
@@ -154,7 +202,7 @@ func readProviderObservations(ctx context.Context, tx sqlExecutor, providerID in
 		var account service.Account
 		var raw []byte
 		var base, chat, digest, protocol string
-		if err := rows.Scan(&account.Platform, &account.Type, &raw, &base, &chat, &digest, &protocol); err != nil {
+		if err := rows.Scan(&raw, &account.Platform, &account.Type, &base, &chat, &digest, &protocol); err != nil {
 			return nil, err
 		}
 		account.Credentials = providerAddressCredentials(base, chat, protocol)

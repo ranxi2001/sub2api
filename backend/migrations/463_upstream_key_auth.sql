@@ -12,4 +12,5 @@ ALTER TABLE mature_providers
 ALTER TABLE provider_accounts
     ADD COLUMN observation JSONB,
     ADD COLUMN chosen_group TEXT NOT NULL DEFAULT '',
-    ADD COLUMN chosen_rate NUMERIC(20,8);
+    ADD COLUMN chosen_rate NUMERIC(20,8),
+    ADD COLUMN chosen_key_digest TEXT NOT NULL DEFAULT '';

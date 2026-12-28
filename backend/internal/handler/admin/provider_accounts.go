@@ -268,7 +268,8 @@ func (h *AccountHandler) addProviderAccounts(ctx context.Context, id int64, req 
 		var out providerAccountResult
 		saveChoice := func(ctx context.Context, accountID int64) error {
 			if x.RemoteGroup != "" || x.RemoteRate != nil {
-				return h.providerAccounts.SetProviderAccountChoice(ctx, accountID, x.RemoteGroup, x.RemoteRate)
+				digest := service.ProviderObservationDigest(strings.TrimSpace(secrets[i]), base)
+				return h.providerAccounts.SetProviderAccountChoice(ctx, accountID, x.RemoteGroup, x.RemoteRate, digest)
 			}
 			return nil
 		}

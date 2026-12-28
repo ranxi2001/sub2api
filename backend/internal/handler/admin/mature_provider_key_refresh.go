@@ -48,9 +48,13 @@ func (h *ChannelHandler) refreshKeyMatureProvider(ctx context.Context, repositor
 		if account == nil {
 			return service.ProviderKeyObservation{}
 		}
-		return deps.probe.InspectProviderKey(probeCtx, site, account, service.ProviderKeyProbeInput{
-			ChosenGroup: target.ChosenGroup, ChosenRate: target.ChosenRate,
-		})
+		input := service.ProviderKeyProbeInput{}
+		// The saved choice belongs to the original key and address. Compare
+		// against the account used for the actual probe, after it was loaded.
+		if target.ChoiceKeyDigest != "" && target.ChoiceKeyDigest == service.ProviderAccountKeyDigest(account) {
+			input.ChosenGroup, input.ChosenRate = target.ChosenGroup, target.ChosenRate
+		}
+		return deps.probe.InspectProviderKey(probeCtx, site, account, input)
 	}
 
 	observations := make([]service.ProviderKeyObservation, len(targets))

@@ -187,8 +187,8 @@ func (r *accountRepository) AttachProviderAccount(ctx context.Context, providerI
 		})
 	}
 	client := tx.Client()
-	var hold sql.NullString
-	if err := scanSingleRow(ctx, client, "SELECT hold::text FROM mature_providers WHERE id=$1 FOR NO KEY UPDATE", []any{providerID}, &hold); err != nil {
+	hold, err := lockProviderForMembershipChange(ctx, client, providerID)
+	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return service.ErrMatureProviderNotFound
 		}
@@ -201,7 +201,7 @@ func (r *accountRepository) AttachProviderAccount(ctx context.Context, providerI
 		}
 		return err
 	}
-	err := scanSingleRow(ctx, client, `SELECT COALESCE(provider_id,0) FROM (`+providerMembership+`) m WHERE account_id=$1`, []any{accountID}, &owner)
+	err = scanSingleRow(ctx, client, `SELECT COALESCE(provider_id,0) FROM (`+providerMembership+`) m WHERE account_id=$1`, []any{accountID}, &owner)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
@@ -231,7 +231,14 @@ func (r *accountRepository) DetachProviderAccount(ctx context.Context, providerI
 		}
 		return err
 	}
-	result, err := r.providerExecutor(ctx).ExecContext(ctx, `INSERT INTO provider_accounts(account_id,provider_id)
+	client := tx.Client()
+	if _, err := lockProviderForMembershipChange(ctx, client, providerID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return service.ErrAccountNotFound
+		}
+		return err
+	}
+	result, err := client.ExecContext(ctx, `INSERT INTO provider_accounts(account_id,provider_id)
  SELECT m.account_id,NULL FROM (`+providerMembership+`) m WHERE m.account_id=$1 AND m.provider_id=$2
  ON CONFLICT (account_id) DO UPDATE SET provider_id=NULL,updated_at=NOW()`, accountID, providerID)
 	if err != nil {
@@ -242,7 +249,7 @@ func (r *accountRepository) DetachProviderAccount(ctx context.Context, providerI
 	} else if n == 0 {
 		return service.ErrAccountNotFound
 	}
-	changed, err := writeProviderAccountHold(ctx, tx.Client(), []int64{accountID}, nil)
+	changed, err := writeProviderAccountHold(ctx, client, []int64{accountID}, nil)
 	r.syncProviderHoldAccountsAfterCommit(ctx, changed)
 	return err
 }

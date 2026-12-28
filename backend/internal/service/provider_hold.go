@@ -45,7 +45,14 @@ func (a *Account) CanScheduleInProviderGroup(group *Group) bool {
 		view := *a
 		view.Platform = group.Platform
 		view.Type = AccountTypeAPIKey
+		// OpenAI checks the projected account's privacy setting during selection.
+		if group.RequirePrivacySet && view.Platform == PlatformOpenAI && !view.IsPrivacySet() {
+			return false
+		}
 		return view.IsSchedulable()
+	}
+	if group.RequirePrivacySet && !a.IsPrivacySet() {
+		return false
 	}
 	if group.Platform == PlatformComposite || a.Platform == group.Platform {
 		return a.IsSchedulable()

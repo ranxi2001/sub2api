@@ -63,7 +63,7 @@ type ProviderAccountRepository interface {
 	FindProviderKeyPlatforms(ctx context.Context, baseURL, apiKey string) ([]string, error)
 	ListProviderAccountCandidates(ctx context.Context) ([]ProviderAccountCandidate, error)
 	ListProviderRefreshTargets(ctx context.Context, providerID int64) ([]ProviderRefreshTarget, error)
-	SetProviderAccountChoice(ctx context.Context, accountID int64, group string, rate *float64) error
+	SetProviderAccountChoice(ctx context.Context, accountID int64, group string, rate *float64, keyDigest string) error
 	LockProviderLimitFollowers(ctx context.Context, providerID int64, oldLimit int) ([]int64, error)
 	AttachProviderAccount(ctx context.Context, providerID, accountID int64) error
 	DetachProviderAccount(ctx context.Context, providerID, accountID int64) error
@@ -81,9 +81,10 @@ type ProviderAccountCandidate struct {
 }
 
 type ProviderRefreshTarget struct {
-	AccountID   int64
-	ChosenGroup string
-	ChosenRate  *float64
+	AccountID       int64
+	ChosenGroup     string
+	ChosenRate      *float64
+	ChoiceKeyDigest string
 }
 
 type ProviderKeyRefreshRepository interface {

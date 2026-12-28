@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -267,6 +268,9 @@ func TestProviderKeyConnectionPostgres(t *testing.T) {
 	require.NoError(t, <-ready)
 
 	const sampleKey = "fixture-api-key-94721"
+	const importedKey = "fixture-existing-key"
+	const replacementKey = "fixture-replaced-key"
+	var hideRemoteGroup atomic.Bool
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/status":
@@ -277,9 +281,20 @@ func TestProviderKeyConnectionPostgres(t *testing.T) {
 			}
 			_, _ = io.WriteString(w, `{"code":0,"data":{"site_name":"Fixture","registration_enabled":false}}`)
 		case "/v1/sub2api/billing":
+			if hideRemoteGroup.Load() {
+				http.NotFound(w, r)
+				return
+			}
 			_, _ = io.WriteString(w, `{"object":"sub2api.key_billing","schema_version":1,"billing_scope":"token","group_name":"gpt-pro","group_rate_multiplier":0.8,"resolved_rate_multiplier":0.8,"peak_rate_enabled":false,"effective_rate_multiplier":0.8,"observed_at":"2026-07-13T01:00:00Z"}`)
 		case "/v1/usage":
-			_, _ = io.WriteString(w, `{"isValid":true,"mode":"quota_limited","remaining":5,"wallet_balance":52,"usage":{"today":{"actual_cost":8.3},"total":{"actual_cost":12.5}}}`)
+			balance := 52
+			switch r.Header.Get("Authorization") {
+			case "Bearer " + importedKey:
+				balance = 67
+			case "Bearer " + replacementKey:
+				balance = 61
+			}
+			_, _ = fmt.Fprintf(w, `{"isValid":true,"mode":"quota_limited","remaining":5,"wallet_balance":%d,"usage":{"today":{"actual_cost":8.3},"total":{"actual_cost":12.5}}}`, balance)
 		case "/v1/models":
 			_, _ = io.WriteString(w, `{"data":[{"id":"gpt-5"}]}`)
 		default:
@@ -289,6 +304,8 @@ func TestProviderKeyConnectionPostgres(t *testing.T) {
 	defer upstream.Close()
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
+	r.GET("/providers", channels.ListMatureProviders)
+	r.GET("/providers/:id", channels.GetMatureProvider)
 	r.POST("/providers", channels.MutateMatureProvider)
 	r.PUT("/providers/:id", channels.MutateMatureProvider)
 	r.POST("/providers/:id/refresh", channels.RefreshMatureProvider)
@@ -307,6 +324,7 @@ func TestProviderKeyConnectionPostgres(t *testing.T) {
 		r.ServeHTTP(w, req)
 		require.Equal(t, http.StatusOK, w.Code, "%s %s: %s", method, path, w.Body.String())
 		require.NotContains(t, w.Body.String(), sampleKey)
+		require.NotContains(t, w.Body.String(), replacementKey)
 		if output != nil {
 			result := struct {
 				Data any `json:"data"`
@@ -328,6 +346,7 @@ func TestProviderKeyConnectionPostgres(t *testing.T) {
 	require.Contains(t, inspected, `"balance":52`)
 	require.Contains(t, inspected, `"group":"gpt-pro"`)
 	require.Contains(t, inspected, `"rate":0.8`)
+	hideRemoteGroup.Store(true)
 
 	type accountResult struct {
 		Status string `json:"status"`
@@ -335,7 +354,7 @@ func TestProviderKeyConnectionPostgres(t *testing.T) {
 	}
 	var added struct{ Items []accountResult }
 	payload := map[string]any{"items": []map[string]any{
-		{"name": "first", "api_key": sampleKey, "platform": "openai"},
+		{"name": "first", "api_key": sampleKey, "platform": "openai", "remote_group": "saved-choice", "remote_rate": 1.25},
 		{"name": "second", "api_key": sampleKey, "platform": "anthropic"},
 		{"name": "invalid", "api_key": sampleKey, "platform": "missing"},
 		{"name": "same platform", "api_key": sampleKey, "platform": "openai"},
@@ -352,7 +371,7 @@ func TestProviderKeyConnectionPostgres(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 400, loaded.Concurrency)
 	imported, err := adminService.CreateAccount(ctx, &service.CreateAccountInput{Name: "existing", Platform: "grok", Type: "apikey", Concurrency: 55, SkipDefaultGroupBind: true,
-		Credentials: map[string]any{"base_url": upstream.URL + "/v1", "api_key": "fixture-existing-key"}})
+		Credentials: map[string]any{"base_url": upstream.URL + "/v1", "api_key": importedKey}})
 	require.NoError(t, err)
 	discovered := call("GET", "/providers/discover", nil, nil)
 	require.Contains(t, discovered, `"name":"existing"`)
@@ -367,6 +386,20 @@ func TestProviderKeyConnectionPostgres(t *testing.T) {
 	require.NotNil(t, provider.Metrics.Balance)
 	require.Equal(t, 52.0, *provider.Metrics.Balance)
 	require.Equal(t, 16.6, *provider.Metrics.TodaySpend, "same key across platforms is counted once")
+	usageURI := "/providers/usage?ids=" + fmt.Sprint(provider.ID)
+	require.Contains(t, call("GET", usageURI, nil, nil), `"group":"saved-choice"`)
+
+	_, err = db.ExecContext(ctx, `UPDATE mature_providers SET next_refresh_at=NOW() WHERE id=$1`, provider.ID)
+	require.NoError(t, err)
+	claimed, err = channels.RefreshDueMatureProvider(ctx)
+	require.NoError(t, err)
+	require.True(t, claimed)
+	var refreshedAt time.Time
+	var refreshedRevision int64
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT observed_at,revision FROM mature_providers WHERE id=$1`, provider.ID).Scan(&refreshedAt, &refreshedRevision))
+	require.NotNil(t, provider.ObservedAt)
+	require.True(t, refreshedAt.After(*provider.ObservedAt))
+	require.Equal(t, revision, refreshedRevision, "background refresh must preserve an open edit form's revision")
 
 	customLimit := 110
 	_, err = adminService.BulkUpdateAccounts(ctx, &service.BulkUpdateAccountsInput{AccountIDs: []int64{second}, Concurrency: &customLimit})
@@ -379,12 +412,13 @@ func TestProviderKeyConnectionPostgres(t *testing.T) {
 		require.Equal(t, limit, account.Concurrency)
 	}
 
-	_, err = adminService.UpdateAccount(ctx, first, &service.UpdateAccountInput{Credentials: map[string]any{"api_key": "fixture-replaced-key", "base_url": upstream.URL}})
+	replacement := &service.UpdateAccountInput{Credentials: map[string]any{"api_key": replacementKey, "base_url": upstream.URL}}
+	_, err = adminService.UpdateAccount(ctx, first, replacement)
 	require.NoError(t, err)
 	var usage struct {
 		Items []struct{ Accounts []service.ProviderMember }
 	}
-	call("GET", "/providers/usage?ids="+fmt.Sprint(provider.ID), nil, &usage)
+	call("GET", usageURI, nil, &usage)
 	require.Len(t, usage.Items, 1)
 	require.Len(t, usage.Items[0].Accounts, 3)
 	for _, account := range usage.Items[0].Accounts {
@@ -392,6 +426,34 @@ func TestProviderKeyConnectionPostgres(t *testing.T) {
 			require.Nil(t, account.Observation)
 		} else {
 			require.NotNil(t, account.Observation)
+		}
+	}
+
+	_, err = adminService.UpdateAccount(ctx, second, replacement)
+	require.NoError(t, err)
+	var catalog service.MatureProviderPage
+	var detail service.MatureProvider
+	call("GET", "/providers", nil, &catalog)
+	call("GET", root, nil, &detail)
+	require.Len(t, catalog.Items, 1)
+	for _, item := range []service.MatureProvider{catalog.Items[0], detail} {
+		require.NotNil(t, item.Metrics.Balance)
+		require.Equal(t, 67.0, *item.Metrics.Balance, "rotated keys' old lower wallet reading must no longer be counted")
+		require.Nil(t, item.Metrics.TodaySpend)
+	}
+
+	call("POST", root+"/refresh", map[string]any{"revision": provider.Revision}, &provider)
+	usage.Items = nil
+	call("GET", usageURI, nil, &usage)
+	require.Len(t, usage.Items, 1)
+	require.Len(t, usage.Items[0].Accounts, 3)
+	for _, account := range usage.Items[0].Accounts {
+		if account.AccountID == first {
+			require.NotNil(t, account.Observation)
+			require.Empty(t, account.Observation.Group)
+			require.Nil(t, account.Observation.Rate)
+			require.NotNil(t, account.Observation.Balance)
+			require.Equal(t, 61.0, *account.Observation.Balance)
 		}
 	}
 }

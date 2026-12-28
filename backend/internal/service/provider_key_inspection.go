@@ -519,6 +519,11 @@ func applyProviderSub2APIRates(observation *ProviderKeyObservation, data map[str
 		observation.PeakRateMultiplier = providerObservationNumber(value)
 	}
 	observation.Rate = observation.EffectiveRateAt(observation.CheckedAt)
+	// The parser validates the schedule, but its text still comes from the
+	// upstream. Keep the calculated rate when a field must be redacted.
+	observation.PeakStart = providerProbeText(observation.PeakStart, key, 5)
+	observation.PeakEnd = providerProbeText(observation.PeakEnd, key, 5)
+	observation.Timezone = providerProbeText(observation.Timezone, key, 128)
 	var platform struct {
 		Platform      string `json:"platform"`
 		GroupPlatform string `json:"group_platform"`

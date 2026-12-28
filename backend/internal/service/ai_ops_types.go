@@ -119,10 +119,11 @@ type AIOpsAction struct {
 }
 
 type AIOpsRuntime struct {
-	Paused      bool
-	Concurrency int
-	LoadFactor  *int
-	Revision    int64
+	Paused       bool
+	ProviderHeld bool
+	Concurrency  int
+	LoadFactor   *int
+	Revision     int64
 }
 
 type AIOpsProbe struct {

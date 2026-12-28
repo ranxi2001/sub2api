@@ -43,6 +43,10 @@ func (h *ChannelHandler) ListMatureProviders(c *gin.Context) {
 		matureProviderError(c, err)
 		return
 	}
+	if err := h.currentKeyCatalogMetrics(c.Request.Context(), out.Items); err != nil {
+		matureProviderError(c, err)
+		return
+	}
 	response.Success(c, out)
 }
 
@@ -63,7 +67,42 @@ func (h *ChannelHandler) GetMatureProvider(c *gin.Context) {
 		matureProviderError(c, err)
 		return
 	}
-	response.Success(c, out)
+	items := []service.MatureProvider{*out}
+	if err := h.currentKeyCatalogMetrics(c.Request.Context(), items); err != nil {
+		matureProviderError(c, err)
+		return
+	}
+	response.Success(c, items[0])
+}
+
+// Key-mode metrics are only current for observations matching saved credentials.
+// Use the same filtered member snapshot as the upstream usage view.
+func (h *ChannelHandler) currentKeyCatalogMetrics(ctx context.Context, items []service.MatureProvider) error {
+	var ids []int64
+	for i := range items {
+		if items[i].AuthMode == service.MatureProviderAuthModeKey {
+			items[i].Metrics = service.ProviderMetrics{}
+			ids = append(ids, items[i].ID)
+		}
+	}
+	deps := h.providerKeyAccess.Load()
+	if len(ids) == 0 || deps == nil {
+		return nil
+	}
+	members, err := deps.members.ListProviderMembers(ctx, ids)
+	if err != nil {
+		return err
+	}
+	byProvider := make(map[int64][]*service.ProviderKeyObservation, len(ids))
+	for _, member := range members {
+		byProvider[member.ProviderID] = append(byProvider[member.ProviderID], member.Observation)
+	}
+	for i := range items {
+		if items[i].AuthMode == service.MatureProviderAuthModeKey {
+			items[i].Metrics, _ = service.AggregateProviderKeyObservations(byProvider[items[i].ID])
+		}
+	}
+	return nil
 }
 
 func (h *ChannelHandler) MutateMatureProvider(c *gin.Context) {
@@ -144,5 +183,9 @@ func (h *ChannelHandler) MutateMatureProvider(c *gin.Context) {
 	}
 	middleware.SetAuditExtra(c, map[string]any{"provider_id": out.ID, "revision": out.Revision})
 	h.profitReports.clear()
-	response.Success(c, out)
+	items := []service.MatureProvider{*out}
+	// The mutation is already committed. Return its result if observation
+	// storage is unavailable, with key metrics omitted on the failed lookup.
+	_ = h.currentKeyCatalogMetrics(c.Request.Context(), items)
+	response.Success(c, items[0])
 }

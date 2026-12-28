@@ -4,8 +4,8 @@
       <SmartOpsPageHeader :title="t('channelConfig.title')">
         <template #badges><NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.upstreamConnect" :user-id="auth.user?.id" /></template>
         <template #actions>
-          <button class="btn btn-secondary" :disabled="refreshingUpstreams" @click="refreshUpstreams"><Icon name="refresh" size="sm" :class="{ 'animate-spin': refreshingUpstreams }" />{{ t('common.refresh') }}</button>
-          <button class="btn btn-primary" data-testid="connect-new-upstream" @click="upstreams?.openNew?.()"><Icon name="plus" size="sm" />{{ t('matureProviders.connect.add') }}</button>
+          <button class="btn btn-secondary" :disabled="!upstreams || refreshingUpstreams" @click="refreshUpstreams"><Icon name="refresh" size="sm" :class="{ 'animate-spin': refreshingUpstreams }" />{{ t('common.refresh') }}</button>
+          <button class="btn btn-primary" data-testid="connect-new-upstream" :disabled="!upstreams" @click="upstreams?.openNew?.()"><Icon name="plus" size="sm" />{{ t('matureProviders.connect.add') }}</button>
         </template>
       </SmartOpsPageHeader>
       <MatureProvidersPanel ref="upstreams" @changed="upstreamsChanged" />

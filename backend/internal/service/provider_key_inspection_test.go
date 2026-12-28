@@ -118,6 +118,25 @@ func TestProviderKeyInspectionSub2API(t *testing.T) {
 	require.Equal(t, ProviderObservationDigest(fixture, server.URL+"/tenant%2Fworkspace"), reloaded.KeyDigest)
 }
 
+func TestProviderKeyInspectionRedactsPeakScheduleCredential(t *testing.T) {
+	const fixture = "Etc/UTC"
+	observation := ProviderKeyObservation{CheckedAt: time.Date(2026, 7, 13, 1, 0, 0, 0, time.UTC)}
+	applyProviderSub2APIRates(&observation, map[string]any{
+		"resolved_rate_multiplier": 0.8,
+		"peak_rate_enabled":        true,
+		"peak_start":               "00:00",
+		"peak_end":                 "03:00",
+		"peak_rate_multiplier":     1.5,
+		"timezone":                 fixture,
+	}, []byte(`{}`), fixture)
+	require.Empty(t, observation.Timezone)
+	require.NotNil(t, observation.Rate)
+	require.InDelta(t, 1.2, *observation.Rate, 1e-9)
+	stored, err := MarshalProviderKeyObservation(observation)
+	require.NoError(t, err)
+	require.NotContains(t, string(stored), fixture)
+}
+
 func TestProviderKeyInspectionNewAPI(t *testing.T) {
 	const fixture = "fixture-newapi-key"
 	for _, tt := range []struct {

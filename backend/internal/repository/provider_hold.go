@@ -42,6 +42,15 @@ func legacyProviderMemberID(account *service.Account) int64 {
 	return id
 }
 
+// A hold waiting on a membership writer must retry its serializable snapshot
+// after the writer commits. A row lock alone leaves the provider row version
+// unchanged and permits that snapshot to miss the membership write.
+func lockProviderForMembershipChange(ctx context.Context, client *dbent.Client, providerID int64) (sql.NullString, error) {
+	var hold sql.NullString
+	err := scanSingleRow(ctx, client, "UPDATE mature_providers SET hold=hold WHERE id=$1 RETURNING hold::text", []any{providerID}, &hold)
+	return hold, err
+}
+
 // Legacy imports and duplicates can join an upstream through their saved
 // provenance alone. Resolve its current state before acquiring group locks.
 func lockLegacyProviderHold(ctx context.Context, client *dbent.Client, account *service.Account) (json.RawMessage, error) {
@@ -49,12 +58,14 @@ func lockLegacyProviderHold(ctx context.Context, client *dbent.Client, account *
 	if id == 0 {
 		return nil, nil
 	}
-	var hold []byte
-	err := scanSingleRow(ctx, client, "SELECT hold FROM mature_providers WHERE id=$1 FOR NO KEY UPDATE", []any{id}, &hold)
+	hold, err := lockProviderForMembershipChange(ctx, client, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
-	return hold, err
+	if err != nil || !hold.Valid {
+		return nil, err
+	}
+	return json.RawMessage(hold.String), nil
 }
 
 func (r *accountRepository) SetProviderHold(ctx context.Context, providerID int64, held, confirm bool) ([]service.ProviderHoldGroup, error) {
