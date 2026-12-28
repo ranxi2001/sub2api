@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"testing"
 
@@ -79,5 +80,40 @@ func openAIVideoCreatePathTestAccount() *Account {
 			"api_key": "upstream-key", "base_url": "https://relay.example/v1",
 			"openai_capabilities": []string{"videos"},
 		},
+	}
+}
+
+func TestForwardOpenAIVideoResolution(t *testing.T) {
+	for _, tc := range []struct{ name, model, fields, tier string }{
+		{"480p", "kling-4.5-s", `,"resolution":"480p"`, "480p"},
+		{"1080p", "kling-4.5-s", `,"resolution":"1080p"`, "1080p"},
+		{"default", "kling-4.5-s", "", "480p"},
+		{"explicit_before_size", "kling-4.5-s", `,"resolution":"480P","size":"1280x720"`, "480p"},
+		{"kling_fixed", "kling-4.0", "", "720p"},
+		{"muse_default", "muse-video-2.0", "", "720p"},
+		{"muse_explicit", "muse-video-2.0", `,"resolution":"720p"`, "720p"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := []byte(`{"model":"` + tc.model + `","seconds":5` + tc.fields + `}`)
+			info, err := ParseOpenAIVideoRequest("application/json", body)
+			require.NoError(t, err)
+			require.Equal(t, tc.tier, info.Resolution)
+			upstream := &grokMediaContentUpstreamStub{response: grokMediaContentStatusResponse(`{"id":"upstream-task","status":"queued"}`)}
+			svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: upstream}
+			c, _ := grokMediaContentTestContext(http.MethodPost, "https://gateway.example/v1/videos", nil)
+			account := openAIVideoCreatePathTestAccount()
+			account.Credentials["model_mapping"] = map[string]any{tc.model: "mapped"}
+			result, _, err := svc.ForwardOpenAIVideo(context.Background(), c, account, OpenAIVideoEndpointCreate, "", "", body, "application/json", info)
+			require.NoError(t, err)
+			sent, err := io.ReadAll(upstream.request.Body)
+			require.NoError(t, err)
+			require.JSONEq(t, `{"model":"mapped","seconds":5`+tc.fields+`}`, string(sent))
+			require.Equal(t, tc.tier, result.VideoBillingResolution())
+			prices := map[string]map[string]float64{tc.model: {"480p": 0.1, "720p": 0.175, "1080p": 0.3}}
+			key := &APIKey{Group: &Group{VideoModelPrices: prices}}
+			cost, err := svc.videoAdmissionCost(context.Background(), key, result.BillingModel, result.VideoBillingResolution(), result.VideoDurationSeconds, 1)
+			require.NoError(t, err)
+			require.Equal(t, prices[tc.model][tc.tier]*5, cost.ActualCost)
+		})
 	}
 }
