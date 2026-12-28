@@ -4,6 +4,8 @@
 
 本 fork 以 `production` 为默认开发和 PR 目标分支，按需引入 [Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api) 的更新。提交前核实仓库与 base 分支，避免把 PR 发到上游 `main`。运维 CLI、监控及生产部署脚本属于 [sub2api-operate](https://github.com/ranxi2001/sub2api-operate)，应用源码改动提交到本仓库。
 
+使用 AI Agent 参与开发时，除本指南的披露要求外，还须遵守仓库根目录 [AGENTS.md](AGENTS.md) 的结构与设计规范（文件规模、分层、前端原子化、上游同步友好与 CI 硬门禁），review 按该规范执行。
+
 ## Agent 使用建议与披露
 
 **强烈建议使用 Astra 或 Opus 5.5 编写 PR。Fable 系列及其他模型也可以提交。** 这是使用建议，不是模型准入限制。
