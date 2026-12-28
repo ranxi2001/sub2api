@@ -990,10 +990,9 @@ const toRFC3339 = (value: string | undefined, endExclusive = false): string | un
   return date.toISOString()
 }
 
-let errRequestSeq = 0
 const loadAdminErrors = async () => {
   if (!canViewErrors.value) return
-  const seq = ++errRequestSeq
+  const seq = ++errReqSeq
   errLoading.value = true
   errFailed.value = false
   errInsights.value = null
@@ -1019,19 +1018,19 @@ const loadAdminErrors = async () => {
       sort_by: errSortBy.value,
       sort_order: errSortOrder.value,
     })
-    if (seq !== errRequestSeq) return
+    if (seq !== errReqSeq) return
     errInsights.value = 'insights' in resp ? (resp.insights as OpsErrorInsights | undefined) ?? null : null
     errRows.value = resp.items
     errTotal.value = resp.total
   } catch (error) {
-    if (seq !== errRequestSeq) return
+    if (seq !== errReqSeq) return
     errRows.value = []
     errTotal.value = 0
     errFailed.value = true
     console.error('Failed to load admin errors:', error)
     appStore.showError(t('usage.errors.failedToLoad'))
   } finally {
-    if (seq === errRequestSeq) errLoading.value = false
+    if (seq === errReqSeq) errLoading.value = false
   }
 }
 

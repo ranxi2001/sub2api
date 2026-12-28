@@ -912,33 +912,6 @@ describe('admin UsageView errors tab filter forwarding', () => {
   })
 
   it('forwards model/account_id/group_id to listErrorLogs on the errors tab', async () => {
-    const wrapper = mount(UsageView, {
-      global: { stubs: {
-        AppLayout: AppLayoutStub, UsageStatsCards: true, UsageFilters: UsageFiltersStub,
-        UsageTable: true, UsageExportProgress: true, UsageCleanupDialog: true,
-        UserBalanceHistoryModal: true, AuditLogModal: true, Pagination: true, Select: true,
-        DateRangePicker: true, Icon: true, TokenUsageTrend: true,
-        ModelDistributionChart: true, GroupDistributionChart: true, EndpointDistributionChart: true,
-        UserTokenRanking: true, OpsErrorLogTable: true, OpsErrorDetailModal: true,
-      } },
-    })
-    vi.advanceTimersByTime(120)
-    await flushPromises()
-    return wrapper
-  })
-
-  const deferErrorList = () => {
-    type Page = { items: { id: number }[]; total: number }
-    let resolve!: (page: Page) => void
-    let reject!: (error: Error) => void
-    listErrorLogs.mockReturnValueOnce(new Promise<Page>((res, rej) => {
-      resolve = res
-      reject = rej
-    }))
-    return { resolve, reject }
-  }
-
-  it('forwards model/account_id/group_id to listErrorLogs on the errors tab', async () => {
     const wrapper = await mountErrorsView()
     // 模拟用户在过滤器里选择了模型/账户/分组
     const vm = wrapper.vm as any
