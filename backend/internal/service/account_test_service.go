@@ -1381,6 +1381,9 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 	}
 
 	// Process SSE stream
+	if account.OpenAIRequestProxyEnabled() || s.openaiGatewayService != nil && s.openaiGatewayService.codexTicketChatHeld(account.ID) {
+		return s.processOpenAIStream(accountTestResponseContext(c, resp), resp.Body)
+	}
 	return s.processOpenAIStream(accountTextProbeContext(c, resp), resp.Body)
 }
 
@@ -1816,7 +1819,7 @@ func (s *AccountTestService) testGrokResponsesConnection(c *gin.Context, ctx con
 		return s.sendHTTPErrorAndEnd(c, resp.StatusCode, fmt.Sprintf("Grok Responses API returned %d: %s", resp.StatusCode, string(body)))
 	}
 
-	return s.processOpenAIStream(accountTextProbeContext(c, resp), resp.Body)
+	return s.processOpenAIStream(accountTestResponseContext(c, resp), resp.Body)
 }
 
 func (s *AccountTestService) testGrokImageGeneration(c *gin.Context, ctx context.Context, account *Account, authToken, modelID, prompt, imageDataURL string) error {
