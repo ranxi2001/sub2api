@@ -2675,6 +2675,15 @@ func (s *AccountTestService) testOpenAIChatCompletionsConnection(
 	if pelicanUsageFromContext(ctx) != nil {
 		payload["stream_options"] = map[string]any{"include_usage": true}
 	}
+	if isPelicanBenchmarkRun(ctx) {
+		var configuredMax int64
+		if metadata, ok := account.GetUpstreamModelMetadata(testModelID); ok {
+			configuredMax = metadata.MaxOutputTokens
+		}
+		if maxTok := pelicanClaudeChatMaxTokens(testModelID, configuredMax); maxTok > 0 {
+			payload["max_completion_tokens"] = maxTok
+		}
+	}
 	if options, ok := pelicanTestOptionsFromContext(ctx); ok && options.reasoningEffort != "" {
 		payload["reasoning_effort"] = options.reasoningEffort
 	}
@@ -3285,6 +3294,7 @@ func (s *AccountTestService) processGeminiStream(c *gin.Context, body io.Reader)
 	defer accountTestStream(c)()
 	reader := bufio.NewReader(body)
 	usage := startPelicanTestStream(c, "gemini")
+	pelican := c != nil && c.Request != nil && isPelicanBenchmarkRun(c.Request.Context())
 
 	for {
 		line, err := reader.ReadString('\n')
@@ -3351,8 +3361,19 @@ func (s *AccountTestService) processGeminiStream(c *gin.Context, body io.Reader)
 				// Check for completion after extracting content
 				if finishReason, ok := candidate["finishReason"].(string); ok && finishReason != "" {
 					confirmOAuth429Answer(c.Request.Context(), finishReason == "STOP")
+					if pelican {
+						if failure := pelicanGeminiFinishFailure(finishReason); failure != "" {
+							return s.sendErrorAndEnd(c, failure)
+						}
+					}
 					s.sendEvent(c, TestEvent{Type: "test_complete", Success: true})
 					return nil
+				}
+			}
+		} else if pelican {
+			if feedback, ok := data["promptFeedback"].(map[string]any); ok {
+				if blockReason, ok := feedback["blockReason"].(string); ok && strings.TrimSpace(blockReason) != "" {
+					return s.sendErrorAndEnd(c, pelicanErrRefused)
 				}
 			}
 		}
@@ -3524,10 +3545,17 @@ func (s *AccountTestService) processOpenAIChatCompletionsStream(c *gin.Context, 
 	defer accountTestStream(c)()
 	reader := bufio.NewReader(body)
 	usage := startPelicanTestStream(c, "chat")
+	pelican := c != nil && c.Request != nil && isPelicanBenchmarkRun(c.Request.Context())
 	seenJSON := false
 	seenFinish := false
 	seenText := false
+	lastFinishReason := ""
 	complete := func() error {
+		if pelican {
+			if failure := pelicanChatFinishFailure(lastFinishReason); failure != "" {
+				return s.sendErrorAndEnd(c, failure)
+			}
+		}
 		if !seenText {
 			return s.finishEmptyTextStream(c, "Chat Completions test finished without text output")
 		}
@@ -3612,6 +3640,7 @@ func (s *AccountTestService) processOpenAIChatCompletionsStream(c *gin.Context, 
 					return s.sendErrorAndEnd(c, "Independent test answer incomplete")
 				}
 				confirmOAuth429Answer(c.Request.Context(), finishReason == "stop")
+				lastFinishReason = finishReason
 				seenFinish = true
 			}
 		}
@@ -3623,7 +3652,9 @@ func (s *AccountTestService) processOpenAIStream(c *gin.Context, body io.Reader)
 	defer accountTestStream(c)()
 	reader := bufio.NewReader(body)
 	usage := startPelicanTestStream(c, "openai")
+	pelican := c != nil && c.Request != nil && isPelicanBenchmarkRun(c.Request.Context())
 	seenText := false
+	sawRefusal := false
 	var doneText, itemText strings.Builder
 
 	for {
@@ -3672,25 +3703,31 @@ func (s *AccountTestService) processOpenAIStream(c *gin.Context, body io.Reader)
 				_, _ = itemText.WriteString(extractOpenAIResponsesCompletedText(map[string]any{"output": []any{data["item"]}}))
 			}
 		case "response.refusal.delta", "response.refusal.done", "response.incomplete":
+			if eventType == "response.refusal.delta" || eventType == "response.refusal.done" {
+				sawRefusal = true
+			}
 			if isOAuth429Execution(c.Request.Context()) {
 				return s.sendErrorAndEnd(c, "Independent test answer incomplete")
 			}
 			if eventType == "response.incomplete" && isCialloRequest(c.Request.Context()) {
 				return s.sendErrorAndEnd(c, "Ciallo generation incomplete")
 			}
+			if eventType == "response.incomplete" && pelican {
+				reason := gjson.Get(jsonStr, "response.incomplete_details.reason").String()
+				return s.sendErrorAndEnd(c, pelicanResponsesIncompleteFailure(reason, sawRefusal))
+			}
 		case "response.completed", "response.done":
+			hasRefusal := sawRefusal
+			for _, item := range gjson.Get(jsonStr, "response.output.#.content.#(type==\"refusal\").type").Array() {
+				if item.String() == "refusal" {
+					hasRefusal = true
+					break
+				}
+			}
 			if isOAuth429Execution(c.Request.Context()) {
 				status := gjson.Get(jsonStr, "response.status").String()
-				refusal := gjson.Get(jsonStr, "response.output.#.content.#(type==\"refusal\").type")
-				var refused bool
-				for _, item := range refusal.Array() {
-					if item.String() == "refusal" {
-						refused = true
-						break
-					}
-				}
 				normal := status == "completed" || status == "" && eventType == "response.completed"
-				confirmOAuth429Answer(c.Request.Context(), normal && !refused && gjson.Get(jsonStr, "response.incomplete_details").Type == gjson.Null && gjson.Get(jsonStr, "response.error").Type == gjson.Null)
+				confirmOAuth429Answer(c.Request.Context(), normal && !hasRefusal && gjson.Get(jsonStr, "response.incomplete_details").Type == gjson.Null && gjson.Get(jsonStr, "response.error").Type == gjson.Null)
 			}
 			response, _ := data["response"].(map[string]any)
 			status, _ := response["status"].(string)
@@ -3699,6 +3736,15 @@ func (s *AccountTestService) processOpenAIStream(c *gin.Context, body io.Reader)
 			}
 			if modelTraceRequested(c.Request.Context()) && status != "" && status != "completed" {
 				return s.sendErrorAndEnd(c, "ModelTrace generation did not finish normally")
+			}
+			if pelican {
+				if status == "incomplete" || response["incomplete_details"] != nil {
+					reason := gjson.Get(jsonStr, "response.incomplete_details.reason").String()
+					return s.sendErrorAndEnd(c, pelicanResponsesIncompleteFailure(reason, hasRefusal))
+				}
+				if hasRefusal && !seenText {
+					return s.sendErrorAndEnd(c, pelicanErrRefused)
+				}
 			}
 			switch status {
 			case "failed", "cancelled", "incomplete":

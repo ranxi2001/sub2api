@@ -262,8 +262,12 @@ func (w *pelicanSelfStream) result() (string, string) {
 	if !w.complete {
 		return "", "incomplete"
 	}
-	if !pelicanHTMLPattern.MatchString(w.text.String()) {
+	text := w.text.String()
+	if !pelicanHTMLPattern.MatchString(text) {
 		return "", "no_artwork"
 	}
-	return w.text.String(), ""
+	if pelicanCompleteArtworkError(text) != "" {
+		return "", "incomplete"
+	}
+	return text, ""
 }
