@@ -422,7 +422,7 @@ func (s *OpenAIGatewayService) markOpenAIWSInvalidEncryptedContentLineageForAcco
 			return
 		}
 	}
-	if sessKey := openAIWSSessionInvalidEncryptedLineageKey(sessionHash, accountID); sessKey != "" {
+	if sessKey := openAIWSSessionInvalidEncryptedLineageKey(sessionHash, apiKeyID, accountID); sessKey != "" {
 		stateStore.MarkSessionInvalidEncryptedContent(groupID, sessKey, digests, ttl)
 	}
 }
@@ -443,7 +443,7 @@ func (s *OpenAIGatewayService) invalidEncryptedContentDigestsForAccount(
 		return nil
 	}
 	var sessionDigests map[string]struct{}
-	if sessKey := openAIWSSessionInvalidEncryptedLineageKey(sessionHash, accountID); sessKey != "" {
+	if sessKey := openAIWSSessionInvalidEncryptedLineageKey(sessionHash, apiKeyID, accountID); sessKey != "" {
 		sessionDigests = stateStore.GetSessionInvalidEncryptedContentDigests(groupID, sessKey)
 	}
 	var accountDigests map[string]struct{}
@@ -579,15 +579,13 @@ func (s *OpenAIGatewayService) stripSessionInvalidEncryptedContentLogged(
 	}
 	return strippedPayload, strippedCount
 }
-func openAIWSSessionInvalidEncryptedLineageKey(sessionHash string, accountID int64) string {
+
+func openAIWSSessionInvalidEncryptedLineageKey(sessionHash string, apiKeyID, accountID int64) string {
 	sessionHash = strings.TrimSpace(sessionHash)
 	if sessionHash == "" {
 		return ""
 	}
-	if accountID > 0 {
-		return fmt.Sprintf("sess:%d:%s", accountID, sessionHash)
-	}
-	return sessionHash
+	return fmt.Sprintf("encrypted:v2:%d:%d:%s", apiKeyID, accountID, sessionHash)
 }
 
 func openAIWSAccountInvalidEncryptedLineageKey(apiKeyID, accountID int64) string {
@@ -696,17 +694,6 @@ func openAIEncryptedLineageItemType(itemType string) bool {
 	default:
 		return false
 	}
-}
-
-func (s *OpenAIGatewayService) sessionInvalidEncryptedContentDigests(groupID int64, sessionHash string) map[string]struct{} {
-	if s == nil || strings.TrimSpace(sessionHash) == "" {
-		return nil
-	}
-	stateStore := s.getOpenAIWSStateStore()
-	if stateStore == nil || !stateStore.HasAnySessionInvalidEncryptedContent() {
-		return nil
-	}
-	return stateStore.GetSessionInvalidEncryptedContentDigests(groupID, sessionHash)
 }
 
 func parseOpenAIWSResponseFailedErrorFields(raw []byte) (code, errType, message string) {

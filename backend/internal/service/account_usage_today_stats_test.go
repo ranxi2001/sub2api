@@ -5,8 +5,24 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
+	"github.com/stretchr/testify/require"
 )
+
+func TestScopedAdminStatsRejectUnauthorizedAccountBeforeQuery(t *testing.T) {
+	ctx := adminaccess.WithPrincipal(context.Background(), &adminaccess.Principal{Policy: adminaccess.Policy{Rules: []adminaccess.Rule{{Permissions: []string{"accounts.stats.read"}, GroupIDs: []int64{1}, AccountTypes: []string{AccountTypeOAuth}}}}})
+	svc := &AccountUsageService{accountRepo: &stubOpenAIAccountRepo{accounts: []Account{
+		{ID: 1, Type: AccountTypeOAuth, GroupIDs: []int64{1}},
+		{ID: 2, Type: AccountTypeOAuth, GroupIDs: []int64{2}},
+	}}}
+	_, err := svc.GetTodayStatsBatch(ctx, []int64{1, 2})
+	require.ErrorContains(t, err, "SCOPED_ACCOUNT_NOT_FOUND")
+	_, err = svc.GetTodayStats(ctx, 2)
+	require.ErrorContains(t, err, "SCOPED_ACCOUNT_NOT_FOUND")
+	_, err = svc.GetAccountUsageStats(ctx, 2, time.Time{}, time.Now())
+	require.ErrorContains(t, err, "SCOPED_ACCOUNT_NOT_FOUND")
+}
 
 type todayStatsWindowRepoStub struct {
 	usageBatchLogRepoStub

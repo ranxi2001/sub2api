@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 	"golang.org/x/sync/singleflight"
@@ -29,6 +30,16 @@ type accountListStatsCache struct {
 }
 
 func (s *AccountUsageService) GetTodayStatsBatch(ctx context.Context, ids []int64) (map[int64]*WindowStats, error) {
+	if adminaccess.RestrictedFromContext(ctx) != nil {
+		if len(ids) > 100 {
+			return nil, fmt.Errorf("账户数量超过限制")
+		}
+		for _, id := range ids {
+			if err := scopedAccountIDAccess(ctx, s.accountRepo, id, "accounts.stats.read", false); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if len(ids) > 1000 {
 		return nil, fmt.Errorf("too many account statistics IDs (maximum 1000)")
 	}

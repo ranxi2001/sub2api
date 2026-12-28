@@ -7,6 +7,28 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestResponsesEventToChatChunks_InterleavedArguments(t *testing.T) {
+	state := NewResponsesEventToChatState()
+	for _, index := range []int{3, 7} {
+		ResponsesEventToChatChunks(&ResponsesStreamEvent{Type: "response.output_item.added", OutputIndex: index, Item: &ResponsesOutput{Type: "function_call", Name: "exec"}}, state)
+	}
+	for _, part := range []struct {
+		index int
+		delta string
+	}{{3, `{"a":`}, {7, `{"b":`}, {3, `1`}, {7, `2`}} {
+		chunks := ResponsesEventToChatChunks(&ResponsesStreamEvent{Type: "response.function_call_arguments.delta", OutputIndex: part.index, Delta: part.delta}, state)
+		require.Len(t, chunks, 1)
+		require.Equal(t, part.delta, chunks[0].Choices[0].Delta.ToolCalls[0].Function.Arguments)
+	}
+	require.Equal(t, map[int]string{3: `{"a":1`, 7: `{"b":2`}, state.OutputIndexToArguments)
+	done := &ResponsesStreamEvent{Type: "response.function_call_arguments.done", OutputIndex: 3, Arguments: `{"a":1}`}
+	chunks := ResponsesEventToChatChunks(done, state)
+	require.Len(t, chunks, 1)
+	require.Equal(t, `}`, chunks[0].Choices[0].Delta.ToolCalls[0].Function.Arguments)
+	require.Empty(t, ResponsesEventToChatChunks(done, state))
+	require.Equal(t, `{"b":2`, state.OutputIndexToArguments[7])
+}
+
 // TestResponsesEventToChatChunks_ArgumentsDeltaOmitsEmptyName pins that
 // streamed arguments-only deltas never re-emit the tool name as an empty
 // string. OpenAI-compatible clients accumulate the name from the first

@@ -724,18 +724,6 @@ func (s *OpenAIGatewayService) readUpstreamErrorBodyWithIntegrity(resp *http.Res
 	return body, complete
 }
 
-func (s *OpenAIGatewayService) readUpstreamErrorBodyWithError(resp *http.Response) ([]byte, error) {
-	if resp == nil || resp.Body == nil {
-		return nil, io.ErrUnexpectedEOF
-	}
-	cfg := (*config.Config)(nil)
-	if s != nil {
-		cfg = s.cfg
-	}
-	return io.ReadAll(io.LimitReader(resp.Body, openAIUpstreamErrorBodyReadLimitForConfig(cfg)))
-}
-
-
 // opsUpstreamErrorDetail returns the trimmed upstream error body for an ops
 // event when gateway.log_upstream_error_body is enabled, so failover attempts
 // keep the provider's own wording (e.g. an unclassified xAI 403).

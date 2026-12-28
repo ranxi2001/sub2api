@@ -77,10 +77,6 @@ type ClaudeResetCreditService struct {
 	settings *SettingService
 	do       func(*http.Request, string) (*http.Response, error)
 	now      func() time.Time
-
-	// Redemption only; both are mandatory and never fail open.
-	idempotency *IdempotencyCoordinator
-	locks       LeaderLockCache
 }
 
 func NewClaudeResetCreditService(accounts AccountRepository, tokens *ClaudeTokenProvider, proxies ProxyRepository, settings *SettingService) *ClaudeResetCreditService {
