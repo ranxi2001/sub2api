@@ -177,9 +177,8 @@ func TestOpenAIWebSocketIngressModes(t *testing.T) {
 				map[string]string{service.SettingKeyOpenAIWebSocketIngressMode: service.OpenAIWebSocketIngressModeAuto},
 				[]service.Account{newIngressFixtureAccount(101, false)},
 			)
-			blocked := checkIngressHandshake(t, router, path, ingressTestAuth, http.StatusUpgradeRequired)
-			require.Equal(t, "openai_websocket_ingress_prefer_http", blocked.Get("error.code").String())
-			require.Zero(t, store.reads, "auto pre-check rejection must precede Pod routing")
+			checkIngressHandshake(t, router, path, ingressTestAuth, http.StatusSwitchingProtocols)
+			require.Positive(t, store.reads, "authenticated WS upgrade must proceed through normal route admission")
 
 			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"model":"fixture-model","input":"fixture","stream":false}`))
 			req.Header.Set("Authorization", ingressTestAuth)

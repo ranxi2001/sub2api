@@ -244,6 +244,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	if result == nil {
 		return errors.New("openai usage result is nil")
 	}
+	logger.FromContext(ctx).Info("openai.usage_transport", zap.String("ingress", result.usageIngress()), zap.String("request_id", result.RequestID), zap.Intp("first_token_ms", result.FirstTokenMs))
 	if result.RegionalMetered {
 		return nil
 	}
@@ -1620,4 +1621,14 @@ func cloneImageSizeBreakdown(input map[string]int) map[string]int {
 		output[key] = value
 	}
 	return output
+}
+
+func (r *OpenAIForwardResult) usageIngress() string {
+	if !r.OpenAIWSMode {
+		return "http"
+	}
+	if r.UpstreamProtocol == "http" {
+		return "ws-bridged"
+	}
+	return "ws-native"
 }

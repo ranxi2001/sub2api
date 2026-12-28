@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"sync/atomic"
 
 	coderws "github.com/coder/websocket"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
 const (
@@ -219,4 +221,61 @@ func (h *openAIWSLegacyBridgeHistory) resize(size int) bool {
 func (h *openAIWSLegacyBridgeHistory) close() {
 	h.resize(0)
 	h.budget.LogSize(openAIWSLegacyBridgeHistoryPath)
+}
+
+// portableBridgeFrame uses the same portability checks as pre-output failover.
+// A nil frame leaves opaque continuations to the owner-aware bridge parser.
+func portableBridgeFrame(raw []byte, model, lastID string, history []json.RawMessage, tools json.RawMessage, lost, conflict bool) ([]byte, error) {
+	if frameType := gjson.GetBytes(raw, "type").String(); frameType != "response.create" && frameType != "" {
+		return nil, nil
+	}
+	if !openAIEncryptedJSONUnambiguous(raw) {
+		return nil, nil
+	}
+	if m := strings.TrimSpace(gjson.GetBytes(raw, "model").String()); m != "" {
+		model = m
+	}
+	parent := strings.TrimSpace(gjson.GetBytes(raw, "previous_response_id").String())
+	// Stored deltas need the producer binding and readable history chain.
+	// Flattening them here would discard the anchor before owner recovery.
+	if parent != "" && gjson.GetBytes(raw, "store").Type == gjson.True {
+		return nil, nil
+	}
+	coverage := AnalyzeToolCallOutputContextCoverageBytes(raw)
+	replay := parent != "" || coverage.HasFunctionCallOutput && !coverage.ContextCoversAllCallIDs
+	if replay && (lost || conflict || len(history) == 0 || parent != "" && parent != lastID) {
+		return nil, nil
+	}
+	if !ResponsesWSBridgeReplayInputFits(raw, ResponsesWSBridgeHistoryLimit) {
+		return nil, nil
+	}
+	var err error
+	if !gjson.GetBytes(raw, "tools").Exists() && len(tools) > 0 {
+		raw, err = sjson.SetRawBytes(raw, "tools", tools)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if !openAIWSReplayToolsPortable(gjson.GetBytes(raw, "tools")) {
+		return nil, nil
+	}
+	items, exists, err := openAIWSExtractNormalizedInputSequence(raw)
+	if err != nil {
+		return nil, err
+	}
+	if !replay && !openAIWSRawItemsContainNonPortableContext(items) && !gjson.GetBytes(raw, "conversation").Exists() && !gjson.GetBytes(raw, "conversation_id").Exists() {
+		return sjson.SetBytes(raw, "model", model)
+	}
+	if !replay {
+		return nil, nil
+	}
+	if ResponsesWSBridgeReplayItemsBytes(history)+ResponsesWSBridgeReplayItemsBytes(items) > ResponsesWSBridgeHistoryLimit {
+		return nil, NewResponsesWSBridgeHistoryCloseError()
+	}
+	full, ok := buildOpenAIWSReplayInputSequenceFromItems(history, true, items, exists, true)
+	next, safe, err := buildOpenAIWSCurrentTurnRetryPayload(raw, full, ok, model)
+	if !safe {
+		return nil, err
+	}
+	return next, err
 }

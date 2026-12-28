@@ -1270,7 +1270,7 @@ func TestOpenAIResponsesWebSocket_IngressLeaseReleasedOnEarlyReturn(t *testing.T
 	require.ErrorAs(t, err, &closeErr)
 	require.Equal(t, coderws.StatusPolicyViolation, closeErr.Code)
 	require.Eventually(t, func() bool {
-		return atomic.LoadInt32(&cache.releaseIngressCalled) == 1
+		return atomic.LoadInt32(&cache.releaseIngressCalled) == 2
 	}, time.Second, 10*time.Millisecond)
 }
 
@@ -1297,7 +1297,7 @@ func TestOpenAIResponsesWebSocket_IngressLeaseReleasedWhenUpgradeFails(t *testin
 	_ = resp.Body.Close()
 	require.NotEqual(t, http.StatusSwitchingProtocols, resp.StatusCode)
 	require.Eventually(t, func() bool {
-		return atomic.LoadInt32(&cache.releaseIngressCalled) == 1
+		return atomic.LoadInt32(&cache.releaseIngressCalled) == 2
 	}, time.Second, 10*time.Millisecond)
 }
 

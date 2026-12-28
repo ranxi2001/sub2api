@@ -1,18 +1,13 @@
 package middleware
 
 import (
-	"context"
 	"net/http"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
 
-type OpenAIWebSocketIngressDecider interface {
-	ShouldDeclineOpenAIWebSocketUpgradeInAutoMode(context.Context, *service.APIKey) bool
-}
-
-func OpenAIWebSocketIngress(settings *service.SettingService, openAIGateway OpenAIWebSocketIngressDecider) gin.HandlerFunc {
+func OpenAIWebSocketIngress(settings *service.SettingService, _ any) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if settings == nil || !isResponsesWebSocketRoute(c) || !isWebSocketUpgradeRequest(c) {
 			c.Next()
@@ -31,14 +26,9 @@ func OpenAIWebSocketIngress(settings *service.SettingService, openAIGateway Open
 		}
 		ctx := service.WithOpenAIWSAdaptiveIngress(c.Request.Context())
 		c.Request = c.Request.WithContext(ctx)
-		if openAIGateway != nil {
-			if apiKey, ok := GetAPIKeyFromContext(c); ok && openAIGateway.ShouldDeclineOpenAIWebSocketUpgradeInAutoMode(ctx, apiKey) {
-				service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalFeatureGate)
-				c.Header("Cache-Control", "no-store")
-				c.AbortWithStatusJSON(http.StatusUpgradeRequired, gin.H{"error": gin.H{"type": "invalid_request_error", "code": "openai_websocket_ingress_prefer_http", "message": "No upstream WebSocket account is currently available for this group. Retry with HTTP POST /v1/responses."}})
-				return
-			}
-		}
+		// auto now admits HTTP-only groups as a bridged WS ingress. The gateway
+		// scheduler still prefers native WS accounts and selects an HTTP/SSE
+		// fallback when no native transport is eligible for the requested turn.
 		c.Next()
 	}
 }

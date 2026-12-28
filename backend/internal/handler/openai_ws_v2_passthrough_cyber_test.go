@@ -196,6 +196,7 @@ func newOpenAIWSPassthroughHandlerHarnessWithAuth(t *testing.T, upstreamURL stri
 		router.Use(middleware.RequestLogger(), OpsErrorLoggerMiddleware(h.opsService))
 	}
 	router.GET("/openai/v1/responses", h.ResponsesWebSocket)
+	router.POST("/openai/v1/responses", h.Responses)
 	handlerServer := httptest.NewServer(router)
 	t.Cleanup(handlerServer.Close)
 
