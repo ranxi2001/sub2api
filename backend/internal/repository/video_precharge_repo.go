@@ -139,7 +139,7 @@ func checkVideoKey(ctx context.Context, tx *sql.Tx, v *service.VideoPrecharge) e
 		return service.ErrAPIKeyQuotaExhausted
 	}
 	if c.APIKeyQuotaCost > 0 {
-		if _, err = incrementUsageBillingAPIKeyQuota(ctx, tx, keyID, c.APIKeyQuotaCost); err != nil {
+		if err = enqueueAPIKeyQuotaDelta(ctx, tx, keyID, c.APIKeyQuotaCost, "video:hold:"+v.Task.ID, "video_precharge"); err != nil {
 			return err
 		}
 	}
@@ -343,13 +343,17 @@ func refundVideo(ctx context.Context, tx *sql.Tx, v *service.VideoPrecharge) err
 	if err := releaseVideoFunds(ctx, tx, v); err != nil {
 		return err
 	}
-	if c.APIKeyQuotaCost > 0 || c.APIKeyRateLimitCost > 0 {
-		_, err := tx.ExecContext(ctx, `UPDATE api_keys k SET quota_used=greatest(0,k.quota_used-$2),
- status=CASE WHEN status='quota_exhausted' AND (quota<=0 OR k.quota_used-$2<quota) THEN 'active' ELSE status END,
- usage_5h=CASE WHEN k.window_5h_start=p.key_windows[1] THEN greatest(0,k.usage_5h-$3) ELSE k.usage_5h END,
- usage_1d=CASE WHEN k.window_1d_start=p.key_windows[2] THEN greatest(0,k.usage_1d-$3) ELSE k.usage_1d END,
- usage_7d=CASE WHEN k.window_7d_start=p.key_windows[3] THEN greatest(0,k.usage_7d-$3) ELSE k.usage_7d END,updated_at=now()
- FROM video_precharges p WHERE p.task_uuid=$1 AND k.id=p.api_key_id AND k.user_id=p.user_id`, v.Task.ID, c.APIKeyQuotaCost, c.APIKeyRateLimitCost)
+	if c.APIKeyQuotaCost > 0 {
+		if err := enqueueAPIKeyQuotaDelta(ctx, tx, c.APIKeyID, -c.APIKeyQuotaCost, "video:refund:"+v.Task.ID, "video_precharge_refund"); err != nil {
+			return err
+		}
+	}
+	if c.APIKeyRateLimitCost > 0 {
+		_, err := tx.ExecContext(ctx, `UPDATE api_keys k SET
+ usage_5h=CASE WHEN k.window_5h_start=p.key_windows[1] THEN greatest(0,k.usage_5h-$2) ELSE k.usage_5h END,
+ usage_1d=CASE WHEN k.window_1d_start=p.key_windows[2] THEN greatest(0,k.usage_1d-$2) ELSE k.usage_1d END,
+ usage_7d=CASE WHEN k.window_7d_start=p.key_windows[3] THEN greatest(0,k.usage_7d-$2) ELSE k.usage_7d END,updated_at=now()
+ FROM video_precharges p WHERE p.task_uuid=$1 AND k.id=p.api_key_id AND k.user_id=p.user_id`, v.Task.ID, c.APIKeyRateLimitCost)
 		if err != nil {
 			return err
 		}

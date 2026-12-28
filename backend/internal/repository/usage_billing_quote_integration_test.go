@@ -27,6 +27,7 @@ func TestUsageBillingQuoteKeepsRawQuoteAndExactMoneyDelta(t *testing.T) {
 	}
 	var balance, quota, quote, charged string
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT balance::text FROM users WHERE id=$1", user.ID).Scan(&balance))
+	FlushBillingKeyQuota(t, db)
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT quota_used::text FROM api_keys WHERE id=$1", key.ID).Scan(&quota))
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT quoted_actual_cost::text,canonical_actual_cost::text FROM usage_billing_quotes WHERE request_id=$1 AND api_key_id=$2", cmd.RequestID, key.ID).Scan(&quote, &charged))
 	require.Equal(t, "0.99992187", balance)
@@ -78,6 +79,7 @@ func TestUsageBillingRawQuoteBoundarySurvivesStorageWithoutDoubleRounding(t *tes
 		require.Equal(t, tc.canonical, canonical)
 		require.Equal(t, 1, version)
 		var quota string
+		FlushBillingKeyQuota(t, db)
 		require.NoError(t, db.QueryRowContext(ctx, "SELECT quota_used::text FROM api_keys WHERE id=$1", key.ID).Scan(&quota))
 		require.Equal(t, tc.canonical, quota, "canonical receipt is the executed command, not a re-rounded stored quote")
 	}

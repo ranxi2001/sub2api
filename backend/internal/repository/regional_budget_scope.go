@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/Wei-Shaw/sub2api/internal/regional"
 	"github.com/Wei-Shaw/sub2api/internal/regional/ledger"
+	"strconv"
 	"time"
 )
 
@@ -173,7 +174,10 @@ func (s RegionalBudgetScope) Charge(ctx context.Context, tx *sql.Tx, id string, 
 	if err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, "UPDATE api_keys SET quota_used=quota_used+$2::numeric,usage_5h=usage_5h+CASE WHEN window_5h_start<=$3 THEN $2::numeric ELSE 0 END,usage_1d=usage_1d+CASE WHEN window_1d_start<=$3 THEN $2::numeric ELSE 0 END,usage_7d=usage_7d+CASE WHEN window_7d_start<=$3 THEN $2::numeric ELSE 0 END,updated_at=NOW() WHERE id=$1", key, amount, admitted); err != nil {
+	if err = enqueueAPIKeyQuotaDelta(ctx, tx, key, func() float64 { v, _ := strconv.ParseFloat(amount, 64); return v }(), "regional:charge:"+id, "regional_budget"); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE api_keys SET usage_5h=usage_5h+CASE WHEN window_5h_start<=$2 THEN $3::numeric ELSE 0 END,usage_1d=usage_1d+CASE WHEN window_1d_start<=$2 THEN $3::numeric ELSE 0 END,usage_7d=usage_7d+CASE WHEN window_7d_start<=$2 THEN $3::numeric ELSE 0 END,updated_at=NOW() WHERE id=$1", key, admitted, amount); err != nil {
 		return err
 	}
 	if subscription != 0 {

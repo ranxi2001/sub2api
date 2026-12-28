@@ -58,13 +58,14 @@ func TestStagedBillingBatchAggregatesWalletAndKeyAndReplay(t *testing.T) {
 	var balance, quota string
 	var writes, logs, quotes int
 	require.NoError(t, repo.db.QueryRowContext(ctx, `SELECT balance::text FROM users WHERE id=$1`, cmd.UserID).Scan(&balance))
+	for kind, want := range map[string]int{"users": 1, "api_keys": 0} {
+		require.NoError(t, repo.db.QueryRowContext(ctx, `SELECT count(*) FROM `+name+` WHERE kind=$1`, kind).Scan(&writes))
+		require.Equal(t, want, writes, "foreground writes to %s", kind)
+	}
+	FlushBillingKeyQuota(t, repo.db)
 	require.NoError(t, repo.db.QueryRowContext(ctx, `SELECT quota_used::text FROM api_keys WHERE id=$1`, cmd.APIKeyID).Scan(&quota))
 	require.Equal(t, "99.20000000", balance)
 	require.Equal(t, "0.80000000", quota)
-	for _, kind := range []string{"users", "api_keys"} {
-		require.NoError(t, repo.db.QueryRowContext(ctx, `SELECT count(*) FROM `+name+` WHERE kind=$1`, kind).Scan(&writes))
-		require.Equal(t, 1, writes, "eight commands must update each hot row once")
-	}
 	require.NoError(t, repo.db.QueryRowContext(ctx, `SELECT count(*) FROM usage_logs WHERE user_id=$1`, cmd.UserID).Scan(&logs))
 	require.NoError(t, repo.db.QueryRowContext(ctx, `SELECT count(*) FROM usage_billing_quotes WHERE api_key_id=$1`, cmd.APIKeyID).Scan(&quotes))
 	require.Equal(t, 8, logs)
@@ -76,8 +77,9 @@ func TestStagedBillingBatchAggregatesWalletAndKeyAndReplay(t *testing.T) {
 		require.False(t, r.Result.Applied)
 		require.False(t, r.NeedsCache)
 	}
+	FlushBillingKeyQuota(t, repo.db)
 	require.NoError(t, repo.db.QueryRowContext(ctx, `SELECT count(*) FROM `+name).Scan(&writes))
-	require.Equal(t, 2, writes, "replay cannot debit either hot row")
+	require.Equal(t, 1+len(keys), writes, "replay cannot debit either hot row")
 }
 
 func TestStagedBillingBatchFailureRollsBackAllEffects(t *testing.T) {

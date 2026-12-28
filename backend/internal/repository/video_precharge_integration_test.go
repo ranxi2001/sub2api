@@ -67,6 +67,7 @@ func TestVideoPrechargeCapturesOnceAndKeepsWalletConserved(t *testing.T) {
 	require.Equal(t, 1, usage)
 	require.Equal(t, 1, debits)
 	var keyCost float64
+	FlushBillingKeyQuota(t, repo.db)
 	require.NoError(t, repo.db.QueryRowContext(ctx, "SELECT quota_used FROM api_keys WHERE id=$1", v.Task.APIKeyID).Scan(&keyCost))
 	require.Equal(t, v.Amount, keyCost)
 }
@@ -118,6 +119,7 @@ func TestVideoAbandonedReservationRefundsWithoutSending(t *testing.T) {
 	require.Error(t, money.BeginVideoDispatch(ctx, v.Task.ID))
 	require.NoError(t, money.FinalizeVideo(ctx, v.Task.ID))
 	var keyCost float64
+	FlushBillingKeyQuota(t, repo.db)
 	require.NoError(t, repo.db.QueryRowContext(ctx, "SELECT quota_used FROM api_keys WHERE id=$1", v.Task.APIKeyID).Scan(&keyCost))
 	require.Zero(t, keyCost)
 }

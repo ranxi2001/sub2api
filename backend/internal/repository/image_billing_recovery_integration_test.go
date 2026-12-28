@@ -172,6 +172,7 @@ func TestImageReceiptRecoveryWinsBeforeForegroundApply(t *testing.T) {
 	var balance, quota, state string
 	var usageRows, claims int
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT balance::text FROM users WHERE id=$1", user.ID).Scan(&balance))
+	repository.FlushBillingKeyQuota(t, db)
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT quota_used::text FROM api_keys WHERE id=$1", key.ID).Scan(&quota))
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM usage_logs WHERE request_id=$1 AND api_key_id=$2", eventKey.RequestID, key.ID).Scan(&usageRows))
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM usage_billing_dedup WHERE request_id=$1 AND api_key_id=$2", eventKey.RequestID, key.ID).Scan(&claims))

@@ -4,7 +4,6 @@ package repository
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"testing"
 
@@ -40,8 +39,8 @@ func TestUsageBillingRepositoryApply_KeyUpdateFailureStillRollsBack(t *testing.T
 			expectDeletedKeySettlementPrefix(mock)
 			if field == "quota" {
 				cmd.APIKeyQuotaCost = 1.25
-				mock.ExpectQuery("UPDATE api_keys").
-					WithArgs(1.25, int64(7), service.StatusAPIKeyActive, service.StatusAPIKeyQuotaExhausted).
+				mock.ExpectExec(apiKeyQuotaInsertSQL).
+					WithArgs(int64(7), 1.25, "usage:"+cmd.RequestID, "usage_billing").
 					WillReturnError(dbFailure)
 			} else {
 				cmd.APIKeyRateLimitCost = 1.25
@@ -70,9 +69,9 @@ func TestUsageBillingRepositoryApply_MissingKeySkipsKeyCounters(t *testing.T) {
 			expectDeletedKeySettlementPrefix(mock)
 			if field == "quota" {
 				cmd.APIKeyQuotaCost = 1.25
-				mock.ExpectQuery("UPDATE api_keys").
-					WithArgs(1.25, int64(7), service.StatusAPIKeyActive, service.StatusAPIKeyQuotaExhausted).
-					WillReturnError(sql.ErrNoRows)
+				mock.ExpectExec(apiKeyQuotaInsertSQL).
+					WithArgs(int64(7), 1.25, "usage:"+cmd.RequestID, "usage_billing").
+					WillReturnResult(sqlmock.NewResult(0, 0))
 			} else {
 				cmd.APIKeyRateLimitCost = 1.25
 				mock.ExpectExec("UPDATE api_keys").WithArgs(1.25, int64(7)).

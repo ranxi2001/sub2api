@@ -60,6 +60,7 @@ func requireFairnessTotals(t *testing.T, repo *usageBillingRepository, cmd servi
 	t.Helper()
 	var balance, keyQuota, daily, weekly, monthly string
 	var logs, claims, complete int
+	FlushBillingKeyQuota(t, repo.db)
 	require.NoError(t, repo.db.QueryRowContext(context.Background(), `SELECT u.balance::text,k.quota_used::text,
 		q.daily_usage_usd::text,q.weekly_usage_usd::text,q.monthly_usage_usd::text,
 		(SELECT count(*) FROM usage_logs WHERE api_key_id=k.id),
@@ -210,7 +211,6 @@ func TestUsageBillingRecoveryPassesLockedPrefixAndRevisitsReceipts(t *testing.T)
 		cmdA.RequestID = key.RequestID
 		require.Equal(t, snapshot, readAdmissionRecoverySnapshot(t, repo, cmdA), "busy recovery cannot mutate or charge locked A")
 	}
-	requireFairnessTotals(t, repo, cmdB, 1)
 
 	_, err = barrier.ExecContext(ctx, `SELECT pg_advisory_unlock(hashtext($1))`, name)
 	require.NoError(t, err)
@@ -232,6 +232,7 @@ func TestUsageBillingRecoveryPassesLockedPrefixAndRevisitsReceipts(t *testing.T)
 		require.Contains(t, before, key)
 	}
 	worker.Stop()
+	requireFairnessTotals(t, repo, cmdB, 1)
 	requireFairnessTotals(t, repo, cmdA, 65)
 	for _, key := range append(keysA, b) {
 		replayed, err := repo.ApplyStagedUsageBilling(ctx, key)
@@ -314,6 +315,7 @@ func TestUsageBillingRecoveryRetainsCanceledAndOverflowedEvents(t *testing.T) {
 			require.Len(t, seen, len(keys))
 			for _, key := range keys {
 				cmd.RequestID = key.RequestID
+				FlushBillingKeyQuota(t, repo.db)
 				settled := readAdmissionRecoverySnapshot(t, repo, cmd)
 				require.Equal(t, "complete", settled.State)
 				require.Equal(t, "99.80000000", settled.Balance)

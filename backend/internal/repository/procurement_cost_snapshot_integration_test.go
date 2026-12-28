@@ -83,6 +83,7 @@ func TestProcurementSnapshotDurableReplayDoesNotRepriceOrRecharge(t *testing.T) 
 	require.Equal(t, .7, *stored.ProcurementCostSnapshot.CostMultiplier)
 	var balance, quota float64
 	require.NoError(t, repo.db.QueryRow(`SELECT balance FROM users WHERE id=$1`, cmd.UserID).Scan(&balance))
+	FlushBillingKeyQuota(t, repo.db)
 	require.NoError(t, repo.db.QueryRow(`SELECT quota_used FROM api_keys WHERE id=$1`, cmd.APIKeyID).Scan(&quota))
 	require.Equal(t, 97.0, balance, "user charge is actual_cost=3, never procurement 7")
 	require.Equal(t, 3.0, quota, "replay cannot double-charge")
