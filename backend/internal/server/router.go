@@ -177,6 +177,10 @@ func registerRoutes(
 		supplier.GET("/rate-changes", h.Supplier.Rates)
 		supplier.GET("/accounts", h.Supplier.Accounts)
 		supplier.GET("/usage", h.Supplier.Usage)
+		supplier.POST("/accounts/accept-rates", h.Supplier.AcceptAllRates)
+		supplier.POST("/accounts/:id/accept-rate", h.Supplier.AcceptRate)
+		supplier.GET("/prices", h.Supplier.Prices)
+		supplier.GET("/rate-products", h.Supplier.RateProducts)
 	}
 	handler.RegisterSubsiteRoutes(v1, h.Subsite, jwtAuth, auditLog, settingService, panelRateLimiter)
 	routes.RegisterModelPlazaRoutes(v1, h, optionalJWTAuth, settingService, panelRateLimiter)

@@ -45,6 +45,14 @@
         <LoadingSpinner />
       </div>
 
+      <div v-else-if="supplier && !error" class="overflow-x-auto">
+        <table class="table"><thead><tr><th v-for="key in ['date','model','requests','tokens','errors','accrued']" :key="key">{{ t(`supplierPortal.${key}`) }}</th></tr></thead>
+          <tbody><tr v-for="row in supplierRows" :key="`${row.day}:${row.model}`">
+            <td>{{ row.day }}</td><td>{{ row.model }}</td><td>{{ row.requests }}</td><td>{{ row.input_tokens + row.output_tokens + row.cache_tokens }}</td><td>{{ row.errors }}</td><td>${{ formatCost(row.accrued_amount) }}</td>
+          </tr></tbody>
+        </table>
+        <p v-if="!supplierRows.length">{{ t('common.noData') }}</p>
+      </div>
       <template v-else-if="stats">
         <!-- Row 1: Main Stats Cards -->
         <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -501,6 +509,7 @@ import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
 import EndpointDistributionChart from '@/components/charts/EndpointDistributionChart.vue'
 import Icon from '@/components/icons/Icon.vue'
+import api from '@/api/client'
 import { adminAPI } from '@/api/admin'
 import type { Account, AccountUsageStatsResponse } from '@/types'
 
@@ -518,6 +527,7 @@ ChartJS.register(
 const { t } = useI18n()
 
 const props = defineProps<{
+  supplier?: boolean
   show: boolean
   account: Account | null
 }>()
@@ -526,6 +536,7 @@ const emit = defineEmits<{
   (e: 'close'): void
 }>()
 
+const supplierRows = ref<{day: string; model: string; requests: number; errors: number; input_tokens: number; output_tokens: number; cache_tokens: number; accrued_amount: number}[]>([])
 const loading = ref(false)
 const error = ref<string | null>(null)
 let requestSeq = 0
@@ -705,6 +716,11 @@ const loadStats = async () => {
   loading.value = true
   error.value = null
   try {
+    if (props.supplier) {
+      const { data } = await api.get('/supplier/usage', { params: { account_id: props.account.id }, signal: controller.signal })
+      if (seq === requestSeq && !controller.signal.aborted) supplierRows.value = data.items
+      return
+    }
     const result = await adminAPI.accounts.getStats(props.account.id, 30, { signal: controller.signal })
     if (!result?.summary) throw new Error('Incomplete account statistics response')
     if (seq === requestSeq && !controller.signal.aborted) stats.value = result
@@ -721,6 +737,7 @@ watch(() => [props.show, props.account?.id], () => {
   requestSeq++
   statsAbort?.abort()
   stats.value = null
+  supplierRows.value = []
   error.value = null
   loading.value = false
   if (props.show && props.account) void loadStats()

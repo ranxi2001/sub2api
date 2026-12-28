@@ -159,53 +159,16 @@ func (h *SupplierHandler) AdminLogin(c *gin.Context) {
 }
 
 func (h *SupplierHandler) AdminRate(c *gin.Context) {
-	var in struct {
-		Rate *float64 `json:"rate" binding:"required,gte=0"`
+	var input struct {
+		Rate supplierDefaultRate `json:"rate"`
 	}
-	if c.ShouldBindJSON(&in) != nil {
+	if c.ShouldBindJSON(&input) != nil || !input.Rate.set {
 		c.AbortWithStatus(400)
 		return
 	}
-	ctx := c.Request.Context()
-	id := supplierPathID(c)
-	tx, err := h.client.Tx(ctx)
+	var id int64
+	err := h.db.QueryRowContext(c.Request.Context(), `UPDATE accounts SET supplier_rate_override=($2::double precision IS NOT NULL),rate_multiplier=COALESCE($2,rate_multiplier),updated_at=NOW() WHERE id=$1 AND supplier_id IS NOT NULL AND supplier_review_status IN ('pending','approved') AND deleted_at IS NULL RETURNING id`, supplierPathID(c), input.Rate.value).Scan(&id)
 	if err != nil {
-		supplierError(c, err)
-		return
-	}
-	defer func() { _ = tx.Rollback() }()
-	ctx = ent.NewTxContext(ctx, tx)
-	settings, err := service.LoadSupplierBindings(ctx, tx.Client())
-	if err != nil {
-		supplierError(c, err)
-		return
-	}
-	result, err := tx.Client().ExecContext(ctx, `UPDATE accounts SET supplier_rate_override=true WHERE id=$1 AND supplier_id IS NOT NULL AND supplier_review_status IN ('pending','approved') AND deleted_at IS NULL`, id)
-	if err != nil {
-		supplierError(c, err)
-		return
-	}
-	if count, _ := result.RowsAffected(); count != 1 {
-		c.AbortWithStatus(404)
-		return
-	}
-	if _, err := h.admin.UpdateAccount(ctx, id, &service.UpdateAccountInput{RateMultiplier: in.Rate}); err != nil {
-		c.AbortWithStatus(422)
-		return
-	}
-	_, err = tx.Client().ExecContext(ctx, `WITH approved AS (
- UPDATE accounts SET supplier_review_status='approved',supplier_reviewed_by=$2,supplier_reviewed_at=NOW(),schedulable=NOT supplier_paused,updated_at=NOW()
- WHERE id=$1 AND supplier_review_status='pending' RETURNING id)
- INSERT INTO scheduler_outbox(event_type,account_id) SELECT 'account_changed',id FROM approved`, id, service.SupplierActor(ctx))
-	if err != nil {
-		supplierError(c, err)
-		return
-	}
-	if err = settings.ApplySupplierAutoBind(ctx, tx.Client(), id); err != nil {
-		supplierError(c, err)
-		return
-	}
-	if err = tx.Commit(); err != nil {
 		supplierError(c, err)
 		return
 	}
@@ -213,7 +176,7 @@ func (h *SupplierHandler) AdminRate(c *gin.Context) {
 }
 
 func (h *SupplierHandler) ReviewQueue(c *gin.Context) {
-	h.list(c, `SELECT a.id,a.name,a.platform,a.type,a.supplier_id,s.name supplier_name,a.supplier_declared_rate declared_rate,a.supply_allow_distillation_group,a.supply_forbid_distillation,a.supply_forbid_coding_annotation FROM accounts a JOIN suppliers s ON s.id=a.supplier_id WHERE a.supplier_review_status='pending' AND a.deleted_at IS NULL AND s.deleted_at IS NULL AND s.status='active' ORDER BY a.id`)
+	h.list(c, `SELECT a.id,a.name,a.platform,a.type,a.supplier_id,s.name supplier_name,a.supplier_declared_rate declared_rate,a.supply_allow_distillation_group,a.supply_forbid_distillation,a.supply_forbid_coding_annotation FROM accounts a JOIN suppliers s ON s.id=a.supplier_id WHERE a.supplier_review_status='pending' AND a.supplier_rate_source='none' AND a.deleted_at IS NULL AND s.deleted_at IS NULL AND s.status='active' ORDER BY a.id`)
 }
 
 func (h *SupplierHandler) Review(c *gin.Context) {
@@ -248,16 +211,8 @@ func (h *SupplierHandler) Review(c *gin.Context) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	ctx = ent.NewTxContext(ctx, tx)
-	var settings service.SupplierBindingSettings
-	if approved {
-		settings, err = service.LoadSupplierBindings(ctx, tx.Client())
-		if err != nil {
-			supplierError(c, err)
-			return
-		}
-	}
-	result, err := tx.Client().ExecContext(ctx, `UPDATE accounts a SET supplier_review_status=CASE WHEN $2 THEN 'approved' ELSE 'rejected' END,supplier_reviewed_by=$3,supplier_reviewed_at=NOW(),supplier_review_note=$4,rate_multiplier=COALESCE($5,rate_multiplier),supplier_rate_override=$2,schedulable=$2 AND NOT supplier_paused,updated_at=NOW()
- WHERE a.id=$1 AND a.deleted_at IS NULL AND a.supplier_review_status='pending' AND EXISTS(SELECT 1 FROM suppliers s WHERE s.id=a.supplier_id AND s.status='active' AND s.deleted_at IS NULL)`, id, approved, subject.UserID, in.Reason, in.Rate)
+	result, err := tx.Client().ExecContext(ctx, `UPDATE accounts a SET supplier_review_status=CASE WHEN $2 THEN 'pending' ELSE 'rejected' END,supplier_reviewed_by=$3,supplier_reviewed_at=NOW(),supplier_review_note=$4,rate_multiplier=COALESCE($5,rate_multiplier),supplier_rate_override=($2 AND $5 IS NOT NULL),supplier_rate_accepted=false,schedulable=false,updated_at=NOW()
+ WHERE a.id=$1 AND a.deleted_at IS NULL AND a.supplier_review_status='pending' AND a.supplier_rate_source='none' AND EXISTS(SELECT 1 FROM suppliers s WHERE s.id=a.supplier_id AND s.status='active' AND s.deleted_at IS NULL)`, id, approved, subject.UserID, in.Reason, in.Rate)
 	if err != nil {
 		supplierError(c, err)
 		return
@@ -265,18 +220,6 @@ func (h *SupplierHandler) Review(c *gin.Context) {
 	if count, _ := result.RowsAffected(); count != 1 {
 		c.AbortWithStatus(404)
 		return
-	}
-	if len(in.Groups) > 0 {
-		if err = h.accounts.BindGroups(ctx, id, in.Groups); err != nil {
-			c.AbortWithStatus(422)
-			return
-		}
-	}
-	if approved {
-		if err = settings.ApplySupplierAutoBind(ctx, tx.Client(), id); err != nil {
-			supplierError(c, err)
-			return
-		}
 	}
 	if _, err = tx.Client().ExecContext(ctx, `INSERT INTO scheduler_outbox(event_type,account_id) VALUES('account_changed',$1)`, id); err != nil {
 		supplierError(c, err)

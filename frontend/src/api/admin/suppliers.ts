@@ -21,6 +21,10 @@ export interface BoardAccount {
   schedulable: boolean
   supplier_paused: boolean
   effective_rate: number | null
+  pricing_status: string
+  rate_source: string
+  rate_accepted: boolean
+  product_id: number | null
   reason?: string
 }
 
@@ -44,6 +48,10 @@ export async function getSupplier(id: number) {
 
 export async function getSupplierBoard() {
   return (await api.get<SupplierBoard>('/admin/supplier-board')).data
+}
+
+export async function assignSupplierAccountProduct(accountId: number, productId: number) {
+  await api.put(`/admin/supplier-accounts/${accountId}/product`, { product_id: productId })
 }
 
 export function supplyState(account: BoardAccount) {

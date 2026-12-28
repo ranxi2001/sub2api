@@ -1,8 +1,9 @@
 <template>
   <AppLayout>
     <div class="space-y-5">
-      <h1 class="text-2xl font-bold">{{ t('supplierPortal.settings') }}</h1>
+      <h1 class="flex items-center gap-2 text-2xl font-bold">{{ t('supplierPortal.settings') }} <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.supplierRateCatalog" :user-id="authStore.user?.id" /></h1>
       <SupplierInvite />
+      <SupplierRateProducts />
       <div v-if="failed" role="alert" class="flex items-center gap-3 text-red-600">
         {{ t('supplierPortal.error') }}
         <button class="btn btn-secondary" @click="load">{{ t('common.retry') }}</button>
@@ -69,6 +70,10 @@ import { listSuppliers, type Supplier, type SupplierSettings } from '@/api/admin
 import type { AdminGroup } from '@/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import SupplierInvite from '@/components/admin/supplier/SupplierInvite.vue'
+import SupplierRateProducts from '@/components/admin/supplier/SupplierRateProducts.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useAuthStore } from '@/stores/auth'
 import { useSupplierMutation } from '@/components/admin/supplier/useSupplierMutation'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import GroupSelector from '@/components/common/GroupSelector.vue'
@@ -76,6 +81,7 @@ import { useAppStore } from '@/stores/app'
 
 const { t } = useI18n()
 const app = useAppStore()
+const authStore = useAuthStore()
 const { busy, stepUp, run } = useSupplierMutation()
 const settings = ref<SupplierSettings>()
 const groups = ref<AdminGroup[]>([])

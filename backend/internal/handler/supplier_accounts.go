@@ -85,11 +85,6 @@ func (h *SupplierHandler) Import(c *gin.Context) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	ctx = ent.NewTxContext(ctx, tx)
-	settings, err := service.LoadSupplierBindings(ctx, tx.Client())
-	if err != nil {
-		supplierError(c, err)
-		return
-	}
 	sid := supplierID(c)
 	rate, err := service.LockSupplierDefaultRate(ctx, tx.Client(), sid)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -101,9 +96,6 @@ func (h *SupplierHandler) Import(c *gin.Context) {
 		return
 	}
 	review := "pending"
-	if rate != nil {
-		review = "approved"
-	}
 	results := make([]gin.H, 0, len(items))
 	unit := 1.0
 	for index, item := range items {
@@ -116,11 +108,11 @@ func (h *SupplierHandler) Import(c *gin.Context) {
 			return
 		}
 		result, err := tx.Client().ExecContext(ctx, `WITH imported AS (
- UPDATE accounts SET supplier_id=$2,supplier_review_status=$3,supplier_declared_rate=$4,schedulable=$5,
+ UPDATE accounts SET supplier_id=$2,supplier_review_status=$3,supplier_declared_rate=$4,supplier_rate_accepted=FALSE,schedulable=FALSE,
  supplier_reviewed_at=CASE WHEN $5 THEN NOW() END,supply_allow_distillation_group=COALESCE($6,false),
  supply_forbid_distillation=COALESCE($7,false),supply_forbid_coding_annotation=COALESCE($8,false)
  WHERE id=$1 AND supplier_id IS NULL RETURNING id)
- INSERT INTO scheduler_outbox(event_type,account_id) SELECT 'account_changed',id FROM imported`, account.ID, sid, review, item.Rate, rate != nil, item.Allow, item.Distillation, item.Coding)
+ INSERT INTO scheduler_outbox(event_type,account_id) SELECT 'account_changed',id FROM imported`, account.ID, sid, review, item.Rate, false, item.Allow, item.Distillation, item.Coding)
 		if err != nil {
 			supplierError(c, err)
 			return
@@ -129,13 +121,26 @@ func (h *SupplierHandler) Import(c *gin.Context) {
 			c.AbortWithStatus(403)
 			return
 		}
-		if rate != nil {
-			if err = settings.ApplySupplierAutoBind(ctx, tx.Client(), account.ID); err != nil {
-				supplierError(c, err)
-				return
-			}
+		rows, err := tx.Client().QueryContext(ctx, `SELECT a.id,a.supplier_review_status review_status,`+supplierPriceColumns+` FROM accounts a WHERE a.id=$1 AND a.supplier_id=$2`, account.ID, sid)
+		if err != nil {
+			supplierError(c, err)
+			return
 		}
-		results = append(results, gin.H{"id": account.ID, "review_status": review, "schedulable": rate != nil})
+		var resultID, version int64
+		var source, state string
+		var price, previous *float64
+		if !rows.Next() {
+			_ = rows.Close()
+			c.AbortWithStatus(500)
+			return
+		}
+		err = rows.Scan(&resultID, &review, &price, &source, &version, &previous, &state)
+		_ = rows.Close()
+		if err != nil {
+			supplierError(c, err)
+			return
+		}
+		results = append(results, gin.H{"id": resultID, "review_status": review, "pricing_status": state, "applicable_rate": price, "rate_source": source, "rate_version": version, "schedulable": false})
 	}
 	if err = tx.Commit(); err != nil {
 		supplierError(c, err)
@@ -192,12 +197,13 @@ func (h *SupplierHandler) Update(c *gin.Context) {
 	ctx := c.Request.Context()
 	id, sid := supplierPathID(c), supplierID(c)
 	var platform, review string
-	err := h.db.QueryRowContext(ctx, `SELECT platform,supplier_review_status FROM accounts WHERE id=$1 AND supplier_id=$2 AND deleted_at IS NULL`, id, sid).Scan(&platform, &review)
+	var accepted bool
+	err := h.db.QueryRowContext(ctx, `SELECT platform,supplier_review_status,supplier_rate_accepted FROM accounts WHERE id=$1 AND supplier_id=$2 AND deleted_at IS NULL`, id, sid).Scan(&platform, &review, &accepted)
 	if err != nil {
 		supplierError(c, err)
 		return
 	}
-	if in.Schedule != nil && *in.Schedule && review != "approved" {
+	if in.Schedule != nil && *in.Schedule && (review != "approved" || !accepted) {
 		c.AbortWithStatus(409)
 		return
 	}
@@ -229,7 +235,7 @@ func (h *SupplierHandler) Update(c *gin.Context) {
 		return
 	}
 	defer func() { _ = tx.Rollback() }()
-	err = tx.QueryRowContext(ctx, `UPDATE accounts SET name=COALESCE($3,name),schedulable=COALESCE($4,schedulable),supplier_paused=COALESCE(NOT $4,supplier_paused),
+	err = tx.QueryRowContext(ctx, `UPDATE accounts SET name=COALESCE($3,name),schedulable=CASE WHEN $4::boolean IS NULL THEN schedulable ELSE ($4 AND supplier_rate_accepted AND supplier_review_status='approved') END,supplier_paused=COALESCE(NOT $4,supplier_paused),
  supply_allow_distillation_group=COALESCE($5,supply_allow_distillation_group),supply_forbid_distillation=COALESCE($6,supply_forbid_distillation),supply_forbid_coding_annotation=COALESCE($7,supply_forbid_coding_annotation),
  credentials=COALESCE($8::jsonb,credentials),updated_at=NOW() WHERE id=$1 AND supplier_id=$2 AND deleted_at IS NULL AND platform=$9 RETURNING id`, id, sid, in.Name, in.Schedule, in.Allow, in.Distillation, in.Coding, replacement, platform).Scan(&id)
 	if err != nil {

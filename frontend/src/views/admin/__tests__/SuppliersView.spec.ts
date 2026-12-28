@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import SuppliersView from '../SuppliersView.vue'
 import SupplierBoardView from '../SupplierBoardView.vue'
 import SupplierSettingsView from '../SupplierSettingsView.vue'
@@ -9,6 +10,7 @@ const { get, post, put, copy, success } = vi.hoisted(() => ({ get: vi.fn(), post
 vi.mock('@/api/client', () => ({ default: { get, post, put }, apiClient: { get } }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError: vi.fn(), showSuccess: success }) }))
 vi.mock('@/stores', () => ({ useAuthStore: () => ({ isSimpleMode: false }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: {id: 1} }) }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: copy }) }))
 vi.mock('@/components/auth/TotpStepUpDialog.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/components/common/BaseDialog.vue', () => ({ default: { props: ['show'], template: '<div v-if="show" role="dialog"><slot /><slot name="footer" /></div>' } }))
@@ -24,6 +26,7 @@ describe('supplier administration', () => {
     post.mockReset()
     put.mockReset()
     const responses: Record<string, unknown> = {
+      '/admin/supplier-rate-products': { items: [{ id: 7, name: 'Pro200', enabled: true, rate: 0.05 }] },
       '/admin/suppliers': { items: [{ id: 1, name: 'Supplier A', status: 'active', source: 'grant', default_settlement_rate: 1.5 }] },
       '/admin/supplier-invite': { register_path: '/register?supplier_invite=first' },
       '/admin/supplier-accounts/pending': { items: [{ id: 5, name: 'Pending', supplier_id: 1, supplier_name: 'Supplier A', platform: 'openai', declared_rate: 1 }] },
@@ -107,18 +110,20 @@ describe('supplier administration', () => {
     expect((invite.element as HTMLInputElement).value).toBe(`${location.origin}/register?supplier_invite=second`)
   })
 
-  it('renders a read-only board with group-qualified and unknown reasons', async () => {
+  it('allows product assignment but not acceptance on the admin board', async () => {
     const wrapper = mount(SupplierBoardView)
     await flushPromises()
     for (const text of ['Pool 3', 'Pool 4', 'Edge', 'Supplier A', 'supplierPortal.supplying', 'supplierPortal.unbound', '3: supplierPortal.reasons.supplier_binding_forbidden; 4: future']) {
       expect(wrapper.text()).toContain(text)
     }
-    expect(wrapper.find('input, select, button, form').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('supplierPortal.acceptRate')
+    await wrapper.get('select').setValue('7')
+    expect(put).toHaveBeenCalledWith('/admin/supplier-accounts/9/product', { product_id: 7 })
     expect(wrapper.findAll('td')[4].text()).toBe('0')
   })
 
   it('edits rules, preserves other suppliers and clears an override on save', async () => {
-    const wrapper = mount(SupplierSettingsView)
+    const wrapper = mount(SupplierSettingsView, { global: { plugins: [createPinia()] } })
     await flushPromises()
     await wrapper.get('form header button').trigger('click')
     await wrapper.get('input[list]').setValue('openai')

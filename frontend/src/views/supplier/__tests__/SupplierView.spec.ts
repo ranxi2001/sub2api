@@ -22,6 +22,43 @@ describe('SupplierView', () => {
     get.mockImplementation((path: string) => Promise.resolve({ data: path.endsWith('/overview') ? { profile: { name: 'Supplier A', today: {}, counts: {} }, items: [] } : { items: [] } }))
   })
 
+  it('publishes the catalog and accepts only the displayed versions', async () => {
+    const offer = { id: 8, rate_version: 3, name: 'Edge', applicable_rate: 0.07, supplier_rate_previous: 0.04, pricing_status: 'awaiting_acceptance', rate_source: 'account_custom' }
+    get.mockImplementation(async (path: string) => ({ data: { items: path.endsWith('/prices') ? [offer] : path.endsWith('/rate-products') ? [{ id: 1, name: 'Pro200', rate: 0.05 }] : [] } }))
+    const wrapper = mount(SupplierView)
+    await flushPromises()
+    expect(wrapper.findAll('nav button')).toHaveLength(3)
+    expect(wrapper.text()).toContain('Pro200')
+    expect(wrapper.text()).toContain('0.04 → 0.07')
+    await wrapper.findAll('button').find(button => button.text() === 'supplierPortal.acceptRate')!.trigger('click')
+    await flushPromises()
+    expect(post).toHaveBeenCalledWith('/supplier/accounts/8/accept-rate', { rate_version: 3 })
+    await wrapper.findAll('button').find(button => button.text().startsWith('supplierPortal.acceptAllRates'))!.trigger('click')
+    await flushPromises()
+    expect(post).toHaveBeenCalledWith('/supplier/accounts/accept-rates', { offers: [{ id: 8, rate_version: 3 }] })
+    wrapper.unmount()
+  })
+
+  it('shows the pending account price and keeps scheduling unavailable until acceptance', async () => {
+    const wrapper = mount(SupplierView)
+    await flushPromises()
+    get.mockResolvedValueOnce({ data: { items: [{
+      id: 8, name: 'Edge', review_status: 'approved', supplier_rate_accepted: false,
+      pricing_status: 'awaiting_acceptance', applicable_rate: 0.05, rate_version: 4, rate_source: 'standard_product'
+    }] } })
+    await wrapper.findAll('nav button')[1].trigger('click')
+    await flushPromises()
+    const card = wrapper.get('article')
+    expect(card.text()).toContain('supplierPortal.pendingHint')
+    expect(card.text()).toContain('supplierPortal.awaiting_acceptance')
+    expect(card.text()).toContain('supplierPortal.rateSources.standard_product')
+    expect(card.text()).not.toContain('supplierPortal.start')
+    await card.findAll('button').find(button => button.text() === 'supplierPortal.acceptRate')!.trigger('click')
+    await flushPromises()
+    expect(post).toHaveBeenCalledWith('/supplier/accounts/8/accept-rate', { rate_version: 4 })
+    wrapper.unmount()
+  })
+
   it('logs out from the header and returns to the login page', async () => {
     logout.mockResolvedValue(undefined)
     push.mockResolvedValue(undefined)
