@@ -755,6 +755,7 @@ export default {
         creditsExhaustedUntil: 'AI Credits 已用尽，预计 {time} 恢复',
         overloadedUntil: '负载过重，重置时间：{time}',
         viewTempUnschedDetails: '查看临时不可调度详情',
+        upstreamPaused: '上游已停用',
         tempUnschedulableUntil: '预计 {time} 恢复'
       },
       tempUnschedulable: {
@@ -1850,6 +1851,7 @@ export default {
       directConnection: '直连',
       ipv6Assigned: '已分配',
       concurrency: '并发数',
+      editConcurrencyHint: '填 0 表示不限。',
       loadFactor: '负载因子',
       loadFactorHint: '提高负载因子可以提高对账号的调度频率',
       priority: '优先级',

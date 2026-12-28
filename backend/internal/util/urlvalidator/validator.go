@@ -17,6 +17,8 @@ type ValidationOptions struct {
 	AllowPrivate     bool
 }
 
+var ErrResolvedIPBlocked = errors.New("not allowed")
+
 // ValidateHTTPURL validates an outbound HTTP/HTTPS URL.
 //
 // It provides a single validation entry point that supports:
@@ -119,7 +121,7 @@ func ValidateResolvedIP(host string) error {
 	for _, ip := range ips {
 		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
 			ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
-			return fmt.Errorf("resolved ip %s is not allowed", ip.String())
+			return fmt.Errorf("resolved ip %s is %w", ip, ErrResolvedIPBlocked)
 		}
 	}
 	return nil

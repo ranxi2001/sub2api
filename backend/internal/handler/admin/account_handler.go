@@ -1210,7 +1210,7 @@ func (h *AccountHandler) Create(c *gin.Context) {
 		if req.UpstreamChannelID > 0 {
 			ctx = service.WithInitialUpstreamChannel(ctx, req.UpstreamChannelID)
 		}
-		account, execErr := h.adminService.CreateAccount(ctx, &service.CreateAccountInput{
+		input := &service.CreateAccountInput{
 			StreamOnly:            &req.StreamOnly,
 			Name:                  req.Name,
 			Notes:                 req.Notes,
@@ -1230,7 +1230,32 @@ func (h *AccountHandler) Create(c *gin.Context) {
 			ProbeEnabled:          req.ProbeEnabled,
 			GroupSyncEnabled:      req.GroupSyncEnabled,
 			SkipMixedChannelCheck: skipCheck,
-		})
+		}
+		var account *service.Account
+		create := func(ctx context.Context) error {
+			var err error
+			account, err = h.adminService.CreateAccount(ctx, input)
+			return err
+		}
+		var execErr error
+		if providerImport && h.providerAccounts != nil {
+			baseURL, _ := req.Credentials["base_url"].(string)
+			root, err := service.ProviderSiteRoot(baseURL)
+			if err != nil {
+				return nil, err
+			}
+			execErr = h.providerAccounts.ProviderAccountTransaction(ctx, req.ProviderID, root, func(ctx context.Context) error {
+				if err := create(ctx); err != nil {
+					return err
+				}
+				return h.providerAccounts.AttachProviderAccount(ctx, req.ProviderID, account.ID)
+			})
+			if execErr == nil && h.concurrencyService != nil {
+				h.concurrencyService.ReloadProviderLimits(ctx)
+			}
+		} else {
+			execErr = create(ctx)
+		}
 		if execErr != nil {
 			return nil, execErr
 		}

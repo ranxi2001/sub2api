@@ -1071,7 +1071,7 @@ const adminNavItems = computed((): NavItem[] => {
       { path: '/admin/auto-config', label: t('autoConfig.title'), icon: AccountOpsIcon, noticeId: NEW_FEATURE_NOTICES.oauthInitialModelSelection },
       { path: '/admin/priority-scheduling', label: t('priorityScheduling.title'), icon: AccountOpsIcon, noticeId: NEW_FEATURE_NOTICES.prioritySchedulingDashboard },
       { path: '/admin/qqbot/overview', label: t('qqbot.title'), icon: AccountOpsIcon, noticeId: NEW_FEATURE_NOTICES.qqCommunity },
-      { path: '/admin/channel-config', label: t('channelConfig.title'), keywords: t('channelConfig.formerTitle'), icon: ChannelRouteIcon, noticeId: NEW_FEATURE_NOTICES.channelConfig },
+      { path: '/admin/channel-config', label: t('channelConfig.title'), keywords: t('channelConfig.formerTitle'), icon: ChannelRouteIcon, noticeId: NEW_FEATURE_NOTICES.upstreamConnect },
       { path: '/admin/profit-operations', label: t('profitOps.title'), icon: ProfitBoardIcon },
       { path: '/admin/account-quality', label: t('qualityOps.title'), icon: QualityOpsIcon, noticeId: NEW_FEATURE_NOTICES.qualityRetestRest },
       { path: '/admin/controlled-experiments', label: t('controlledExperiments.title'), icon: QualityOpsIcon },
