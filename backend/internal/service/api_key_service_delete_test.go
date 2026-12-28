@@ -489,3 +489,25 @@ func TestApiKeyService_Delete_DeleteFails(t *testing.T) {
 	require.Equal(t, []int64{3}, repo.deletedIDs) // 验证 DeleteWithAudit 被调用
 	require.Empty(t, cache.deleteAuthKeys)        // 验证删除失败时 auth 缓存未被清除
 }
+
+type apiKeyDiscountReaderStub struct {
+	*apiKeyRepoStub
+	calls []int64
+}
+
+func (s *apiKeyDiscountReaderStub) ActiveUsageDiscount(_ context.Context, userID, groupID int64) (*UsageDiscountGrant, error) {
+	s.calls = append(s.calls, userID, groupID)
+	return &UsageDiscountGrant{Rate: .9}, nil
+}
+
+func TestAPIKeyServiceListAddsOnlyOwnerDiscount(t *testing.T) {
+	groupID := int64(7)
+	repo := &apiKeyDiscountReaderStub{apiKeyRepoStub: &apiKeyRepoStub{allowListByUserID: true, listByUserIDKeys: []APIKey{{ID: 1, UserID: 42, GroupID: &groupID}}}}
+	svc := &APIKeyService{apiKeyRepo: repo}
+	keys, _, err := svc.List(context.Background(), 42, pagination.PaginationParams{Page: 1, PageSize: 10}, APIKeyListFilters{})
+	require.NoError(t, err)
+	require.Len(t, repo.calls, 2)
+	require.Equal(t, int64(42), repo.calls[0])
+	require.Equal(t, int64(7), repo.calls[1])
+	require.NotNil(t, keys[0].UsageDiscount)
+}

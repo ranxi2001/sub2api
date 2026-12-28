@@ -134,3 +134,23 @@ func (r *usageLogRepository) UsageDiscountRate(ctx context.Context, userID, grou
 	}
 	return rate, err
 }
+
+// ActiveUsageDiscount returns only the grant owned by userID for this group.
+func (r *apiKeyRepository) ActiveUsageDiscount(ctx context.Context, userID, groupID int64) (*service.UsageDiscountGrant, error) {
+	var grant service.UsageDiscountGrant
+	rows, err := r.sql.QueryContext(ctx, `SELECT rate, ends_at FROM usage_discount_grants WHERE user_id=$1 AND group_id=$2 AND starts_at<=now() AND ends_at>now() ORDER BY starts_at DESC LIMIT 1`, userID, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		return nil, nil
+	}
+	if err := rows.Scan(&grant.Rate, &grant.EndsAt); err != nil {
+		return nil, err
+	}
+	return &grant, rows.Err()
+}

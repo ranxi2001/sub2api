@@ -714,6 +714,7 @@ func (s *APIKeyService) List(ctx context.Context, userID int64, params paginatio
 		return nil, nil, fmt.Errorf("list api keys: %w", err)
 	}
 	s.fillCurrentConcurrency(ctx, keys)
+	s.fillActiveUsageDiscounts(ctx, userID, keys)
 	return keys, pagination, nil
 }
 
@@ -728,6 +729,7 @@ func (s *APIKeyService) listByCurrentConcurrency(ctx context.Context, userID int
 		return nil, nil, fmt.Errorf("list api keys: %w", err)
 	}
 	s.fillCurrentConcurrency(ctx, keys)
+	s.fillActiveUsageDiscounts(ctx, userID, keys)
 	sortAPIKeysByCurrentConcurrency(keys, params.NormalizedSortOrder(pagination.SortOrderDesc))
 	return paginateAPIKeys(keys, params), apiKeyPaginationResult(int64(len(keys)), params), nil
 }
@@ -1590,4 +1592,25 @@ func (s *APIKeyService) UpdateRateLimitUsage(ctx context.Context, apiKeyID int64
 		return nil
 	}
 	return s.apiKeyRepo.IncrementRateLimitUsage(ctx, apiKeyID, cost)
+}
+
+type activeUsageDiscountReader interface {
+	ActiveUsageDiscount(context.Context, int64, int64) (*UsageDiscountGrant, error)
+}
+
+func (s *APIKeyService) fillActiveUsageDiscounts(ctx context.Context, userID int64, keys []APIKey) {
+	reader, ok := s.apiKeyRepo.(activeUsageDiscountReader)
+	if !ok {
+		return
+	}
+	for i := range keys {
+		groupID := keys[i].GroupID
+		if groupID == nil || *groupID <= 0 {
+			continue
+		}
+		grant, err := reader.ActiveUsageDiscount(ctx, userID, *groupID)
+		if err == nil {
+			keys[i].UsageDiscount = grant
+		}
+	}
 }

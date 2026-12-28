@@ -49,25 +49,26 @@ type discountReader interface {
 
 // Only replace the customer multiplier on ordinary token charges. Never change
 // upstream accounting, custom price cards, or a more favorable existing rate.
-func applyUsageDiscount(ctx context.Context, repo UsageLogRepository, cfg *config.Config, key *APIKey, user *User, account *Account, at time.Time, cost *CostBreakdown, current float64, customPricing func() bool) float64 {
+func applyUsageDiscount(ctx context.Context, repo UsageLogRepository, cfg *config.Config, key *APIKey, user *User, account *Account, at time.Time, cost *CostBreakdown, current float64, customPricing func() bool) (float64, *float64) {
 	if key == nil || key.Group == nil || key.GroupID == nil || key.Group.ID != *key.GroupID || key.TeamID != nil || key.AgentPricing != nil || AgentBillingTermsFromContext(ctx) != nil || key.Group.IsSubscriptionType() || user == nil || user.SubsiteID != nil || account == nil || at.IsZero() || (cfg != nil && cfg.RunMode == config.RunModeSimple) {
-		return current
+		return current, nil
 	}
 	if current <= 0 || cost == nil || cost.TotalCost <= 0 || cost.ActualCost <= 0 || cost.ImageInputCost != 0 || cost.ImageOutputCost != 0 || (cost.BillingMode != "" && cost.BillingMode != string(BillingModeToken)) || costModelBillingMultiplier(cost) != 1 || account.UserGroupRateMultiplier() != 1 || math.Abs(cost.TotalCost*current-cost.ActualCost) > 1e-12 {
-		return current
+		return current, nil
 	}
 	floor, ok := accountCostMultiplierNumber(account.Extra[AccountCostMultiplierExtraKey])
 	if !ok || floor <= 0 || floor >= current {
-		return current
+		return current, nil
 	}
 	reader, ok := repo.(discountReader)
 	if !ok {
-		return current
+		return current, nil
 	}
 	rate, err := reader.UsageDiscountRate(ctx, user.ID, *key.GroupID, at, key.Group.RateMultiplier)
 	if err != nil || !(rate >= floor && rate < current && rate < key.Group.RateMultiplier) || customPricing() {
-		return current
+		return current, nil
 	}
+	original := current
 	cost.ActualCost = cost.TotalCost * rate
-	return rate
+	return rate, &original
 }

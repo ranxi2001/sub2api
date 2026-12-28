@@ -208,6 +208,7 @@
                 <span v-else class="text-sm text-gray-400 dark:text-dark-500">{{
                   t('keys.noGroup')
                 }}</span>
+                <span v-if="row.usage_discount" data-testid="api-key-usage-discount" class="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">{{ t('keys.usageDiscountActive', { rate: row.usage_discount.rate.toFixed(4), endsAt: formatDateTime(row.usage_discount.ends_at) }) }}</span>
                 <span v-if="multiGroupEnabled && (row.group_ids?.length ?? 0) > 1" class="key-group-hint text-xs text-primary-600">{{ t('keys.multiGroupCount', { count: row.group_ids.length }) }}</span>
                 <span v-else-if="row.key" class="key-group-hint text-xs text-gray-500 dark:text-gray-400">{{ t('keys.selectGroup') }}</span>
                 <svg
