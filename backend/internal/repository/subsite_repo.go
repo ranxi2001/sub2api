@@ -400,13 +400,22 @@ func (r *subsiteRepository) AdminOpsGroups(ctx context.Context, id int64) ([]ser
 	result := []service.AdminSubsiteGroupOps{}
 	for rows.Next() {
 		var item service.AdminSubsiteGroupOps
-		if err := rows.Scan(&item.GroupID, &item.GroupName, &item.Enabled, &item.DisplayName, &item.PurchaseMultiplier, &item.SellMultiplier,
+		var legacyPurchaseMultiplier, legacySellMultiplier *float64
+		if err := rows.Scan(&item.GroupID, &item.GroupName, &item.Enabled, &item.DisplayName, &legacyPurchaseMultiplier, &legacySellMultiplier,
 			&item.Today.Requests, &item.Today.Amount, &item.Last7Days.Requests, &item.Last7Days.Amount); err != nil {
 			return nil, err
 		}
+		setLegacyAdminSubsitePrices(&item.AdminSubsiteGroup, legacyPurchaseMultiplier, legacySellMultiplier)
 		result = append(result, item)
 	}
 	return result, rows.Err()
+}
+
+// setLegacyAdminSubsitePrices preserves the old admin response fields for existing
+// clients. They are read-only compatibility values and are not used for pricing.
+func setLegacyAdminSubsitePrices(group *service.AdminSubsiteGroup, purchase, sell *float64) {
+	group.PurchaseMultiplier = purchase //nolint:staticcheck // SA1019: required read-only compatibility response for existing admin clients.
+	group.SellMultiplier = sell         //nolint:staticcheck // SA1019: required read-only compatibility response for existing admin clients.
 }
 
 func (r *subsiteRepository) Groups(ctx context.Context, id int64) ([]service.SubsiteGroup, error) {
