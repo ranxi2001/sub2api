@@ -3,7 +3,7 @@ package repository
 import (
 	"context"
 
-	"github.com/Wei-Shaw/sub2api/internal/repository/adminbalance"
+	"github.com/Wei-Shaw/sub2api/internal/service/adminbalance"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 

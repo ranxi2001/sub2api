@@ -8,7 +8,7 @@ import (
 	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
-	"github.com/Wei-Shaw/sub2api/internal/repository/adminbalance"
+	"github.com/Wei-Shaw/sub2api/internal/service/adminbalance"
 	"github.com/shopspring/decimal"
 )
 
