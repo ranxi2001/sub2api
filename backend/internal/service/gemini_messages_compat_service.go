@@ -1246,10 +1246,6 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 		return nil, s.writeGoogleError(c, http.StatusNotFound, "Unsupported action: "+action)
 	}
 
-	// Some Gemini upstreams validate tool call parts strictly; ensure any `functionCall` part includes a
-	// `thoughtSignature` to avoid frequent INVALID_ARGUMENT 400s.
-	body = ensureGeminiFunctionCallThoughtSignatures(body)
-
 	mappedModel := originalModel
 	if account.Type == AccountTypeAPIKey || account.Type == AccountTypeServiceAccount {
 		mappedModel = account.GetMappedModel(originalModel)
@@ -1258,6 +1254,13 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 	setNativeGeminiSearchModel(c, mappedModel)
 	if action != "countTokens" && geminiImageGenerationDenied(c, body, originalModel, mappedModel) {
 		return nil, s.writeGoogleError(c, http.StatusBadRequest, ImageGenerationPermissionMessage())
+	}
+
+	// Some Gemini upstreams validate tool call parts strictly; ensure any `functionCall` part includes a
+	// `thoughtSignature` to avoid frequent INVALID_ARGUMENT 400s. Skip Claude models, which reject
+	// Gemini's dummy thoughtSignature.
+	if !isClaudeModelName(mappedModel) {
+		body = ensureGeminiFunctionCallThoughtSignatures(body)
 	}
 
 	proxyURL := ""
@@ -1699,9 +1702,15 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 	var firstTokenMs *int
 	clientDisconnect := false
 	streamFinished := false
+	var groundingQueries geminiGroundingQueries
+	var observeGrounding func([]byte)
+	if action != "countTokens" && account.Platform == PlatformGemini &&
+		configuredGeminiGroundingPrice(getAPIKeyFromContext(c)) != nil {
+		observeGrounding = groundingQueries.observe
+	}
 
 	if stream {
-		streamRes, err := s.handleNativeStreamingResponse(c, resp, startTime, isOAuth, account, requestID)
+		streamRes, err := s.handleNativeStreamingResponse(c, resp, startTime, isOAuth, account, requestID, observeGrounding)
 		if err != nil {
 			return nil, err
 		}
@@ -1714,6 +1723,9 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 			var best geminiResponseSignal
 			collected, usageObj, stats, err := collectGeminiSSEObserved(resp.Body, isOAuth, func(rawBytes []byte) {
 				observeNativeGeminiSearch(c, rawBytes)
+				if observeGrounding != nil {
+					observeGrounding(rawBytes)
+				}
 				if sig, ok := detectGeminiResponseSignal(rawBytes); ok && sig.Kind > best.Kind {
 					best = sig
 				}
@@ -1728,7 +1740,7 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 			c.Data(http.StatusOK, "application/json", b)
 			usage = usageObj
 		} else {
-			usageResp, err := s.handleNativeNonStreamingResponse(c, resp, isOAuth, account, requestID)
+			usageResp, err := s.handleNativeNonStreamingResponse(c, resp, isOAuth, account, requestID, observeGrounding)
 			if err != nil {
 				return nil, err
 			}
@@ -1749,14 +1761,21 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 		imageCount = observedGeminiImageOutputs(c)
 	}
 
+	responseModel := observedUpstreamResponseModel(c)
+	modelConflict := observedUpstreamResponseModelConflict(c)
+	queryCount := len(groundingQueries)
+	if queryCount > 0 && (imageCount > 0 || modelConflict || !geminiPerQueryGrounding(firstNonEmptyString(responseModel, mappedModel))) {
+		queryCount = 0
+	}
+
 	return &ForwardResult{
 		RequestID:                     requestID,
 		UpstreamHeaders:               resp.Header,
 		Usage:                         *usage,
 		Model:                         originalModel,
 		UpstreamModel:                 mappedModel,
-		UpstreamResponseModel:         observedUpstreamResponseModel(c),
-		UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
+		UpstreamResponseModel:         responseModel,
+		UpstreamResponseModelConflict: modelConflict,
 		Stream:                        stream,
 		ReasoningEffort:               extractGeminiReasoningEffortFromBody(body),
 		Duration:                      time.Since(startTime),
@@ -1767,6 +1786,7 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 		geminiImageOutputObserved:     observedGeminiImageOutputs(c) > 0,
 		ImageSize:                     imageSize,
 		ImageInputSize:                imageInputSize,
+		geminiGroundingQueryCount:     queryCount,
 		UpstreamPriceMultiplier:       VertexUpstreamPriceMultiplier(account, mappedModel, cachedContentLocation),
 	}, nil
 }
@@ -3074,7 +3094,7 @@ type UpstreamHTTPResult struct {
 	Body       []byte
 }
 
-func (s *GeminiMessagesCompatService) handleNativeNonStreamingResponse(c *gin.Context, resp *http.Response, isOAuth bool, account *Account, upstreamRequestID string) (*ClaudeUsage, error) {
+func (s *GeminiMessagesCompatService) handleNativeNonStreamingResponse(c *gin.Context, resp *http.Response, isOAuth bool, account *Account, upstreamRequestID string, observeGrounding func([]byte)) (*ClaudeUsage, error) {
 	if s.cfg != nil && s.cfg.Gateway.GeminiDebugResponseHeaders {
 		logger.LegacyPrintf("service.gemini_messages_compat", "[GeminiAPI] ========== Response Headers ==========")
 		for key, values := range resp.Header {
@@ -3101,6 +3121,9 @@ func (s *GeminiMessagesCompatService) handleNativeNonStreamingResponse(c *gin.Co
 		observer = beginUpstreamResponseModelObservation(c)
 	}
 	observer.ObserveGemini(respBody)
+	if observeGrounding != nil {
+		observeGrounding(respBody)
+	}
 	observeGeminiImageOutputs(c, respBody)
 	if sig, ok := detectGeminiResponseSignalInBody(respBody); ok {
 		s.markGeminiResponseSignal(c, account, sig, false, upstreamRequestID)
@@ -3122,7 +3145,7 @@ func (s *GeminiMessagesCompatService) handleNativeNonStreamingResponse(c *gin.Co
 	return &ClaudeUsage{}, nil
 }
 
-func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Context, resp *http.Response, startTime time.Time, isOAuth bool, account *Account, upstreamRequestID string) (*geminiNativeStreamResult, error) {
+func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Context, resp *http.Response, startTime time.Time, isOAuth bool, account *Account, upstreamRequestID string, observeGrounding func([]byte)) (*geminiNativeStreamResult, error) {
 	if s.cfg != nil && s.cfg.Gateway.GeminiDebugResponseHeaders {
 		logger.LegacyPrintf("service.gemini_messages_compat", "[GeminiAPI] ========== Streaming Response Headers ==========")
 		for key, values := range resp.Header {
@@ -3199,6 +3222,9 @@ func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Conte
 					}
 					if u := counters.observe(rawBytes); u != nil {
 						usage = u
+					}
+					if observeGrounding != nil {
+						observeGrounding(rawBytes)
 					}
 					observer.ObserveGemini(rawBytes)
 					observeGeminiImageOutputs(c, rawBytes)
@@ -3404,7 +3430,18 @@ type geminiUsageCounters struct {
 	hasImageInput, hasImageCache, hasAudioInput, hasAudioCache, hasAudioOutput bool
 }
 
+func (c *geminiUsageCounters) observeEnvelope(payload []byte) *ClaudeUsage {
+	if len(payload) == 0 || !gjson.ValidBytes(payload) {
+		return nil
+	}
+	inner, _ := unwrapGeminiResponse(payload)
+	return c.observe(inner)
+}
+
 func (c *geminiUsageCounters) observe(data []byte) *ClaudeUsage {
+	if len(data) == 0 || !gjson.ValidBytes(data) {
+		return nil
+	}
 	usage := gjson.GetBytes(data, "usageMetadata")
 	if usage.Type == gjson.Null {
 		usage = gjson.GetBytes(data, "usage_metadata")
@@ -3896,16 +3933,21 @@ func mapGeminiFinishReasonToClaudeStopReason(finishReason string) string {
 }
 
 func convertClaudeMessagesToGeminiGenerateContent(body []byte, model string) ([]byte, error) {
-	return convertClaudeMessagesToGeminiRequest(body, model, false)
+	return buildGeminiGenerateContent(body, model, geminiHistoryOptions{inlinePDF: true}, stripClaudeBillingHeaderLine)
+}
+
+type geminiHistoryOptions struct {
+	markedThinkingSignatures bool
+	inlinePDF                bool
 }
 
 // convertClaudeMessagesToGeminiRequest 同 convertClaudeMessagesToGeminiGenerateContent；
 // markedThinkingSignatures 见 convertClaudeMessagesToGeminiContents。
 func convertClaudeMessagesToGeminiRequest(body []byte, model string, markedThinkingSignatures bool) ([]byte, error) {
-	return buildGeminiGenerateContent(body, model, markedThinkingSignatures, stripClaudeBillingHeaderLine)
+	return buildGeminiGenerateContent(body, model, geminiHistoryOptions{markedThinkingSignatures: markedThinkingSignatures}, stripClaudeBillingHeaderLine)
 }
 
-func buildGeminiGenerateContent(body []byte, model string, markedThinkingSignatures bool, filterSystemText func(string) string) ([]byte, error) {
+func buildGeminiGenerateContent(body []byte, model string, opts geminiHistoryOptions, filterSystemText func(string) string) ([]byte, error) {
 	var req map[string]any
 	if err := json.Unmarshal(body, &req); err != nil {
 		return nil, err
@@ -3914,7 +3956,7 @@ func buildGeminiGenerateContent(body []byte, model string, markedThinkingSignatu
 	toolUseIDToName := make(map[string]string)
 
 	systemText := extractClaudeSystemText(req["system"], filterSystemText)
-	contents, err := convertClaudeMessagesToGeminiContents(req["messages"], toolUseIDToName, gemini.SupportsMultimodalFunctionResponses(model), markedThinkingSignatures)
+	contents, err := convertClaudeMessagesToGeminiContents(req["messages"], toolUseIDToName, gemini.SupportsMultimodalFunctionResponses(model), opts)
 	if err != nil {
 		return nil, err
 	}
@@ -4017,7 +4059,7 @@ func extractClaudeSystemText(system any, filter func(string) string) string {
 
 // convertClaudeMessagesToGeminiContents 转换 Claude 历史。markedThinkingSignatures 为 true 时，思考块签名只有带
 // geminiVertexThinkingSignatureMarker 的才回传（去掉标记），tool_use 的签名不受影响。
-func convertClaudeMessagesToGeminiContents(messages any, toolUseIDToName map[string]string, multimodalToolResults bool, markedThinkingSignatures bool) ([]any, error) {
+func convertClaudeMessagesToGeminiContents(messages any, toolUseIDToName map[string]string, multimodalToolResults bool, opts geminiHistoryOptions) ([]any, error) {
 	arr, ok := messages.([]any)
 	if !ok {
 		return nil, errors.New("messages must be an array")
@@ -4064,7 +4106,7 @@ func convertClaudeMessagesToGeminiContents(messages any, toolUseIDToName map[str
 				// 历史思考块不回传给 Gemini：Gemini 的思考连续性由 thoughtSignature 承载。
 				if bt, _ := bm["type"].(string); bt == "thinking" || bt == "redacted_thinking" {
 					droppedThinking = true
-					if sig, ok := historyThinkingSignature(bm, markedThinkingSignatures); ok {
+					if sig, ok := historyThinkingSignature(bm, opts.markedThinkingSignatures); ok {
 						// 只带签名的空思考块是 antigravity 为它前面的文本 part 补发的签名。
 						if thinking, _ := bm["thinking"].(string); strings.TrimSpace(thinking) == "" && attachSignatureToTrailingText(parts, sig, carriedIndex) {
 							continue
@@ -4161,7 +4203,8 @@ func convertClaudeMessagesToGeminiContents(messages any, toolUseIDToName map[str
 					parts = append(parts, map[string]any{"functionResponse": response})
 				case "image", "document":
 					if src, ok := bm["source"].(map[string]any); ok {
-						if bm["type"] == "document" && src["media_type"] != "application/pdf" && src["media_type"] != "text/plain" {
+						inlinePDF := opts.inlinePDF && src["type"] == "base64" && src["media_type"] == "application/pdf"
+						if bm["type"] == "document" && src["media_type"] != "text/plain" && !inlinePDF {
 							// Keep legacy file carriers for non-Anthropic targets.
 							// Their MIME is not an Anthropic rejection policy here.
 							if b, err := json.Marshal(bm); err == nil {
@@ -4711,6 +4754,17 @@ func cleanToolSchemaNode(schema any, schemaNode bool) any {
 			if !vertexSchemaFormats[typeName][format] {
 				dropped["format"] = format
 				delete(cleaned, "format")
+			}
+		}
+		// Gemini 要求 type=ARRAY 的 schema 必须带 items。prefixItems 被清理后，
+		// 或 items 是数组形式/空对象时，补一个兜底的 items schema，否则上游报
+		// `items: missing field`。数组形式的 items 同时记进 description。
+		if cleaned["type"] == "ARRAY" {
+			if items, ok := cleaned["items"].(map[string]any); !ok || len(items) == 0 {
+				if tuple, isTuple := v["items"].([]any); isTuple {
+					dropped["items"] = tuple
+				}
+				cleaned["items"] = map[string]any{"type": "STRING"}
 			}
 		}
 		appendDroppedSchemaConstraints(cleaned, dropped)

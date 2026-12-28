@@ -16,7 +16,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestProbeOpenAIAPIKeyResponsesSupportUsesCodexProbeHeaders(t *testing.T) {
+func TestProbeOpenAIAPIKeyResponsesSupportCodexProbeHeaders(t *testing.T) {
+	for _, tt := range []struct {
+		name, baseURL, wantURL string
+		wantCodex              bool
+	}{
+		{"official endpoint uses forward identity without probe extras", "https://api.openai.com", "https://api.openai.com/v1/responses", false},
+		{"cascaded relay keeps Codex identity", "https://compat-upstream.example/v1", "https://compat-upstream.example/v1/responses", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			testProbeCodexHeaders(t, tt.baseURL, tt.wantURL, tt.wantCodex)
+		})
+	}
+}
+
+func testProbeCodexHeaders(t *testing.T, baseURL, wantURL string, wantCodex bool) {
+	t.Helper()
 	updateCalls := make(chan map[string]any, 1)
 	account := Account{
 		ID:          96,
@@ -25,7 +40,7 @@ func TestProbeOpenAIAPIKeyResponsesSupportUsesCodexProbeHeaders(t *testing.T) {
 		Concurrency: 1,
 		Credentials: map[string]any{
 			"api_key":  "sk-test",
-			"base_url": "https://compat-upstream.example/v1",
+			"base_url": baseURL,
 		},
 	}
 	repo := &snapshotUpdateAccountRepo{
@@ -46,8 +61,17 @@ func TestProbeOpenAIAPIKeyResponsesSupportUsesCodexProbeHeaders(t *testing.T) {
 	svc.ProbeOpenAIAPIKeyResponsesSupport(context.Background(), account.ID)
 
 	require.NotNil(t, upstream.lastReq)
-	require.Equal(t, "https://compat-upstream.example/v1/responses", upstream.lastReq.URL.String())
-	requireOpenAICodexProbeHeaders(t, upstream.lastReq.Header)
+	require.Equal(t, wantURL, upstream.lastReq.URL.String())
+	if wantCodex {
+		requireOpenAICodexProbeHeaders(t, upstream.lastReq.Header)
+	} else {
+		identity := resolveCodexOutboundIdentity(account.GetOpenAIUserAgent())
+		require.Equal(t, identity.userAgent, upstream.lastReq.UserAgent())
+		require.Equal(t, identity.originator, upstream.lastReq.Header.Get("Originator"))
+		require.Equal(t, identity.version, upstream.lastReq.Header.Get("Version"))
+		require.Empty(t, upstream.lastReq.Header.Get("OpenAI-Beta"))
+		require.Empty(t, upstream.lastReq.Header.Get("X-Codex-Window-ID"))
+	}
 	updates := <-updateCalls
 	require.Equal(t, true, updates[openai_compat.ExtraKeyResponsesSupported])
 }

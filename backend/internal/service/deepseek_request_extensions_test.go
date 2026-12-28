@@ -83,7 +83,9 @@ func captureExtensionRequest(t *testing.T, account *Account, ingress string, bod
 		}
 	}
 	require.Len(t, up.bodies, 1, "upstream capture: %v", err)
-	return up.lastBody
+	sent, readErr := readUpstreamRequestBody(up.lastReq)
+	require.NoError(t, readErr)
+	return sent
 }
 
 func TestDeepSeekRequestAtSelectedUpstream(t *testing.T) {

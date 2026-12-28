@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -121,7 +122,7 @@ func openAIReasoningEffortPolicyForRequest(c *gin.Context, apiKey *service.APIKe
 		return "", nil, "", false
 	}
 	effectivePlatform := effectiveAPIKeyPlatform(c, apiKey)
-	if effectivePlatform != service.PlatformAnthropic && effectivePlatform != service.PlatformOpenAI {
+	if effectivePlatform != service.PlatformAnthropic && effectivePlatform != service.PlatformOpenAI && !service.IsCNProvider(effectivePlatform) {
 		return "", nil, "", false
 	}
 	maxEffort, mappings := apiKey.Group.MaxReasoningEffort, apiKey.Group.ReasoningEffortMappings
@@ -138,7 +139,7 @@ func anthropicReasoningEffortPolicyForRequest(c *gin.Context, apiKey *service.AP
 	if apiKey.Group.Platform != service.PlatformAnthropic && apiKey.Group.Platform != service.PlatformComposite {
 		return "", nil, "", false
 	}
-	if effectiveAPIKeyPlatform(c, apiKey) != service.PlatformAnthropic {
+	if platform := effectiveAPIKeyPlatform(c, apiKey); platform != service.PlatformAnthropic && !service.IsCNProvider(platform) {
 		return "", nil, "", false
 	}
 	maxEffort, mappings := anthropicCompatibleReasoningEffortPolicy(apiKey.Group.MaxReasoningEffort, apiKey.Group.ReasoningEffortMappings)
@@ -163,25 +164,42 @@ func anthropicCompatibleReasoningEffortPolicy(maxEffort string, mappings []servi
 }
 
 func bindRequestedReasoningEffort(c *gin.Context, body []byte, model string) {
-	if c == nil || c.Request == nil {
+	if c == nil || c.Request == nil || service.IsRequestedReasoningEffortInspected(c.Request.Context()) {
 		return
 	}
-	effort := service.CanonicalRequestedReasoningEffort(body, model)
-	if effort == nil {
-		return
+	ctx := service.MarkRequestedReasoningEffortInspected(c.Request.Context())
+	ctx = service.WithRawRequestedReasoningEffort(ctx, body)
+	effort, pendingPersistent := service.InspectRequestedReasoningEffort(body, model)
+	if effort != nil {
+		ctx = service.WithRequestedReasoningEffort(ctx, *effort)
 	}
-	c.Request = c.Request.WithContext(service.WithRequestedReasoningEffort(c.Request.Context(), *effort))
+	if pendingPersistent {
+		ctx = service.WithPendingPersistentReasoningEffort(ctx)
+	}
+	c.Request = c.Request.WithContext(ctx)
 }
 
-func bindRequestedReasoningEffortWithFields(c *gin.Context, body []byte, model, reasoningEffort, reasoningEffortTop, outputConfigEffort string) {
-	if c == nil || c.Request == nil {
+func bindRequestedReasoningEffortWithFields(c *gin.Context, body []byte, model, reasoningEffort, reasoningEffortTop, outputConfigEffort string, hasExperimentalPersistent bool) {
+	if c == nil || c.Request == nil || service.IsRequestedReasoningEffortInspected(c.Request.Context()) {
 		return
 	}
-	effort := service.CanonicalRequestedReasoningEffortWithFields(body, reasoningEffort, reasoningEffortTop, outputConfigEffort, model)
-	if effort == nil {
-		return
+	ctx := service.MarkRequestedReasoningEffortInspected(c.Request.Context())
+	ctx = service.WithRawRequestedReasoningEffort(ctx, body)
+	effort, pendingPersistent := service.InspectRequestedReasoningEffortWithIngressFields(
+		body,
+		model,
+		reasoningEffort,
+		reasoningEffortTop,
+		outputConfigEffort,
+		hasExperimentalPersistent,
+	)
+	if effort != nil {
+		ctx = service.WithRequestedReasoningEffort(ctx, *effort)
 	}
-	c.Request = c.Request.WithContext(service.WithRequestedReasoningEffort(c.Request.Context(), *effort))
+	if pendingPersistent {
+		ctx = service.WithPendingPersistentReasoningEffort(ctx)
+	}
+	c.Request = c.Request.WithContext(ctx)
 }
 
 func stampOpenAIRequestedReasoningEffort(result *service.OpenAIForwardResult, c *gin.Context) {
@@ -191,7 +209,12 @@ func stampOpenAIRequestedReasoningEffort(result *service.OpenAIForwardResult, c 
 	if c == nil || c.Request == nil {
 		return
 	}
-	result.RequestedReasoningEffort = service.RequestedReasoningEffortFromContext(c.Request.Context())
+	result.RequestedReasoningEffort = service.RequestedReasoningEffortFromContextForModels(
+		c.Request.Context(),
+		result.UpstreamModel,
+		result.BillingModel,
+		result.Model,
+	)
 }
 
 func stampForwardRequestedReasoningEffort(result *service.ForwardResult, requested *string) {
@@ -202,9 +225,34 @@ func stampForwardRequestedReasoningEffort(result *service.ForwardResult, request
 }
 
 func applyOpenAIReasoningEffortPolicyForRequest(c *gin.Context, apiKey *service.APIKey, body []byte) ([]byte, bool, error) {
-	requestModel := clientRequestedModel(c, gjson.GetBytes(body, "model").String())
-	bindRequestedReasoningEffort(c, body, requestModel)
-	return applyOpenAIReasoningEffortPolicyForModel(c, apiKey, body, requestModel)
+	bindRequestedReasoningEffort(c, body, strings.TrimSpace(gjson.GetBytes(body, "model").String()))
+	return applyBoundOpenAIReasoningEffortPolicyForRequest(c, apiKey, body, gjson.GetBytes(body, "model").String())
+}
+
+func applyBoundOpenAIReasoningEffortPolicyForRequest(c *gin.Context, apiKey *service.APIKey, body []byte, model string) ([]byte, bool, error) {
+	maxEffort, mappings, overLimit, ok := openAIReasoningEffortPolicyForRequest(c, apiKey)
+	if !ok {
+		return body, false, nil
+	}
+	model = clientRequestedModel(c, model)
+	forced := ""
+	if effectiveAPIKeyPlatform(c, apiKey) == service.PlatformOpenAI {
+		forced = apiKey.ReasoningEffort
+	}
+	if c != nil && c.Request != nil {
+		ctx := service.WithOpenAIReasoningEffortPolicyForModel(c.Request.Context(), maxEffort, mappings, overLimit, model)
+		if forced != "" {
+			ctx = service.WithAPIKeyForcedReasoningEffort(ctx, forced)
+		}
+		updated, changed, err := service.ApplyOpenAIReasoningEffortPolicyFromContext(ctx, body)
+		c.Request = c.Request.WithContext(service.WithOpenAIReasoningEffortPolicyForModel(ctx, maxEffort, nil, overLimit, model))
+		return updated, changed, err
+	}
+	return service.ApplyAPIKeyOpenAIReasoningEffortPolicy(body, forced, maxEffort, mappings, overLimit, model)
+}
+
+func applyOpenAIChatCompletionsReasoningEffortPolicyForRequest(c *gin.Context, apiKey *service.APIKey, body []byte) ([]byte, bool, error) {
+	return applyOpenAIReasoningEffortPolicyForRequest(c, apiKey, body)
 }
 
 func applyOpenAIReasoningEffortPolicyForRequestWithFields(
@@ -212,23 +260,10 @@ func applyOpenAIReasoningEffortPolicyForRequestWithFields(
 	apiKey *service.APIKey,
 	body []byte,
 	model, reasoningEffort, reasoningEffortTop, outputConfigEffort string,
+	hasExperimentalPersistent bool,
 ) ([]byte, bool, error) {
-	requestModel := clientRequestedModel(c, strings.TrimSpace(model))
-	bindRequestedReasoningEffortWithFields(c, body, requestModel, reasoningEffort, reasoningEffortTop, outputConfigEffort)
-	return applyOpenAIReasoningEffortPolicyForModel(c, apiKey, body, requestModel)
-}
-
-func applyOpenAIReasoningEffortPolicyForModel(c *gin.Context, apiKey *service.APIKey, body []byte, requestModel string) ([]byte, bool, error) {
-	maxEffort, mappings, overLimit, ok := openAIReasoningEffortPolicyForRequest(c, apiKey)
-	if !ok {
-		return body, false, nil
-	}
-	forced := ""
-	if apiKey.ReasoningEffort != "" && effectiveAPIKeyPlatform(c, apiKey) == service.PlatformOpenAI {
-		forced = apiKey.ReasoningEffort
-		c.Request = c.Request.WithContext(service.WithAPIKeyForcedReasoningEffort(c.Request.Context(), forced))
-	}
-	return service.ApplyAPIKeyOpenAIReasoningEffortPolicy(body, forced, maxEffort, mappings, overLimit, requestModel)
+	bindRequestedReasoningEffortWithFields(c, body, strings.TrimSpace(model), reasoningEffort, reasoningEffortTop, outputConfigEffort, hasExperimentalPersistent)
+	return applyBoundOpenAIReasoningEffortPolicyForRequest(c, apiKey, body, model)
 }
 
 func respondOpenAIReasoningEffortPolicyError(c *gin.Context, err error, write func(*gin.Context, int, string, string)) {
@@ -253,6 +288,9 @@ func prepareOpenAIReasoningEffortPolicyForMessagesRequest(c *gin.Context, apiKey
 	}
 	requestModel := clientRequestedModel(c, gjson.GetBytes(body, "model").String())
 	bindRequestedReasoningEffort(c, body, requestModel)
+	if _, isPool := compositeAccountPoolCandidates(c); isPool {
+		return body, nil
+	}
 	isCNTarget := service.IsCNProvider(effectiveAPIKeyPlatform(c, apiKey))
 	if isCNTarget {
 		effort := gjson.GetBytes(body, "output_config.effort")
@@ -262,13 +300,16 @@ func prepareOpenAIReasoningEffortPolicyForMessagesRequest(c *gin.Context, apiKey
 	}
 	maxEffort, mappings, overLimit, ok := openAIReasoningEffortPolicyForRequest(c, apiKey)
 	if !ok {
-		if _, isPool := compositeAccountPoolCandidates(c); !isPool {
-			return body, nil
-		}
-		maxEffort, mappings, overLimit = apiKey.Group.MaxReasoningEffort, apiKey.Group.ReasoningEffortMappings, apiKey.Group.MaxReasoningEffortOverLimit
+		return body, nil
 	}
 	if apiKey.ReasoningEffort != "" && effectiveAPIKeyPlatform(c, apiKey) == service.PlatformOpenAI {
 		c.Request = c.Request.WithContext(service.WithAPIKeyOpenAIReasoningEffortPolicy(c.Request.Context(), apiKey.ReasoningEffort, maxEffort, mappings, overLimit, requestModel))
+		return body, nil
+	}
+	if isCNTarget {
+		_, mappings = anthropicCompatibleReasoningEffortPolicy(maxEffort, mappings)
+		model := clientRequestedModel(c, gjson.GetBytes(body, "model").String())
+		c.Request = c.Request.WithContext(service.WithOpenAIReasoningEffortPolicyForModel(c.Request.Context(), maxEffort, mappings, overLimit, model))
 		return body, nil
 	}
 	// The Messages bridge synthesizes a default OpenAI effort when
@@ -349,14 +390,57 @@ func applyCompositePoolReasoningEffortPolicyForSelectedAccount(c *gin.Context, a
 	if _, isPool := compositeAccountPoolCandidates(c); !isPool {
 		return body, false, nil
 	}
-	if account.Platform != service.PlatformOpenAI && account.Platform != service.PlatformAnthropic {
+	if account.Platform != service.PlatformOpenAI && account.Platform != service.PlatformAnthropic && !service.IsCNProvider(account.Platform) {
 		return body, false, nil
 	}
 	maxEffort, mappings := apiKey.Group.MaxReasoningEffort, apiKey.Group.ReasoningEffortMappings
 	if account.Platform == service.PlatformAnthropic {
 		maxEffort, mappings = anthropicCompatibleReasoningEffortPolicy(maxEffort, mappings)
 	}
+	if service.IsCNProvider(account.Platform) {
+		model := clientRequestedModel(c, gjson.GetBytes(body, "model").String())
+		ctx := service.WithOpenAIReasoningEffortPolicyForModel(c.Request.Context(), maxEffort, mappings, apiKey.Group.MaxReasoningEffortOverLimit, model)
+		return service.ApplyOpenAIReasoningEffortPolicyFromContext(ctx, body)
+	}
 	return service.ApplyOpenAIReasoningEffortPolicy(body, maxEffort, mappings, apiKey.Group.MaxReasoningEffortOverLimit)
+}
+
+func compositePoolReasoningEffortContext(ctx context.Context, c *gin.Context, apiKey *service.APIKey, account *service.Account, body []byte, messages bool) context.Context {
+	if !compositePoolAttemptPolicyApplies(c, apiKey) || account == nil {
+		return ctx
+	}
+	group := apiKey.Group
+	if service.IsCNProvider(account.Platform) {
+		if messages {
+			effort := gjson.GetBytes(body, "output_config.effort")
+			if effort.Type != gjson.String || strings.TrimSpace(effort.String()) == "" {
+				return ctx
+			}
+		}
+		return service.WithOpenAIReasoningEffortPolicyForModel(ctx, group.MaxReasoningEffort, nil, group.MaxReasoningEffortOverLimit, clientRequestedModel(c, gjson.GetBytes(body, "model").String()))
+	}
+	if messages && account.Platform == service.PlatformOpenAI {
+		model := clientRequestedModel(c, gjson.GetBytes(body, "model").String())
+		return service.WithOpenAIReasoningEffortPolicyForMessages(ctx, body, group.MaxReasoningEffort, group.ReasoningEffortMappings, group.MaxReasoningEffortOverLimit, model)
+	}
+	return ctx
+}
+
+func applyCompositePoolMessagesReasoningEffortPolicy(c *gin.Context, apiKey *service.APIKey, account *service.Account, body []byte) ([]byte, bool, error) {
+	if !compositePoolAttemptPolicyApplies(c, apiKey) || account == nil {
+		return body, false, nil
+	}
+	if !service.IsCNProvider(account.Platform) {
+		return applyCompositePoolAnthropicReasoningEffortPolicy(apiKey, account, body)
+	}
+	effort := gjson.GetBytes(body, "output_config.effort")
+	if effort.Type != gjson.String || strings.TrimSpace(effort.String()) == "" {
+		return body, false, nil
+	}
+	group := apiKey.Group
+	_, mappings := anthropicCompatibleReasoningEffortPolicy(group.MaxReasoningEffort, group.ReasoningEffortMappings)
+	ctx := service.WithOpenAIReasoningEffortPolicyForModel(c.Request.Context(), group.MaxReasoningEffort, mappings, group.MaxReasoningEffortOverLimit, clientRequestedModel(c, gjson.GetBytes(body, "model").String()))
+	return service.ApplyOpenAIReasoningEffortPolicyFromContext(ctx, body)
 }
 
 func openAIWSReasoningEffortPolicyForAccount(c *gin.Context, apiKey *service.APIKey, account *service.Account) (string, []service.ReasoningEffortMapping, string, bool) {

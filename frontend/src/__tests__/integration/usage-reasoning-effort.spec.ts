@@ -327,4 +327,46 @@ describe('usage reasoning effort page display', () => {
     expect(cell).toContain('High')
     expect(cell).not.toContain('↳')
   })
+
+  it('displays Persistent reasoning effort and downgraded Persistent mapping', async () => {
+    userQuery.mockResolvedValue({
+      items: [{ ...userMappedLog, request_id: 'req-user-persistent', model: 'gpt-6.3-astra', reasoning_effort: 'persistent' }],
+      total: 1,
+      pages: 1,
+    })
+    const userWrapper = mount(UserUsageView, {
+      global: { stubs: sharedPageStubs },
+    })
+    await flushPromises()
+    expect(reasoningCellText(userWrapper)).toBe('Persistent')
+
+    adminList.mockResolvedValue({
+      items: [{ ...adminMappedLog, request_id: 'req-admin-persistent-capped', model: 'gpt-6.3-astra', reasoning_effort: 'persistent', upstream_reasoning_effort: 'high' }],
+      total: 1,
+      pages: 1,
+    })
+    const adminWrapper = mount(AdminUsageView, {
+      global: {
+        stubs: {
+          ...sharedPageStubs,
+          UsageFilters: adminFiltersStub,
+          UsageExportProgress: true,
+          UsageCleanupDialog: true,
+          UserBalanceHistoryModal: true,
+          UserTokenRanking: true,
+          OpsErrorLogTable: true,
+          OpsErrorDetailModal: true,
+        },
+      },
+    })
+    await flushPromises()
+    // Fork keeps the reasoning_effort column visible by default (see the
+    // 'by default' case above); upstream hides it by default, so its
+    // toggle-to-show step is omitted here — toggling would hide the column.
+
+    const adminCell = reasoningCellText(adminWrapper)
+    expect(adminCell).toContain('Persistent')
+    expect(adminCell).toContain('High')
+    expect(adminCell).toContain('↳')
+  })
 })

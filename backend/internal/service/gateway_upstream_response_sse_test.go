@@ -218,6 +218,41 @@ func requireGatewayKeepaliveErrorEvent(t *testing.T, body, prefix string) gatewa
 	return payload
 }
 
+func TestGatewayForwardUnsupportedSettingsAfterKeepalive(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const message = "claude-opus-5-5 requires adaptive thinking; received thinking.type=disabled; omit thinking or use thinking.type=adaptive and output_config.effort"
+	for _, started := range []bool{false, true} {
+		t.Run(fmt.Sprintf("started=%v", started), func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+			const ping = "data: {\"type\": \"ping\"}\n\n"
+			if started {
+				c.Header("Content-Type", "text/event-stream")
+				_, err := c.Writer.WriteString(ping)
+				require.NoError(t, err)
+			}
+			parsed, err := ParseGatewayRequest(NewRequestBodyRef([]byte(`{"model":"claude-opus-5-5","stream":true,"thinking":{"type":"disabled"},"messages":[{"role":"user","content":"hello"}]}`)), PlatformAnthropic)
+			require.NoError(t, err)
+
+			account := newAnthropicAPIKeyAccountForTest()
+			account.Extra["anthropic_passthrough"] = false
+			_, err = newForwardPartialUsageServiceForTest(nil).Forward(context.Background(), c, account, parsed)
+
+			require.EqualError(t, err, message)
+			if !started {
+				require.Equal(t, http.StatusBadRequest, rec.Code)
+				require.JSONEq(t, fmt.Sprintf(`{"type":"error","error":{"type":"invalid_request_error","message":%q}}`, message), rec.Body.String())
+				return
+			}
+			require.True(t, IsResponseCommitted(c), "the outer handler must not append a second error")
+			payload := requireGatewayKeepaliveErrorEvent(t, rec.Body.String(), ping)
+			require.Equal(t, "invalid_request_error", payload.Error.Type)
+			require.Equal(t, message, payload.Error.Message)
+		})
+	}
+}
+
 func TestGatewayForwardErrorAfterKeepalive(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, passthrough := range []bool{false, true} {

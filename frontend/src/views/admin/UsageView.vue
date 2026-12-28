@@ -158,7 +158,15 @@
             @userClick="handleUserClick"
             @ipGeoBatchFailed="handleIpGeoBatchFailed"
           />
-          <Pagination v-if="pagination.total > 0" :page="pagination.page" :total="pagination.total" :page-size="pagination.page_size" @update:page="handlePageChange" @update:pageSize="handlePageSizeChange" />
+          <Pagination
+            v-if="pagination.total > 0"
+            :page="pagination.page"
+            :total="pagination.total"
+            :total-is-lower-bound="pagination.totalIsLowerBound"
+            :page-size="pagination.page_size"
+            @update:page="handlePageChange"
+            @update:pageSize="handlePageSizeChange"
+          />
         </div>
         <div v-show="activeTab === 'errors'" class="overflow-hidden rounded-b-2xl">
           <div v-if="errInsights?.balance_mode && !errLoading" class="flex flex-wrap items-center gap-3 border-b border-gray-100 px-4 py-3 text-xs text-gray-500 dark:border-dark-700 dark:text-gray-400">
@@ -358,7 +366,7 @@ const cleanupUsesCalendarDates = computed(() =>
 )
 const datePreset = ref<string | null>('last24Hours')
 const filters = ref<AdminUsageQueryParams>({ user_id: undefined, model: undefined, group_id: undefined, request_type: undefined, native_compaction_v2: null, billing_type: null, start_date: startDate.value, end_date: endDate.value })
-const pagination = reactive({ page: 1, page_size: getPersistedPageSize(), total: 0 })
+const pagination = reactive({ page: 1, page_size: getPersistedPageSize(), total: 0, totalIsLowerBound: false })
 const sortState = reactive({
   sort_by: 'created_at',
   sort_order: 'desc' as 'asc' | 'desc'
@@ -483,7 +491,11 @@ const loadLogs = async () => {
       buildUsageListParams(pagination.page, pagination.page_size, !props.observerMode && !!filters.value.platform),
       { signal: c.signal }
     )
-    if(!c.signal.aborted) { usageLogs.value = res.items; pagination.total = res.total }
+    if (!c.signal.aborted) {
+      usageLogs.value = res.items
+      pagination.total = res.total
+      pagination.totalIsLowerBound = res.total_is_lower_bound === true
+    }
   } catch (error: any) { if(error?.name !== 'AbortError') console.error('Failed to load usage logs:', error) } finally { if(abortController === c) loading.value = false }
 }
 const loadStats = async (force = false) => {
@@ -624,18 +636,22 @@ const applyFilters = () => {
   reportLinkFilters.value = {}
   refreshRollingRange()
   pagination.page = 1
-  if (activeTab.value === 'errors') { errPage.value = 1; void loadAdminErrors(); return }
   invalidateModelStatsCache()
   loadLogs()
   loadStats()
   loadModelStats(modelDistributionSource.value, true)
   loadChartData()
   errPage.value = 1
-  errRequestSeq++
-  errLoading.value = false
-  errRows.value = []
-  errInsights.value = null
-  errTotal.value = 0
+  if (activeTab.value === 'errors') {
+    loadAdminErrors()
+  } else {
+    // A pending response must not repopulate the hidden tab under new filters.
+    errReqSeq++
+    errLoading.value = false
+    errRows.value = []
+    errInsights.value = null
+    errTotal.value = 0
+  }
 }
 const refreshData = () => {
   refreshRollingRange()
@@ -746,7 +762,19 @@ const exportToExcel = async () => {
     if(!c.signal.aborted) {
       const wb = XLSX.utils.book_new()
       XLSX.utils.book_append_sheet(wb, ws, 'Usage')
-      saveAs(new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `usage_${exportParams.start_date}_to_${exportParams.end_date}.xlsx`)
+      // Use `type: 'buffer'` with ZIP compression so SheetJS returns a Uint8Array
+      // directly in browsers without routing through an intermediate binary string array.
+      const workbookBytes = XLSX.write(wb, {
+        bookType: 'xlsx',
+        type: 'buffer',
+        compression: true
+      })
+      saveAs(
+        new Blob([workbookBytes], {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        }),
+        `usage_${exportParams.start_date}_to_${exportParams.end_date}.xlsx`
+      )
       appStore.showSuccess(t('usage.exportSuccess'))
     }
   } catch (error) { console.error('Failed to export:', error); appStore.showError('Export Failed') }
@@ -940,6 +968,7 @@ const switchTab = (tab: DetailTab) => {
 }
 
 // Error tab state
+let errReqSeq = 0
 const errRows = ref<OpsErrorLog[]>([])
 const errInsights = ref<OpsErrorInsights | null>(null)
 const errFailed = ref(false)
@@ -961,10 +990,9 @@ const toRFC3339 = (value: string | undefined, endExclusive = false): string | un
   return date.toISOString()
 }
 
-let errRequestSeq = 0
 const loadAdminErrors = async () => {
   if (!canViewErrors.value) return
-  const seq = ++errRequestSeq
+  const seq = ++errReqSeq
   errLoading.value = true
   errFailed.value = false
   errInsights.value = null
@@ -990,19 +1018,19 @@ const loadAdminErrors = async () => {
       sort_by: errSortBy.value,
       sort_order: errSortOrder.value,
     })
-    if (seq !== errRequestSeq) return
+    if (seq !== errReqSeq) return
     errInsights.value = 'insights' in resp ? (resp.insights as OpsErrorInsights | undefined) ?? null : null
     errRows.value = resp.items
     errTotal.value = resp.total
   } catch (error) {
-    if (seq !== errRequestSeq) return
+    if (seq !== errReqSeq) return
     errRows.value = []
     errTotal.value = 0
     errFailed.value = true
     console.error('Failed to load admin errors:', error)
     appStore.showError(t('usage.errors.failedToLoad'))
   } finally {
-    if (seq === errRequestSeq) errLoading.value = false
+    if (seq === errReqSeq) errLoading.value = false
   }
 }
 
@@ -1039,7 +1067,12 @@ onMounted(() => {
   loadSavedErrColumns()
   document.addEventListener('click', handleColumnClickOutside)
 })
-onUnmounted(() => { abortController?.abort(); exportAbortController?.abort(); document.removeEventListener('click', handleColumnClickOutside) })
+onUnmounted(() => {
+  errReqSeq++
+  abortController?.abort()
+  exportAbortController?.abort()
+  document.removeEventListener('click', handleColumnClickOutside)
+})
 
 watch(() => route.fullPath, () => {
   applyRouteQueryFilters()

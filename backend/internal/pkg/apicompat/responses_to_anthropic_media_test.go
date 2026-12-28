@@ -77,7 +77,10 @@ func TestResponsesToAnthropicMediaURLPolicy(t *testing.T) {
 	out, err := ResponsesToAnthropicRequest(&ResponsesRequest{Input: json.RawMessage(`[{"role":"user","content":[{"type":"input_text","text":"keep"},{"type":"input_image","image_url":"https://example.invalid/private.png"},{"type":"input_file","file_data":"https://example.invalid/private.pdf"},{"type":"input_file","file_id":"file_1"}]}]`)})
 	require.NoError(t, err)
 	require.Len(t, out.Messages, 1)
-	require.JSONEq(t, `[{"type":"text","text":"keep"}]`, string(out.Messages[0].Content))
+	require.JSONEq(t, `[
+		{"type":"text","text":"keep"},
+		{"type":"image","source":{"type":"url","url":"https://example.invalid/private.png"}}
+	]`, string(out.Messages[0].Content))
 }
 
 func TestResponsesToAnthropicToolMediaRejectsSafely(t *testing.T) {

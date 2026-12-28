@@ -160,6 +160,12 @@ func anthropicMediaToResponsesPart(block AnthropicContentBlock, preserveFiles bo
 }
 
 func (source AnthropicImageSource) MarshalJSON() ([]byte, error) {
+	if source.Type == "url" {
+		return json.Marshal(struct {
+			Type string `json:"type"`
+			URL  string `json:"url"`
+		}{source.Type, source.URL})
+	}
 	if source.Type == "file" {
 		return json.Marshal(struct {
 			Type   string `json:"type"`
@@ -179,15 +185,22 @@ func responsesMediaPartToAnthropicBlock(part ResponsesContentPart, opts Response
 	if opts.PreserveFileIDs && part.FileID != "" {
 		return &AnthropicContentBlock{Type: blockType, Source: &AnthropicImageSource{Type: "file", FileID: part.FileID}}, nil
 	}
+	if !strings.HasPrefix(uri, "data:") {
+		// Remote images are preserved as URL references on Anthropic routes
+		// (upstream ba0675225); document parts keep the data-only policy.
+		if blockType == "image" {
+			if source := responsesImageSource(uri); source != nil && source.Type == "url" {
+				return &AnthropicContentBlock{Type: "image", Source: source}, nil
+			}
+		}
+		return nil, nil
+	}
 	if opts.StrictMedia {
 		return dataURIToAnthropicMediaBlock(uri)
 	}
 	// Preserve the pre-strict intermediary policy for Gemini/Antigravity:
 	// carry the declared MIME and base64 bytes without applying Anthropic's
 	// allowlist or validating another target protocol's media constraints.
-	if !strings.HasPrefix(uri, "data:") {
-		return nil, nil
-	}
 	mediaType, rest, ok := strings.Cut(strings.TrimPrefix(uri, "data:"), ";")
 	if !ok || !strings.HasPrefix(rest, "base64,") {
 		return nil, nil

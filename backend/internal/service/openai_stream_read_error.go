@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -64,6 +65,34 @@ func shouldClassifyOpenAIUpstreamStreamReadError(err error, contexts ...context.
 		}
 	}
 	return true
+}
+
+// isOpenAIUpstreamStreamReadFailure additionally excludes the local line-size
+// limit, which another account cannot fix.
+func isOpenAIUpstreamStreamReadFailure(err error, contexts ...context.Context) bool {
+	return !errors.Is(err, bufio.ErrTooLong) && shouldClassifyOpenAIUpstreamStreamReadError(err, contexts...)
+}
+
+// recordOpenAIStreamReadErrorAfterOutput records an upstream read failure that
+// can no longer fail over. It is diagnostics-only and writes nothing downstream.
+func (s *OpenAIGatewayService) recordOpenAIStreamReadErrorAfterOutput(
+	c *gin.Context,
+	account *Account,
+	passthrough bool,
+	upstreamRequestID string,
+	err error,
+) {
+	var requestContext context.Context
+	if c != nil && c.Request != nil {
+		requestContext = c.Request.Context()
+	}
+	if !isOpenAIUpstreamStreamReadFailure(err, requestContext) {
+		return
+	}
+	s.recordOpenAIStreamUpstreamError(
+		c, account, passthrough, upstreamRequestID, openAIStreamFailedAfterOutputKind, nil,
+		"OpenAI stream disconnected before completion: "+err.Error(),
+	)
 }
 
 // OpenAIUpstreamStreamReadErrorDetails returns the stable, sanitized client

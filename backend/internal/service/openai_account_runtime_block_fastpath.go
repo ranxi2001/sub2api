@@ -38,6 +38,7 @@ const (
 	openAIOAuth429Quota7d
 	openAIOAuth429QuotaReset
 	openAIOAuth429QuotaExhausted
+	openAIOAuth429UsageLimit
 )
 
 // Only a complete, explicit upstream wallet rejection can authorize replay.
@@ -114,7 +115,9 @@ func isOpenAITerminalQuotaExhaustedResponse(body []byte) bool {
 	}
 }
 
-// classifyOpenAIOAuth429 distinguishes exhausted quota from transient throttling.
+// classifyOpenAIOAuth429 区分账号配额耗尽信号与普通瞬时 429。只有窗口达到
+// 100%、响应体明确给出 reset 时间，或结构化错误为 usage_limit_reached 时，才视为
+// 配额限流信号。usage_limit_reached 可以不带 reset 时间，此时冷却时长由调用方兜底。
 func classifyOpenAIOAuth429(headers http.Header, responseBody []byte) (openAIOAuth429Disposition, *time.Time) {
 	if snapshot := ParseCodexRateLimitHeaders(headers); snapshot != nil {
 		if normalized := snapshot.Normalize(); normalized != nil {
@@ -143,6 +146,9 @@ func classifyOpenAIOAuth429(headers http.Header, responseBody []byte) (openAIOAu
 		resetAt := time.Unix(*resetUnix, 0)
 		return openAIOAuth429QuotaReset, &resetAt
 	}
+	if isOpenAIUsageLimitReachedError(responseBody) {
+		return openAIOAuth429UsageLimit, nil
+	}
 	if isOpenAIQuotaExhaustedResponse(responseBody) {
 		return openAIOAuth429QuotaExhausted, nil
 	}
@@ -150,6 +156,16 @@ func classifyOpenAIOAuth429(headers http.Header, responseBody []byte) (openAIOAu
 		return openAIOAuth429QuotaExhausted, nil
 	}
 	return openAIOAuth429Transient, nil
+}
+
+// isOpenAIUsageLimitReachedError 只认结构化的 code/type，不按错误文案猜测额度耗尽。
+func isOpenAIUsageLimitReachedError(payload []byte) bool {
+	for _, path := range []string{"response.error.code", "response.error.type", "error.code", "error.type"} {
+		if strings.EqualFold(strings.TrimSpace(gjson.GetBytes(payload, path).String()), "usage_limit_reached") {
+			return true
+		}
+	}
+	return false
 }
 
 func openAIAccountStateContext(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -745,7 +761,7 @@ func (s *OpenAIGatewayService) recordOpenAIOAuth429() {
 	s.openaiOAuth429WindowCount.Add(1)
 }
 
-func (s *OpenAIGatewayService) ShouldStopOpenAIOAuth429Failover(account *Account, statusCode int, failedSwitches int, state *OpenAIOAuth429FailoverState) bool {
+func (s *OpenAIGatewayService) ShouldStopOpenAIOAuth429Failover(account *Account, failoverErr *UpstreamFailoverError, failedSwitches int, state *OpenAIOAuth429FailoverState) bool {
 	if failedSwitches < openAIOAuth429StormMaxAccountSwitches {
 		return false
 	}
@@ -759,14 +775,17 @@ func (s *OpenAIGatewayService) ShouldStopOpenAIOAuth429Failover(account *Account
 		if state == nil {
 			// Preserve the old threshold for callers that have not adopted the
 			// request-local state contract yet.
-			return statusCode == http.StatusTooManyRequests && failedSwitches >= 2
+			return failoverErr.StatusCode == http.StatusTooManyRequests && failedSwitches >= 2
 		}
-		if statusCode == http.StatusTooManyRequests {
+		if failoverErr.StatusCode == http.StatusTooManyRequests {
 			state.grokOAuth429FollowupPending = true
 		}
 		return false
 	}
-	if statusCode != http.StatusTooManyRequests || !isOpenAIOAuthAccount(account) {
+	if failoverErr.StatusCode != http.StatusTooManyRequests || !isOpenAIOAuthAccount(account) {
+		return false
+	}
+	if failoverErr.streamUsageLimitReached {
 		return false
 	}
 	// Each OpenAI OAuth candidate has already consumed its full same-account

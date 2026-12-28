@@ -3,7 +3,6 @@ package service
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"regexp"
 	"strings"
@@ -151,10 +150,7 @@ func openAIEncryptedDigestSet(digests []string) map[string]struct{} {
 // Version the namespace: pre-fix session-wide entries do not prove an error on
 // this account. Group remains the outer state-store scope.
 func openAIEncryptedLineageKey(c *gin.Context, accountID int64, sessionHash string) string {
-	if sessionHash == "" {
-		return ""
-	}
-	return fmt.Sprintf("encrypted:v2:%d:%d:%s", getAPIKeyIDFromContext(c), accountID, sessionHash)
+	return openAIWSSessionInvalidEncryptedLineageKey(sessionHash, getAPIKeyIDFromContext(c), accountID)
 }
 
 // Keep raw error evidence only for this attempt, out of returned error strings

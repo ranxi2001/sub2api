@@ -83,8 +83,14 @@ func (s *AntigravityGatewayService) ForwardAsChatCompletions(
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", "model is required")
 	}
 
-	responsesRequest, err := chatCompletionsToResponses(settingServiceConfig(s.settingService), &request)
+	responsesRequest, err := apicompat.ChatCompletionsToResponsesForGeminiWithMinOutputTokens(
+		&request,
+		configuredMinOutputTokens(settingServiceConfig(s.settingService)),
+	)
 	if err != nil {
+		if writeChatInputAudioValidationError(c, err) {
+			return nil, err
+		}
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 	}
 	claudeRequest, err := convertAntigravityCompatResponsesToAnthropic(responsesRequest)
@@ -96,6 +102,15 @@ func (s *AntigravityGatewayService) ForwardAsChatCompletions(
 	claudeBody, err := json.Marshal(claudeRequest)
 	if err != nil {
 		return nil, fmt.Errorf("marshal anthropic request: %w", err)
+	}
+	mappedModel := s.getAntigravityCompatMappedModel(account, request.Model, claudeBody, (*antigravity.ThinkingConfig)(claudeRequest.Thinking))
+	if !strings.HasPrefix(strings.ToLower(mappedModel), "gemini-") {
+		if _, err := apicompat.ChatCompletionsToResponsesForAnthropic(&request); err != nil {
+			if writeChatInputAudioValidationError(c, err) {
+				return nil, err
+			}
+			return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+		}
 	}
 
 	return s.forwardAntigravityCompat(ctx, c, account, antigravityCompatRequest{
@@ -218,7 +233,7 @@ func convertAntigravityCompatResponsesToAnthropic(request *apicompat.ResponsesRe
 			request.Input = rewritten
 		}
 	}
-	return apicompat.ResponsesToAnthropicRequest(request)
+	return apicompat.ResponsesToAnthropicRequestWithOptions(request, apicompat.ResponsesToAnthropicOptions{GeminiAudioCarrier: true})
 }
 
 func preserveChatCompletionTokenLimit(request *apicompat.ChatCompletionsRequest, claudeRequest *apicompat.AnthropicRequest) {
@@ -269,6 +284,12 @@ func (s *AntigravityGatewayService) forwardAntigravityCompat(
 	}
 
 	return s.consumeAntigravityCompatResponse(ctx, c, account, call, result.resp)
+}
+
+func (s *AntigravityGatewayService) getAntigravityCompatMappedModel(account *Account, originalModel string, claudeBody []byte, thinking *antigravity.ThinkingConfig) string {
+	mappedModel := s.getMappedModelForThinkingLevel(account, originalModel, geminiThinkingLevelFromClaudeBody(claudeBody, thinking))
+	thinkingEnabled := thinking != nil && (thinking.Type == "enabled" || thinking.Type == "adaptive")
+	return applyThinkingModelSuffix(mappedModel, thinkingEnabled)
 }
 
 func (s *AntigravityGatewayService) prepareAntigravityCompatCall(
@@ -343,7 +364,7 @@ func (s *AntigravityGatewayService) buildAntigravityCompatGeminiBody(
 	mappedModel string,
 ) ([]byte, error) {
 	if strings.HasPrefix(strings.ToLower(mappedModel), "gemini-") {
-		body, err := buildGeminiGenerateContent(claudeBody, mappedModel, false, nil)
+		body, err := buildGeminiGenerateContent(claudeBody, mappedModel, geminiHistoryOptions{inlinePDF: true}, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -594,6 +615,11 @@ func (s *AntigravityGatewayService) writeAntigravityCompatError(
 	errType string,
 	message string,
 ) error {
+	// 组合池从 OpenAI 委派链换号而来时，心跳可能已提交 SSE 响应头。
+	if gatewaySSEStarted(c) {
+		writeGatewayCCError(c, status, errType, message)
+		return errors.New(message)
+	}
 	MarkResponseCommitted(c)
 	c.JSON(status, gin.H{
 		"error": gin.H{
@@ -628,6 +654,10 @@ func (s *AntigravityGatewayService) writeMappedAntigravityCompatError(
 		Kind:               "http_error",
 		Message:            message,
 	})
+	if gatewaySSEStarted(c) {
+		writeGatewayCCError(c, mapUpstreamStatusCode(upstreamStatus), "upstream_error", getPassthroughOrDefault(message, "Upstream request failed"))
+		return fmt.Errorf("upstream error: %d %s", upstreamStatus, message)
+	}
 	c.JSON(mapUpstreamStatusCode(upstreamStatus), gin.H{
 		"error": gin.H{
 			"message": getPassthroughOrDefault(message, "Upstream request failed"),

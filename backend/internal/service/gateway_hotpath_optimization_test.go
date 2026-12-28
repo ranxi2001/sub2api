@@ -1029,8 +1029,8 @@ func TestModelCatalogInvalidationRejectsLateCacheFill(t *testing.T) {
 	svc := &GatewayService{accountRepo: repo, modelsListCache: gocache.New(time.Minute, time.Minute), modelsListCacheTTL: time.Minute}
 	repo.gateway = svc
 	id := int64(42)
-	require.Equal(t, []string{"old"}, svc.cachedAvailableModels(t.Context(), &id, PlatformOpenAI))
-	require.Equal(t, []string{"new"}, svc.cachedAvailableModels(t.Context(), &id, PlatformOpenAI))
+	require.Equal(t, []string{"old"}, svc.cachedAvailableModels(t.Context(), &id, PlatformOpenAI, false))
+	require.Equal(t, []string{"new"}, svc.cachedAvailableModels(t.Context(), &id, PlatformOpenAI, false))
 	require.Equal(t, 2, repo.calls)
 }
 

@@ -25,6 +25,20 @@
 通过管理员 JWT 调用生命周期 API 时，在完整创建/更新配置中设置 `policy.full_access: true`，并在新建或由受限转为全权时同时提供顶层 `confirm_full_access: true`。确认字段只用于本次请求，不持久化、不在返回中保留；保持全权的普通编辑无需重复确认。关闭使用 `policy.full_access: false`。更新是完整替换配置，须保留需要的原规则、IP 和有效期。
 
 幂等重放绑定 Key ID 和策略摘要。相同幂等键在切换 JWT/Key 或修改权限后返回 409，不会执行第二次写入；使用原身份和原策略重试才可重放。遇到冲突应先核对操作是否已完成，不应直接换键重试财务操作。
+| 权限 | 用途 |
+| --- | --- |
+| `accounts.identity.read` | 账户邮箱、套餐、订阅到期及创建时间；列表/详情仍需 `accounts.read` |
+| `accounts.usage.read` | 单个及批量账户额度查询、主动刷新，以及列表/详情中的周额度快照 |
+| `accounts.stats.read` | 单个/批量今日统计与历史统计，包含请求数、Token 和费用 |
+| `accounts.options.write` | 创建 OpenAI OAuth 账户时写入已列明的身份和连接选项 |
+| `accounts.rate.write` | 创建/修改账户计费倍率 |
+| `groups.list.read` | 所选分组的 ID、名称、平台与状态，不含费率或模型配置 |
+| `groups.capacity.read` | 所选启用分组的容量；统计整个分组，不按账户类型裁剪 |
+| `openai.quota.read` | OpenAI 额度、点数及重置次数查询和展示快照刷新 |
+| `openai.quota.reset` | 执行 OpenAI 上游额度重置，可能消耗可用次数 |
+| `claude.resets.read` | 查询 Claude OAuth 账户的剩余重置次数、到期时间和可清除窗口；只读，不消耗次数。兑换不对受限密钥开放 |
+| `openai.referrals.read` | 查询邀请资格与名额并刷新展示快照 |
+| `openai.referrals.invite` | 实际发送邀请；不由邀请查询权限附带授予 |
 
 策略保存在现有 JSON 字段中，无数据库迁移。回退旧二进制会忽略全权字段并恢复受限行为；应先关闭兼容模式，避免保留全权策略在以后升级时再次生效。
 

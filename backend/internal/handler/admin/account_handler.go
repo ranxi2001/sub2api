@@ -56,6 +56,7 @@ type AccountHandler struct {
 	performance             *service.AccountPerformanceService
 	upstreamChannels        *service.ChannelService
 	adminService            service.AdminService
+	claudeResetCredits      claudeResetReader
 	oauthService            *service.OAuthService
 	openaiOAuthService      *service.OpenAIOAuthService
 	openaiOAuthReauth       *service.OpenAIOAuthReauthService

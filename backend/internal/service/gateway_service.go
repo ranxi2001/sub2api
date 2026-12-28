@@ -219,6 +219,12 @@ func anthropicStreamEventIsTerminal(eventName, data string) bool {
 	return gjson.Get(trimmed, "type").String() == "message_stop"
 }
 
+// anthropicStreamDataIsPing reports whether an Anthropic SSE data payload is a
+// ping event, which only keeps the connection alive and carries no output.
+func anthropicStreamDataIsPing(data string) bool {
+	return gjson.Get(data, "type").String() == "ping"
+}
+
 // IsForceCacheBilling 检查是否启用强制缓存计费
 func IsForceCacheBilling(ctx context.Context) bool {
 	v, _ := ctx.Value(ForceCacheBillingContextKey).(bool)
@@ -619,6 +625,13 @@ func resolveModelsListCacheTTL(cfg *config.Config) time.Duration {
 	return time.Duration(cfg.Gateway.ModelsListCacheTTLSeconds) * time.Second
 }
 
+// A group can switch between a concrete platform and composite routing.
+// Keep the existing invalidation keys, but only reuse the same account scope.
+type modelsListCacheEntry struct {
+	models []string
+	shared bool
+}
+
 func modelsListCacheKey(groupID *int64, platform string) string {
 	return fmt.Sprintf("%d|%s", derefGroupID(groupID), strings.TrimSpace(platform))
 }
@@ -827,6 +840,8 @@ type ForwardResult struct {
 	ImageSizeBreakdown map[string]int
 	SearchCount        int
 	AudioUsage         *AudioUsage
+	// Distinct Google Search grounding queries returned by a native Gemini response.
+	geminiGroundingQueryCount int
 	// CacheStorageTokenHours 显式上下文缓存的存储量（缓存 token 数 × 存储小时数），按计费模型的
 	// 存储单价折算为费用后叠加在 token 费用之上。
 	CacheStorageTokenHours float64
@@ -915,6 +930,12 @@ type UpstreamFailoverError struct {
 	// account over a fresh connection; the reset is not an account failure and
 	// must not trigger sticky-session escape or a schedule-result failure.
 	ConnectionResetBeforeOutput bool
+	// StreamReadErrorCode is the stable client code for an upstream stream that
+	// broke before any output. ClientMessage holds the matching sanitized text.
+	StreamReadErrorCode string
+	// streamUsageLimitReached 标记流内 usage_limit_reached：账号未消耗同账号重试窗口
+	// 就直接切换，因此换号只受常规切换上限约束，不受 OAuth 429 的账号数上限约束。
+	streamUsageLimitReached bool
 }
 
 func (e *UpstreamFailoverError) Error() string {
@@ -1653,9 +1674,6 @@ func (s *GatewayService) getOAuthToken(ctx context.Context, account *Account) (s
 	return accessToken, "oauth", nil
 }
 
-// GetAvailableModels returns the list of models available for a group
-// It aggregates model_mapping keys from all schedulable accounts in the group
-
 // DoGrokNativeResponsesJSON POSTs a non-streaming Responses body to the account's
 // Grok upstream and returns the raw JSON body. Used by /v1/web_search.
 // Gin-free: UA is always the pinned Grok CLI identity (resolveGrokUpstreamUserAgent ignores inbound).
@@ -1751,8 +1769,10 @@ func (s *GatewayService) listModelCatalogAccounts(ctx context.Context, groupID *
 	return s.accountRepo.ListSchedulable(ctx)
 }
 
+// GetAvailableModels uses the same platform pool as OpenAI-compatible scheduling.
+// Group allowlists and channel restrictions still apply after the catalog lookup.
 func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64, platform string) []string {
-	legacy := s.cachedAvailableModels(ctx, groupID, platform)
+	legacy := s.cachedAvailableModels(ctx, groupID, platform, simpleModeAccountScope(ctx, s.cfg) && domain.UsesOpenAIGateway(platform))
 	catalog, err := s.readGatewayModelCatalog(ctx, groupID, platform)
 	if err != nil {
 		return legacy
@@ -1766,10 +1786,23 @@ func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64,
 	return slices.Compact(combined)
 }
 
-func (s *GatewayService) cachedAvailableModels(ctx context.Context, groupID *int64, platform string) []string {
+// GetCompositePlatformModels keeps discovery scoped to the accounts considered
+// by resolveCompositeModelOwnership: account-derived models only, without the
+// shared catalog direct-model merge applied by GetAvailableModels.
+func (s *GatewayService) GetCompositePlatformModels(ctx context.Context, groupID *int64, platform string) []string {
+	return s.cachedAvailableModels(ctx, groupID, platform, false)
+}
+
+func (s *GatewayService) cachedAvailableModels(ctx context.Context, groupID *int64, platform string, shared bool) []string {
+	listAccounts := func() ([]Account, error) {
+		if shared {
+			return s.accountRepo.ListSchedulableByPlatform(ctx, platform)
+		}
+		return s.listModelCatalogAccounts(ctx, groupID)
+	}
 	// The shared catalog is keyed by group/platform, not by account policy.
 	if len(apiKeyAccountIDs(ctx)) > 0 {
-		accounts, err := s.listModelCatalogAccounts(ctx, groupID)
+		accounts, err := listAccounts()
 		if err != nil {
 			return []string{}
 		}
@@ -1785,16 +1818,15 @@ func (s *GatewayService) cachedAvailableModels(ctx context.Context, groupID *int
 	s.modelCatalogMu.RUnlock()
 	if s.modelsListCache != nil {
 		if cached, found := s.modelsListCache.Get(cacheKey); found {
-			if models, ok := cached.([]string); ok {
+			if entry, ok := cached.(modelsListCacheEntry); ok && entry.shared == shared {
 				modelsListCacheHitTotal.Add(1)
-				return cloneModelCatalogSlice(models)
+				return cloneModelCatalogSlice(entry.models)
 			}
 		}
 	}
 	modelsListCacheMissTotal.Add(1)
 
-	accounts, err := s.listModelCatalogAccounts(ctx, groupID)
-
+	accounts, err := listAccounts()
 	if err != nil || len(accounts) == 0 {
 		return nil
 	}
@@ -1803,7 +1835,7 @@ func (s *GatewayService) cachedAvailableModels(ctx context.Context, groupID *int
 	s.modelCatalogMu.RLock()
 	defer s.modelCatalogMu.RUnlock()
 	if s.modelsListCache != nil && generation == s.modelsListGeneration {
-		s.modelsListCache.Set(cacheKey, cloneModelCatalogSlice(models), s.modelsListCacheTTL)
+		s.modelsListCache.Set(cacheKey, modelsListCacheEntry{models: cloneModelCatalogSlice(models), shared: shared}, s.modelsListCacheTTL)
 		modelsListCacheStoreTotal.Add(1)
 	}
 	return models

@@ -1194,6 +1194,11 @@ export default {
         managedByRule: '由分组逐模型定价中的 {rule} 管理.',
         conflict: '{rule} 与专用工具价格重叠. 请在 DeepSeek 工具价格中修改, 或缩小模型规则范围.'
       },
+      geminiGroundingPricing: {
+        title: 'Gemini Google Search 搜索定价',
+        description: '为 Gemini 3 及以上原生文本响应中返回的去重 Google Search 查询叠加费用。留空或填 0 可关闭这项收费。',
+        price: '每千条搜索查询价格（USD）'
+      },
       modelPricing: {
         title: '分组逐模型定价',
         description: '匹配模型后覆盖渠道和内置价格。长上下文阶梯沿用官方/预设价卡，无需再手填区间。音频可用按次层级配置 realtime、tts、stt。',

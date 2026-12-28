@@ -161,6 +161,18 @@ func TestStripOpenAIInvalidEncryptedContentRaw(t *testing.T) {
 	})
 }
 
+func TestInvalidEncryptedContentAccountAndSessionIsolation(t *testing.T) {
+	svc := &OpenAIGatewayService{}
+	svc.getOpenAIWSStateStore().MarkSessionInvalidEncryptedContent(9, "encrypted:v2:21:501:first", []string{"existing"}, time.Minute)
+	svc.markOpenAIWSInvalidEncryptedContentLineageForAccount(9, "first", 21, 501, []string{"local"}, false)
+	svc.markOpenAIWSInvalidEncryptedContentLineageForAccount(9, "first", 21, 501, []string{"shared"}, true)
+	require.Equal(t, map[string]struct{}{"existing": {}, "local": {}, "shared": {}}, svc.invalidEncryptedContentDigestsForAccount(9, "first", 21, 501))
+	require.Equal(t, map[string]struct{}{"shared": {}}, svc.invalidEncryptedContentDigestsForAccount(9, "second", 21, 501))
+	require.Empty(t, svc.invalidEncryptedContentDigestsForAccount(9, "first", 22, 501))
+	require.Empty(t, svc.invalidEncryptedContentDigestsForAccount(9, "first", 21, 502))
+	require.Empty(t, svc.invalidEncryptedContentDigestsForAccount(10, "first", 21, 501))
+}
+
 func TestOpenAIWSStateStoreInvalidEncryptedContentLineage(t *testing.T) {
 	t.Parallel()
 

@@ -77,6 +77,11 @@ func (r *grokCredentialHandlerRepo) GetByID(_ context.Context, id int64) (*servi
 	return nil, nil
 }
 
+func (r *grokCredentialHandlerRepo) GetOpenAITurnAdmission(ctx context.Context, id int64) (*service.Account, *service.Account, error) {
+	account, err := r.GetByID(ctx, id)
+	return account, nil, err
+}
+
 func (r *grokCredentialHandlerRepo) SetError(_ context.Context, id int64, message string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

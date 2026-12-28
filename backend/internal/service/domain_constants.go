@@ -282,6 +282,8 @@ const (
 	SettingKeyLoginAgreementUpdatedAt             = "login_agreement_updated_at"            // 条款更新日期（展示用）
 	SettingKeyLoginAgreementDocuments             = "login_agreement_documents"             // 条款文档列表（JSON，Markdown 内容）
 	SettingKeyCyberPolicyUserAllowlist            = "cyber_policy_user_allowlist"           // Platform user IDs with log-only cyber handling
+	SettingKeyRegistrationEmailBlacklist          = "registration_email_blacklist"          // 注册邮箱精确黑名单（JSON 数组，按收件箱身份匹配；不进 SystemSettings，由专用接口读写）
+	SettingKeyFrontendURLAllowlist                = "frontend_url_allowlist"                // 允许生成密码重置链接的前端基础URL白名单（JSON 数组）
 
 	// 邮件服务设置
 	SettingKeySMTPHost      = "smtp_host"      // SMTP服务器地址
