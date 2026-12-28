@@ -41,7 +41,7 @@ func (r *accountRepository) ListProviderAccountCandidates(ctx context.Context) (
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []service.ProviderAccountCandidate
 	for rows.Next() {
 		var candidate service.ProviderAccountCandidate
@@ -62,7 +62,7 @@ func (r *accountRepository) ListProviderRefreshTargets(ctx context.Context, prov
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []service.ProviderRefreshTarget
 	for rows.Next() {
 		var target service.ProviderRefreshTarget
@@ -171,7 +171,7 @@ func lockProviderObservationIdentities(ctx context.Context, tx *sql.Tx, provider
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	digests := make(map[int64]string, len(ids))
 	for rows.Next() {
 		var id int64
@@ -196,7 +196,7 @@ func readProviderObservations(ctx context.Context, tx sqlExecutor, providerID in
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []*service.ProviderKeyObservation
 	for rows.Next() {
 		var account service.Account
@@ -219,7 +219,7 @@ func (r *accountRepository) LockProviderLimitFollowers(ctx context.Context, prov
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var ids []int64
 	for rows.Next() {
 		var id int64

@@ -146,7 +146,7 @@ func (r *accountRepository) findProviderKeyMatches(ctx context.Context, baseURL,
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var matches []service.ProviderKeyMatch
 	for rows.Next() {
 		var match service.ProviderKeyMatch
