@@ -81,7 +81,7 @@ const selectSite = (site: Subsite) => action(async () => {
   prices.value = data
   rate.group_id = 0
 })
-const toggleSite = (site: Subsite) => action(async () => { if (expandedSiteId.value === site.id) { expandedSiteId.value = null; return }; const { data } = await apiClient.get<AdminSubsiteGroupOps[]>(`/admin/subsites/${site.id}/ops-groups`); opsGroups.value[site.id] = data; expandedSiteId.value = site.id })
+const toggleSite = (site: Subsite) => action(async () => { if (expandedSiteId.value === site.id) { expandedSiteId.value = null; return } const { data } = await apiClient.get<AdminSubsiteGroupOps[]>(`/admin/subsites/${site.id}/ops-groups`); opsGroups.value[site.id] = data; expandedSiteId.value = site.id })
 
 const authorizeGroup = () => action(async () => {
   if (!selected.value || !rate.group_id) return
