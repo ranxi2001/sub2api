@@ -24,7 +24,7 @@
       <ul v-if="providers.length" class="divide-y divide-gray-100 dark:divide-dark-700">
         <ProviderRow v-for="provider in providers" :key="provider.id" :provider="provider" :usage="usage.get(provider.id)" :group-names="groupNames"
           :refreshing="refreshing.has(provider.id)" :error="rowErrors.get(provider.id)" :opening-account="openingAccount" :hold-busy="holdBusy === provider.id"
-          :working="working === provider.id" :failures="failures.get(provider.id) ?? []" :result="bulkResults.get(provider.id)"
+          :working="working !== 0" :failures="failures.get(provider.id) ?? []" :result="bulkResults.get(provider.id)"
           @add="connection = { provider }" @edit="form = provider" @remove="deleting = provider" @refresh="refresh(provider)"
           @hold="held => changeHold(provider, held)" @edit-account="account => editAccount(provider, account)"
           @bulk="(action, accounts) => chooseBulk(provider, action, accounts)" />
@@ -53,12 +53,31 @@
       <GroupSelector v-if="bulk.action === 'groups'" v-model="bulkGroups" :groups="bulkGroupOptions" :label="t('matureProviders.connect.replaceGroups')" />
       <label v-if="bulk.action === 'priority'" class="block text-sm">
         {{ t('admin.accounts.priority') }}
-        <input v-model.number="bulkPriority" class="input mt-1 w-full" type="number" min="0" step="1" />
+        <input v-model.number="bulkPriority" class="input mt-1 w-full" type="number" min="1" step="1" />
       </label>
+      <div v-for="account in bulkGateways" :key="account.id" class="mt-3 rounded border p-3 dark:border-dark-600">
+        <p class="text-sm font-medium">{{ account.name }}</p>
+        <p v-if="!account.group_ids?.length" class="text-xs text-amber-700 dark:text-amber-300">{{ t('matureProviders.noGroupHint') }}</p>
+        <template v-else>
+          <label class="mt-2 block text-sm">
+            {{ t('matureProviders.connect.testModel') }}
+            <input v-model.trim="bulkModelIDs[account.id]" type="text" :list="`upstream-test-models-${account.id}`" class="input mt-1 w-full" @focus="loadTestModels(account.id)" />
+            <datalist :id="`upstream-test-models-${account.id}`">
+              <option v-for="model in testModels[account.id] ?? []" :key="model" :value="model" />
+            </datalist>
+          </label>
+          <label v-if="account.group_ids.length > 1" class="mt-2 block text-sm">
+            {{ t('matureProviders.connect.localGroups') }}
+            <select v-model.number="bulkTestGroups[account.id]" class="input mt-1 w-full">
+              <option v-for="id in account.group_ids" :key="id" :value="id">{{ groupNames.get(id) ?? '#' + id }}</option>
+            </select>
+          </label>
+        </template>
+      </div>
       <template #footer>
         <div class="flex flex-wrap justify-end gap-2">
           <button class="btn btn-secondary" type="button" @click="bulk = undefined">{{ t('common.cancel') }}</button>
-          <button class="btn btn-primary" type="button" :disabled="bulk.action === 'priority' && !Number.isInteger(bulkPriority)" @click="runBulk">{{ t('common.confirm') }}</button>
+          <button class="btn btn-primary" type="button" :disabled="bulkInvalid" @click="runBulk">{{ t('common.confirm') }}</button>
         </div>
       </template>
     </BaseDialog>
@@ -70,7 +89,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallo
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import { deleteProvider, discoverProviders, getProvider, getProviderUsage, listProviders, refreshProvider, removeProviderAccount, setProviderHold, type DiscoveredProvider, type MatureProvider, type ProviderMember, type ProviderUsage } from '@/api/admin/matureProviders'
-import { bulkUpdate, getById as getAccount } from '@/api/admin/accounts'
+import { bulkUpdate, getAvailableModels, getById as getAccount } from '@/api/admin/accounts'
 import { buildApiUrl } from '@/api/client'
 import { getAll as getGroups } from '@/api/admin/groups'
 import { getAllWithCount as getProxies } from '@/api/admin/proxies'
@@ -249,6 +268,13 @@ async function editAccount(provider: MatureProvider, account: ProviderMember) {
 const bulk = ref<{ provider: MatureProvider; action: BulkAction; accounts: ProviderMember[] }>()
 const bulkGroups = ref<number[]>([])
 const bulkPriority = ref<number | ''>('')
+const bulkModelIDs = ref<Record<number, string>>({})
+const bulkTestGroups = ref<Record<number, number>>({})
+const testModels = ref<Record<number, string[]>>({})
+const bulkGateways = computed(() => bulk.value?.action === 'test' ? bulk.value.accounts.filter(account => account.platform === 'gateway') : [])
+const bulkInvalid = computed(() => bulk.value?.action === 'priority'
+  ? typeof bulkPriority.value !== 'number' || !Number.isInteger(bulkPriority.value) || bulkPriority.value < 1
+  : bulkGateways.value.some(account => account.group_ids?.length && !bulkModelIDs.value[account.id]))
 const working = ref(0)
 const failures = ref(new Map<number, BulkFailure[]>())
 const bulkResults = ref(new Map<number, string>())
@@ -257,31 +283,49 @@ const bulkGroupOptions = computed(() => groups.value.filter(group => bulk.value?
 let bulkTest: AbortController | undefined
 function chooseBulk(provider: MatureProvider, action: BulkAction, accounts: ProviderMember[]) {
   bulkGroups.value = []
-  bulkPriority.value = accounts[0]?.priority ?? 0
+  bulkPriority.value = Math.max(accounts[0]?.priority ?? 1, 1)
+  bulkModelIDs.value = {}
+  bulkTestGroups.value = Object.fromEntries(accounts.map(account => [account.id, account.group_ids?.[0] ?? 0]))
   bulk.value = { provider, action, accounts }
 }
-async function testAccount(account: ProviderMember) {
+async function loadTestModels(id: number) {
+  if (testModels.value[id]) return
+  testModels.value[id] = []
+  try { testModels.value[id] = (await getAvailableModels(id)).map(model => model.id) }
+  catch { delete testModels.value[id] }
+}
+async function testAccount(account: ProviderMember, model: string, groupID: number) {
+  const gateway = account.platform === 'gateway'
+  if (gateway && !groupID) return t('matureProviders.noGroupHint')
+  const payload = gateway ? { model_id: model, group_id: groupID } : {}
+
   bulkTest = new AbortController()
   const signal = bulkTest.signal
   const response = await fetch(buildApiUrl(`/admin/accounts/${account.id}/test`), {
     method: 'POST',
     headers: { Authorization: `Bearer ${localStorage.getItem('auth_token')}`, 'Content-Type': 'application/json' },
-    body: '{}',
+    body: JSON.stringify(payload),
     signal
   })
   if (!response.ok) return t('matureProviders.errors.server', { status: response.status })
   let success = false
+  let upstreamStatus: number | undefined
   await consumeAccountTestStream(response, signal, event => {
+    if (event.type === 'upstream_response' && typeof event.upstream_status === 'number' && event.upstream_status >= 400 && event.upstream_status <= 599) upstreamStatus = event.upstream_status
     if (event.type === 'test_complete') success = event.success === true
     if (event.type === 'error') success = false
   })
-  return success ? '' : t('matureProviders.connect.testFailed')
+  if (success) return ''
+  if (upstreamStatus === 401 || upstreamStatus === 403) return t('matureProviders.connect.probe.key_rejected')
+  if (upstreamStatus) return t('matureProviders.connect.testFailedHTTP', { status: upstreamStatus })
+  return t('matureProviders.connect.testFailed')
 }
 async function runBulk() {
   const target = bulk.value
   if (!target || working.value) return
   bulk.value = undefined
   const { provider, action, accounts } = target
+  const models = { ...bulkModelIDs.value }, testGroups = { ...bulkTestGroups.value }
   working.value = provider.id
   const failed: BulkFailure[] = []
   function addFailure(account: ProviderMember, message: string) { failed.push({ id: account.id, name: account.name, message }) }
@@ -294,7 +338,7 @@ async function runBulk() {
         try {
           if (action === 'detach') await removeProviderAccount(provider.id, account.id)
           else {
-            const message = await testAccount(account)
+            const message = await testAccount(account, models[account.id], testGroups[account.id])
             if (message) addFailure(account, message)
           }
         } catch (error) { addFailure(account, providerErrorText(error, t)) }

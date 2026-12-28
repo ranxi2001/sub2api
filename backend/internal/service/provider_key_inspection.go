@@ -331,12 +331,12 @@ func (s *UpstreamBillingProbeService) InspectProviderKey(ctx context.Context, si
 	observation.KeyDigest = ProviderObservationDigest(target.apiKey, root)
 	if site.FailureReason == ProviderProbeAddressBlocked {
 		observation.FailureReason = ProviderProbeAddressBlocked
-		return observation
+		return providerObservationWithManualChoice(observation, input, target.apiKey)
 	}
 	validated, reason := s.validateProviderProbeAddress(root)
 	if reason != "" {
 		observation.FailureReason = reason
-		return observation
+		return providerObservationWithManualChoice(observation, input, target.apiKey)
 	}
 	switch site.SiteType {
 	case ProviderSiteSub2API:
@@ -360,6 +360,21 @@ func (s *UpstreamBillingProbeService) InspectProviderKey(ctx context.Context, si
 	}
 	if input.IncludeModels && observation.SuggestedPlatform == "" && site.SiteType != ProviderSiteOther {
 		observation.SuggestedPlatform = PlatformGateway
+	}
+	return providerObservationWithManualChoice(observation, input, target.apiKey)
+}
+
+func providerObservationWithManualChoice(observation ProviderKeyObservation, input ProviderKeyProbeInput, key string) ProviderKeyObservation {
+	// New API already handles choices alongside its public pricing table.
+	if observation.SiteType == ProviderSiteNewAPI || len(observation.Groups) > 0 {
+		return observation
+	}
+	if observation.Group == "" {
+		observation.Group = providerProbeText(input.ChosenGroup, key, 100)
+	}
+	if observation.BaseRate == nil && input.ChosenRate != nil && *input.ChosenRate >= 0 {
+		observation.BaseRate = providerObservationNumber(*input.ChosenRate)
+		observation.Rate = observation.BaseRate
 	}
 	return observation
 }

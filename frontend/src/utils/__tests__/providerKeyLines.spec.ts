@@ -32,6 +32,10 @@ describe('pasted account lines', () => {
       { line: 2, name: 'Team, A', key: A, platform: 'openai', group: 'pro' }
     ])
   })
+  it('accepts the same key on explicitly different platforms', () => {
+    const rows = parseKeyLines(`name,key,platform\nMain,${A},openai\nClaude,${A},anthropic\nAgain,${A},openai`)
+    expect(rows.map(row => row.error)).toEqual([undefined, undefined, 'duplicate'])
+  })
   it('reads strings and objects from a JSON file', () => {
     expect(parseKeyFile(JSON.stringify([A, { name: 'Backup', api_key: B, platform: 'anthropic', group: 'pro' }]), 'keys.json'))
       .toEqual([{ line: 1, name: '', key: A, platform: '', group: '' }, { line: 2, name: 'Backup', key: B, platform: 'anthropic', group: 'pro' }])

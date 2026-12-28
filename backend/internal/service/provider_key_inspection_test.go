@@ -91,7 +91,9 @@ func TestProviderKeyInspectionSub2API(t *testing.T) {
 	ctx := context.Background()
 	site := svc.InspectProviderSite(ctx, server.URL+"/tenant%2Fworkspace/v1/")
 	require.Equal(t, ProviderSiteSub2API, site.SiteType)
-	observation := svc.InspectProviderKey(ctx, site, nil, ProviderKeyProbeInput{APIKey: fixture, IncludeModels: true})
+	observation := svc.InspectProviderKey(ctx, site, nil, ProviderKeyProbeInput{
+		APIKey: fixture, IncludeModels: true, ChosenGroup: "Manual label", ChosenRate: new(10.0),
+	})
 	require.Empty(t, observation.FailureReason)
 	require.Equal(t, "gpt-pro", observation.Group)
 	require.InDelta(t, 0.8, *observation.BaseRate, 1e-9)
@@ -232,10 +234,40 @@ func TestProviderKeyInspectionSub2APIMultipleGroups(t *testing.T) {
 	require.NoError(t, err)
 	observation := ProviderKeyObservation{CheckedAt: time.Date(2026, 7, 13, 1, 0, 0, 0, time.UTC)}
 	applyProviderSub2APIRates(&observation, data, []byte(body), "fixture-multi-group-key")
+	observation = providerObservationWithManualChoice(observation, ProviderKeyProbeInput{
+		ChosenGroup: "Manual label", ChosenRate: new(2.0),
+	}, "fixture-multi-group-key")
 	require.Empty(t, observation.Group)
 	require.Nil(t, observation.Rate)
 	require.Nil(t, observation.BaseRate)
 	require.Len(t, observation.Groups, 2)
 	require.Equal(t, "gpt-pro", observation.Groups[0].Name)
 	require.Equal(t, 1.2, *observation.Groups[1].Rate)
+}
+
+func TestProviderKeyInspectionKeepsManualGroupAndRate(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/usage" {
+			_, _ = io.WriteString(w, `{"mode":"unrestricted","isValid":true,"balance":52}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	svc := newUpstreamBillingProbeTestService(nil, &billingGroupQueryHTTP{client: server.Client()}, nil)
+	for _, siteType := range []string{ProviderSiteSub2API, ProviderSiteOther} {
+		t.Run(siteType, func(t *testing.T) {
+			got := svc.InspectProviderKey(context.Background(), ProviderSiteInspection{BaseURL: server.URL, SiteType: siteType}, nil,
+				ProviderKeyProbeInput{APIKey: "fixture-manual-choice", ChosenGroup: "Manual label", ChosenRate: new(2.0)})
+			require.Equal(t, "Manual label", got.Group)
+			require.Equal(t, new(2.0), got.BaseRate)
+			require.Equal(t, new(2.0), got.Rate)
+			require.Equal(t, ProviderProbeUnsupported, got.FailureReason)
+			if siteType == ProviderSiteSub2API {
+				require.Equal(t, new(52.0), got.Balance)
+			} else {
+				require.Nil(t, got.Balance)
+			}
+		})
+	}
 }

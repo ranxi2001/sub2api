@@ -42,12 +42,16 @@ function emptyLine(line: number): KeyLine {
 }
 
 function checkRows(rows: KeyLine[]): KeyLine[] {
-  const seen = new Map<string, number>()
+  const seen = new Map<string, KeyLine[]>()
   for (const row of rows) {
     if (!isKey(row.key)) { row.error = 'noKey'; continue }
-    const first = seen.get(row.key)
-    if (first === undefined) seen.set(row.key, row.line)
-    else { row.error = 'duplicate'; row.duplicateOf = first }
+    const matches = seen.get(row.key) ?? []
+    const platform = row.platform.toLowerCase()
+    const first = matches.find(prior => !platform || !prior.platform || prior.platform.toLowerCase() === platform)
+    if (first) {
+      row.error = 'duplicate'
+      row.duplicateOf = first.line
+    } else seen.set(row.key, [...matches, row])
   }
   return rows
 }

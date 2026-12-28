@@ -101,7 +101,7 @@
                   <td class="px-2 py-2">
                     <details v-if="!row.inputError" class="min-w-28" @toggle="row.groupsExpanded = ($event.target as HTMLDetailsElement).open">
                       <summary class="cursor-pointer">{{ row.groupIDs.map(groupName).join(', ') || t('matureProviders.connect.localGroups') }}</summary>
-                      <GroupSelector v-if="row.groupsExpanded" v-model="row.groupIDs" :label="t('matureProviders.connect.localGroups')" :groups="groups" :platform="(row.platform || undefined) as GroupPlatform | undefined" />
+                      <GroupSelector v-if="row.groupsExpanded" v-model="row.groupIDs" :label="t('matureProviders.connect.localGroups')" :groups="groups" :platform="row.platform || undefined" />
                     </details>
                   </td>
                 </tr>
@@ -176,7 +176,7 @@ type Draft = {
   name: string
   defaultName: string
   selected: boolean
-  platform: string
+  platform: GroupPlatform | ''
   suggestedPlatform: boolean
   groupIDs: number[]
   groupsExpanded: boolean
@@ -239,7 +239,7 @@ let inspectRequest: AbortController | undefined
 let previousRoot = root.value
 let lastAddressChange = 0
 const savedNames = new Set<string>()
-const savedKeys = new Set<string>()
+const savedKeys: { key: string; platform: string; ref: string }[] = []
 const bulkGroupIDs = ref<number[]>([])
 const bulkGroupsExpanded = ref(false)
 
@@ -262,7 +262,7 @@ function applyGroups(ids: number[]) {
 
 function setPlatform(row: Draft, platform: string, suggested = false) {
   if (row.platform !== platform) {
-    row.platform = platform
+    row.platform = platform as GroupPlatform | ''
     row.groupIDs = groups.value.filter(group => row.groupIDs.includes(group.id) && groupMatches(group, platform)).map(group => group.id)
     row.failure = undefined
     row.mixedChannel = false
@@ -297,21 +297,23 @@ function fillNames() {
 
 function append(input: KeyLine[]) {
   if (input.length > MAX_ROWS - rows.value.length) leftover.value = t('matureProviders.connect.tooManyRows')
-  const prior = new Map(rows.value.filter(row => row.key).map(row => [row.key, Number(row.ref)]))
+  const prior = [...savedKeys, ...rows.value.filter(row => row.key)]
   const batchOffset = number
   for (const line of input.slice(0, Math.max(0, MAX_ROWS - rows.value.length))) {
     const ref = String(batchOffset + line.line)
     number = Number(ref)
-    const duplicateOf = prior.get(line.key) ?? (line.duplicateOf === undefined ? undefined : batchOffset + line.duplicateOf)
-    const skipped = line.key && (duplicateOf !== undefined || savedKeys.has(line.key))
     const platform = platforms.value.find(option => [option.value.toLowerCase(), option.label.toLowerCase()].includes(line.platform.toLowerCase()))?.value || ''
-    rows.value.push({
-      ref, key: skipped ? '' : line.key, name: line.name, defaultName: ref, platform,
+    const existing = prior.find(row => row.key === line.key && (!row.platform || !platform || row.platform === platform))
+    const duplicateOf = existing ? Number(existing.ref) : line.duplicateOf === undefined ? undefined : batchOffset + line.duplicateOf
+    const skipped = !!line.key && duplicateOf !== undefined
+    const row: Draft = {
+      ref, key: skipped ? '' : line.key, name: line.name, defaultName: ref, platform: platform as GroupPlatform | '',
       inputError: skipped ? 'duplicate' : line.error, duplicateOf, selected: !line.error && !skipped,
       groupIDs: [], groupsExpanded: false, checking: !!root.value, remoteGroup: line.group,
       suggestedPlatform: false
-    })
-    if (line.key && !skipped) prior.set(line.key, Number(ref))
+    }
+    rows.value.push(row)
+    if (row.key) prior.push(row)
   }
   fillNames()
   queueInspect()
@@ -468,7 +470,7 @@ async function save(only?: Draft[]) {
       for (const [index, row] of batch.entries()) {
         const result = results.find(item => item.index === index)
         if (result && result.status !== 'failed') {
-          savedKeys.add(row.key)
+          savedKeys.push({ key: row.key, platform: row.platform, ref: row.ref })
           savedNames.add(shownName(row))
           completed.add(row.ref)
           changed = true
