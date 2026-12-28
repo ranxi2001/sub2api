@@ -207,7 +207,7 @@ describe('usage discount display', () => {
       ], loading: false, columns: [] },
       global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
     })
-    expect(wrapper.find('[data-request-id="discounted"] [data-testid="usage-discount-marker"]').text()).toContain('original 1x')
+    expect(wrapper.find('[data-request-id="discounted"] [data-testid="usage-discount-marker"]').text()).toContain('original 1.00x')
     expect(wrapper.find('[data-request-id="discounted"] [data-testid="usage-discount-saved"]').text()).toContain('0.90910000')
     expect(wrapper.find('[data-request-id="regular"] [data-testid="usage-discount-marker"]').exists()).toBe(false)
     expect(wrapper.find('[data-request-id="regular"] [data-testid="usage-discount-saved"]').exists()).toBe(false)
