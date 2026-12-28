@@ -115,6 +115,8 @@ func TestLotteryPostgres(t *testing.T) {
 	require.NoError(t, repository.ApplyMigrations(ctx, db))
 	c := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
 
+	t.Run("admin balance contention", func(t *testing.T) { testAdminBalanceContention(t, newLotteryFixture(t, c, db)) })
+
 	t.Run("stacked pools and exact decimal accounting", func(t *testing.T) {
 		f := newLotteryFixture(t, c, db)
 		single := f.pool(t, "single", 0.3, "text", -1)
