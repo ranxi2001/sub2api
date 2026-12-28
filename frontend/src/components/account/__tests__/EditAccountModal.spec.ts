@@ -1,3 +1,4 @@
+import { supplierAccounts } from '@/api/supplierAccounts'
 import { apiClient } from '@/api/client'
 import { createPinia, setActivePinia } from 'pinia'
 import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
@@ -354,10 +355,11 @@ function buildOpenAIOAuthParentAccount() {
   } as any
 }
 
-function mountModal(account = buildAccount(), renderGroupSelector = false, renderProxySelector = false) {
+function mountModal(account = buildAccount(), renderGroupSelector = false, renderProxySelector = false, supplier = false) {
   return mount(EditAccountModal, {
     props: {
       show: true,
+      supplier,
       account,
       proxies: [],
       groups: []
@@ -5048,4 +5050,16 @@ describe('EditAccountModal pool policy and typesafe regressions', () => {
     expect(payload?.extra?.allowed_models).toBeUndefined()
     wrapper.unmount()
   })
+})
+
+it('preserves the name and supplier terms on a policy-only API key edit', async () => {
+  const account = { ...buildAccount(), declared_rate: 0.25, supply_forbid_distillation: true }
+  const update = vi.spyOn(supplierAccounts, 'update').mockResolvedValue(account as any)
+  const wrapper = mountModal(account, false, false, true)
+  await flushPromises()
+  await wrapper.get('fieldset input[step="any"]').setValue('0.13')
+  await wrapper.get('#edit-account-form').trigger('submit.prevent')
+  await flushPromises()
+  expect(update).toHaveBeenCalledWith(account, expect.objectContaining({ name: account.name }), expect.objectContaining({ declared_rate: 0.13, supply_forbid_distillation: true }))
+  expect(wrapper.emitted('updated')).toHaveLength(1)
 })

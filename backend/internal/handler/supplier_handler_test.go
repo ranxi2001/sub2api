@@ -20,6 +20,7 @@ import (
 type supplierTestAdmin struct {
 	service.AdminService
 	created []*service.CreateAccountInput
+	updated *service.UpdateAccountInput
 	deleted int64
 	rate    *float64
 }
@@ -36,6 +37,7 @@ func (admin *supplierTestAdmin) DeleteAccount(_ context.Context, id int64) error
 
 func (admin *supplierTestAdmin) UpdateAccount(_ context.Context, id int64, input *service.UpdateAccountInput) (*service.Account, error) {
 	admin.rate = input.RateMultiplier
+	admin.updated = input
 	return &service.Account{ID: id}, nil
 }
 
@@ -248,4 +250,49 @@ func TestSupplierAccountFilterHidesOtherSupplierAccount(t *testing.T) {
 	engine.ServeHTTP(response, httptest.NewRequest("GET", "/supplier/usage?account_id=44", nil))
 	require.Equal(t, 404, response.Code)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSupplierFullCreate(t *testing.T) {
+	h, m, admin := supplierHandlerFixture(t)
+	m.ExpectBegin()
+	m.ExpectQuery("SELECT default_settlement_rate FROM suppliers.*FOR SHARE").WithArgs(42).WillReturnRows(sqlmock.NewRows([]string{"rate"}).AddRow(nil))
+	m.ExpectExec("UPDATE accounts SET supplier_id=.*supplier_rate_accepted=FALSE,schedulable=FALSE").WithArgs(1, 42, "pending", 0.0, false, nil, nil, true).WillReturnResult(sqlmock.NewResult(0, 1))
+	m.ExpectQuery("SELECT a.id,a.supplier_review_status").WithArgs(1, 42).WillReturnRows(sqlmock.NewRows([]string{"id", "review", "price", "source", "version", "previous", "state"}).AddRow(1, "pending", nil, "none", 0, nil, "unpriced"))
+	m.ExpectCommit()
+	result := supplierRequest("POST", `{"name":"edge","platform":"openai","type":"oauth","credentials":{"access_token":"secret","nested":[{"provider_id":4}]},"extra":{"supplier_auto_bind":true},"concurrency":8,"declared_rate":0,"supply_forbid_coding_annotation":true}`, h.CreateFull)
+	require.Equal(t, 201, result.Code)
+	require.NotContains(t, result.Body.String(), "secret")
+	input := admin.created[0]
+	require.True(t, input.SupplierImport && input.SkipDefaultGroupBind)
+	require.Equal(t, 8, input.Concurrency)
+	require.Empty(t, input.Extra)
+	require.Equal(t, "secret", input.Credentials["access_token"])
+	require.Empty(t, input.Credentials["nested"].([]any)[0])
+}
+
+func TestSupplierFullEditScope(t *testing.T) {
+	h, m, _ := supplierHandlerFixture(t)
+	m.ExpectBegin()
+	m.ExpectQuery("SELECT extra.*supplier_id=.*FOR UPDATE").WithArgs(11, 42).WillReturnRows(sqlmock.NewRows([]string{"binding"}))
+	m.ExpectRollback()
+	require.Equal(t, 404, supplierRequest("PATCH", "{}", h.EditFull).Code)
+	m.ExpectQuery("SELECT id FROM accounts.*supplier_id=").WithArgs(11, 42).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	require.Equal(t, 404, supplierRequest("POST", "{}", h.TestConnection).Code)
+}
+
+func TestSupplierFullEdit(t *testing.T) {
+	h, m, admin := supplierHandlerFixture(t)
+	m.ExpectBegin()
+	m.ExpectQuery("SELECT extra.*supplier_id=.*FOR UPDATE").WithArgs(11, 42).WillReturnRows(sqlmock.NewRows([]string{"binding"}).AddRow(`{"rule":7}`))
+	m.ExpectExec("UPDATE accounts SET supplier_declared_rate=.*supplier_rate_accepted AND NOT supplier_paused").WithArgs(11, 42, 0.25, true, nil, nil).WillReturnResult(sqlmock.NewResult(0, 1))
+	m.ExpectExec("SELECT supplier_unbind").WithArgs(11).WillReturnResult(sqlmock.NewResult(0, 1))
+	m.ExpectExec("INSERT INTO scheduler_outbox").WithArgs(11).WillReturnResult(sqlmock.NewResult(0, 1))
+	m.ExpectCommit()
+	m.ExpectQuery("SELECT row_to_json.*a.supplier_id=").WithArgs(11, 42).WillReturnRows(sqlmock.NewRows([]string{"item"}).AddRow(`{"id":11,"extra":{"supplier_auto_bind":{"rule":7}}}`))
+	response := supplierRequest("PATCH", `{"name":"edge","platform":"openai","type":"apikey","declared_rate":0.25,"supply_allow_distillation_group":true,"credentials":{"api_key":"new","provider_key":42},"extra":{"supplier_auto_bind":false,"parent_account_id":1}}`, h.EditFull)
+	require.Equal(t, 200, response.Code)
+	require.JSONEq(t, `{"id":11,"extra":{}}`, response.Body.String())
+	require.Equal(t, map[string]any{"api_key": "new"}, admin.updated.Credentials)
+	require.Equal(t, map[string]any{"supplier_auto_bind": json.RawMessage(`{"rule":7}`)}, admin.updated.Extra)
+	require.Nil(t, admin.updated.RateMultiplier)
 }

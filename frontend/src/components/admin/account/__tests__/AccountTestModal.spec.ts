@@ -119,6 +119,19 @@ describe('AccountTestModal', () => {
     vi.restoreAllMocks()
   })
 
+  it('sends the selected model to the supplier connection endpoint without admin reads', async () => {
+    getAvailableModels.mockClear()
+    const wrapper = mountModal()
+    await wrapper.setProps({ supplier: true, show: true })
+    await flushPromises()
+    expect(getAvailableModels).not.toHaveBeenCalled()
+    await wrapper.get('input.input').setValue('gemini-2.0-flash')
+    await wrapper.findAll('button').find(button => button.text().includes('admin.accounts.startTest'))!.trigger('click')
+    await flushPromises()
+    expect(global.fetch).toHaveBeenCalledWith(expect.stringMatching(/\/supplier\/accounts\/42\/test$/), expect.objectContaining({ body: expect.stringContaining('gemini-2.0-flash') }))
+    wrapper.unmount()
+  })
+
   it('gemini 图片模型测试会携带提示词并渲染图片预览', async () => {
     const wrapper = mountModal()
     await wrapper.setProps({ show: true })

@@ -12,9 +12,9 @@ export interface AccountNativeIpv6 {
 }
 
 // Keep new exits for the lifetime of the dialog, including the return from OAuth step two.
-export function useAccountProxies(props: { show: boolean; proxies: Proxy[]; account?: Account | null }) {
+export function useAccountProxies(props: { supplier?: boolean; show: boolean; proxies: Proxy[]; account?: Account | null }) {
   const auth = useAuthStore()
-  const enabled = computed(() => props.show && auth.isAdmin && !props.account?.parent_account_id)
+  const enabled = computed(() => props.show && !props.supplier && auth.isAdmin && !props.account?.parent_account_id)
   const status = ref<NativeIpv6Status | null>(null)
   const allocated = ref<Proxy[]>([])
   const allocating = ref(false)

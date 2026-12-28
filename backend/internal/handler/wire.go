@@ -1,7 +1,10 @@
 package handler
 
 import (
+	"context"
 	"database/sql"
+	"time"
+
 	"github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler/admin"
@@ -250,6 +253,7 @@ func ProvideHandlers(
 	probe *service.AccountTestService,
 	concurrency *service.ConcurrencyService,
 	ops service.OpsRepository,
+	performance service.AccountPerformanceRepository,
 	qqBotHandler *QQBotHandler,
 	lotteryHandler *LotteryHandler,
 	authHandler *AuthHandler,
@@ -288,6 +292,9 @@ func ProvideHandlers(
 	_ *service.OpenAIQuotaAutoResetService,
 ) *Handlers {
 	supplierHandler := &SupplierHandler{db: db, client: client, settings: settings, admin: adminService, accounts: accounts, probe: probe, concurrency: concurrency, ops: ops}
+	supplierHandler.performance = func(ctx context.Context, ids []int64) (map[int64]service.AccountPerformance, error) {
+		return performance.Read(ctx, ids, time.Now())
+	}
 	return &Handlers{
 		QQBot:            qqBotHandler,
 		Lottery:          lotteryHandler,

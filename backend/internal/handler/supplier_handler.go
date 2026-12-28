@@ -28,6 +28,7 @@ type SupplierHandler struct {
 	probe       supplierModelProbe
 	concurrency *service.ConcurrencyService
 	ops         service.OpsRepository
+	performance func(context.Context, []int64) (map[int64]service.AccountPerformance, error)
 }
 
 func NewSupplierHandler(db *sql.DB) *SupplierHandler { return &SupplierHandler{db: db} }
@@ -162,18 +163,6 @@ func (h *SupplierHandler) Overview(c *gin.Context) {
 		items = append(items, gin.H{"platform": platform, "rpm": requests, "tpm": tokens, "hour_requests": hourRequests, "hour_tokens": hourTokens, "concurrency": load})
 	}
 	c.JSON(200, gin.H{"profile": profile, "items": items})
-}
-
-func (h *SupplierHandler) Accounts(c *gin.Context) {
-	h.list(c, `SELECT a.id,a.name,a.platform,a.type,a.status,a.schedulable,a.supplier_rate_accepted,`+supplierPriceColumns+`,a.supplier_review_status review_status,a.supplier_review_note review_note,
- CASE WHEN a.supplier_review_status='approved' THEN a.rate_multiplier END settlement_rate,a.supplier_declared_rate declared_rate,
- a.supply_allow_distillation_group,a.supply_forbid_distillation,a.supply_forbid_coding_annotation,
- COUNT(u.id) FILTER(WHERE u.created_at>=CURRENT_DATE) today_requests,COUNT(u.id) total_requests,
- COUNT(u.id) FILTER(WHERE u.created_at>=NOW()-interval '60 minutes') hour_requests,
- COALESCE(sum(u.input_tokens+u.output_tokens+u.cache_creation_tokens+u.cache_read_tokens) FILTER(WHERE u.created_at>=CURRENT_DATE),0) today_tokens,
- COALESCE(sum(u.input_tokens+u.output_tokens+u.cache_creation_tokens+u.cache_read_tokens) FILTER(WHERE u.created_at>=NOW()-interval '60 minutes'),0) hour_tokens,
- COALESCE(sum(`+supplierCost+`) FILTER(WHERE u.created_at>=CURRENT_DATE),0) today_cost
- FROM accounts a LEFT JOIN usage_logs u ON u.account_id=a.id WHERE a.supplier_id=$1 AND a.deleted_at IS NULL GROUP BY a.id ORDER BY a.id DESC`, supplierID(c))
 }
 
 func (h *SupplierHandler) accountFilter(c *gin.Context) (int64, bool) {

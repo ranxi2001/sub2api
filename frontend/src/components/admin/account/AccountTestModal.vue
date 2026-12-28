@@ -9,7 +9,7 @@
       <AccountTestTiming :timing="connectionTiming.timing.value" :delivery="connectionTiming.delivery.value" />
       <div v-if="legacyBPSAuthorizationPending" role="status" class="text-sm text-amber-700 dark:text-amber-300">
         {{ t('admin.accounts.bpsAuthorizing') }}
-        <a href="/admin/token-guard-v2" target="_blank" rel="noopener noreferrer" class="ml-2 underline">{{ t('admin.accounts.openCredentialOperations') }}</a>
+        <a v-if="!supplier" href="/admin/token-guard-v2" target="_blank" rel="noopener noreferrer" class="ml-2 underline">{{ t('admin.accounts.openCredentialOperations') }}</a>
       </div>
       <div v-if="modelLoadError" role="alert" class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-200">
         <p>{{ modelLoadError }}</p>
@@ -72,7 +72,8 @@
         <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
           {{ t('admin.accounts.selectTestModel') }}
         </label>
-        <Select
+        <input v-if="supplier" v-model.trim="selectedModelId" class="input" :disabled="status === 'connecting'" />
+        <Select v-else
           v-model="selectedModelId"
           :options="modelOptionsForMode"
           :disabled="loadingModels || status === 'connecting'"
@@ -408,6 +409,7 @@ interface PreviewMedia {
 }
 
 const props = defineProps<{
+  supplier?: boolean
   show: boolean
   account: Account | null
 }>()
@@ -789,6 +791,10 @@ watch(grokTestMode, () => {
 })
 
 const loadAvailableModels = async () => {
+  if (props.supplier) {
+    selectedModelId.value = ''
+    return
+  }
   if (!props.account) return
 
   const generation = ++modelLoadGeneration
@@ -922,7 +928,7 @@ const startTest = async () => {
     }
 
     // Use the configured API base; EventSource does not support POST.
-    const url = buildApiUrl(`/admin/accounts/${props.account.id}/test`)
+    const url = buildApiUrl(`/${props.supplier ? 'supplier' : 'admin'}/accounts/${props.account.id}/test`)
 
     // Use fetch with streaming for SSE since EventSource doesn't support POST
     const response = await fetch(url, {

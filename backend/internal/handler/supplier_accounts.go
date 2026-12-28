@@ -66,18 +66,24 @@ func (h *SupplierHandler) Import(c *gin.Context) {
 		items = []SupplierImportAccount{*request.SupplierImportAccount}
 	}
 	ctx := c.Request.Context()
-	catalogues := make([]map[string]any, len(items))
+	inputs := make([]service.CreateAccountInput, len(items))
 	for index, item := range items {
 		if strings.TrimSpace(item.Name) == "" || strings.TrimSpace(item.Credentials.Key) == "" {
 			c.AbortWithStatus(400)
 			return
 		}
-		catalogues[index] = h.catalogue(ctx, item.Platform, item.Credentials)
-		if catalogues[index] == nil {
+		credentials := h.catalogue(ctx, item.Platform, item.Credentials)
+		if credentials == nil {
 			c.AbortWithStatus(422)
 			return
 		}
+		inputs[index] = service.CreateAccountInput{Name: item.Name, Platform: item.Platform, Type: item.Type, Credentials: credentials, Concurrency: 1, Priority: 50}
 	}
+	h.createSupplierAccounts(c, items, inputs, request.Items != nil)
+}
+
+func (h *SupplierHandler) createSupplierAccounts(c *gin.Context, items []SupplierImportAccount, inputs []service.CreateAccountInput, batch bool) {
+	ctx := c.Request.Context()
 	tx, err := h.client.Tx(ctx)
 	if err != nil {
 		supplierError(c, err)
@@ -99,10 +105,10 @@ func (h *SupplierHandler) Import(c *gin.Context) {
 	results := make([]gin.H, 0, len(items))
 	unit := 1.0
 	for index, item := range items {
-		account, err := h.admin.CreateAccount(ctx, &service.CreateAccountInput{
-			Name: item.Name, Platform: item.Platform, Type: item.Type, Credentials: catalogues[index],
-			RateMultiplier: rate, GroupRateMultiplier: &unit, Concurrency: 1, Priority: 50, SupplierImport: true, SkipDefaultGroupBind: true,
-		})
+		input := &inputs[index]
+		input.RateMultiplier, input.GroupRateMultiplier = rate, &unit
+		input.SupplierImport, input.SkipDefaultGroupBind = true, true
+		account, err := h.admin.CreateAccount(ctx, input)
 		if err != nil {
 			c.AbortWithStatus(422)
 			return
@@ -146,7 +152,7 @@ func (h *SupplierHandler) Import(c *gin.Context) {
 		supplierError(c, err)
 		return
 	}
-	if request.SupplierImportAccount != nil {
+	if !batch {
 		c.JSON(201, results[0])
 		return
 	}

@@ -124,8 +124,10 @@ const AccountStatsModalStub = defineComponent({
   template: '<div data-test="stats-account">{{ show ? account?.name : "" }}</div>'
 })
 
-function mountView(stubActionMenu = true, realUsageCell = false) {
+import { supplierAccounts } from '@/api/supplierAccounts'
+function mountView(stubActionMenu = true, realUsageCell = false, supplier = false) {
   return mount(AccountsView, {
+    props: { supplier },
     attachTo: document.body,
     global: {
       stubs: {
@@ -245,6 +247,35 @@ describe('admin AccountsView lite account list', () => {
     expect(wrapper.find('button[title="admin.accounts.schedulableDisabled"]').exists()).toBe(true)
     expect(listAccounts).toHaveBeenCalledTimes(1)
     expect(getById).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('uses supplier offers, detail and confirmed delete without admin reads', async () => {
+    const row = { ...listRow, schedulable: false, review_status: 'approved', pricing_status: 'awaiting_acceptance', rate_version: 4, supplier_rate_accepted: false }
+    vi.spyOn(supplierAccounts, 'list').mockResolvedValue({ items: [row], total: 1, pages: 1, page: 1, page_size: 20 } as any)
+    vi.spyOn(supplierAccounts, 'detail').mockResolvedValue(fullAccount as any)
+    vi.spyOn(supplierAccounts, 'proxies').mockResolvedValue([])
+    const accept = vi.spyOn(supplierAccounts, 'acceptRate').mockResolvedValue({} as any)
+    const remove = vi.spyOn(supplierAccounts, 'remove').mockResolvedValue({} as any)
+    const wrapper = mountView(true, false, true)
+    await flushPromises()
+    const click = async (key: string) => {
+      await wrapper.findAll('button').find(button => button.text() === key)!.trigger('click')
+      await flushPromises()
+    }
+    expect(wrapper.text()).toContain('supplierPortal.pendingHint')
+    expect(wrapper.get('button[role="switch"]').attributes('disabled')).toBeDefined()
+    await click('supplierPortal.acceptRate')
+    expect(accept).toHaveBeenCalledWith(expect.objectContaining({ id: 42, rate_version: 4 }))
+    await click('common.edit')
+    expect(supplierAccounts.detail).toHaveBeenCalledWith(42)
+    expect(supplierAccounts.proxies).toHaveBeenCalled()
+    await click('common.delete')
+    expect(remove).not.toHaveBeenCalled()
+    wrapper.getComponent({ name: 'ConfirmDialog' }).vm.$emit('confirm')
+    await flushPromises()
+    expect(remove).toHaveBeenCalledWith(42)
+    for (const read of [listAccounts, getById, getAllGroups, getAllProxies, getPerformance, getBatchTodayStats, getManagementCapabilities]) expect(read).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

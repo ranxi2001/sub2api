@@ -5,7 +5,7 @@
     width="wide"
     @close="handleClose"
   >
-    <div v-if="show" class="mb-4 space-y-2">
+    <div v-if="show && !supplier" class="mb-4 space-y-2">
       <UpstreamChannelSelector v-model="initialChannelId" @update:model-value="initialChannelConfirmed = false" />
       <label v-if="initialChannelId > 0" class="flex gap-2 text-sm"><input v-model="initialChannelConfirmed" type="checkbox" data-testid="confirm-create-channel" />{{ t('upstreamEntities.confirmCreate') }}</label>
     </div>
@@ -54,7 +54,7 @@
           <label class="input-label mb-0">{{ t('admin.accounts.accountName') }}</label>
           <UpstreamGroupSyncButton
             :user-id="authStore.user?.id"
-            v-if="form.type === 'apikey'"
+            v-if="!supplier && form.type === 'apikey'"
             v-model:name="form.name"
             v-model:notes="form.notes"
             :source="upstreamGroupSource"
@@ -322,7 +322,7 @@
       <GatewayAccountFields v-if="form.platform === 'gateway'" v-model:kind="gatewayKind" v-model:base-url="gatewayBaseUrl"
         v-model:api-key="gatewayApiKey" v-model:probe="upstreamBillingAutoProbeEnabled" />
       <GatewayModelSettings v-if="form.platform === 'gateway'" v-model:models="allowedModels" v-model:mappings="modelMappings"
-        :sync-credentials="gatewaySyncCredentials" />
+        :sync-credentials="supplier ? undefined : gatewaySyncCredentials" />
       <QwenPlatformNotice :user-id="authStore.user?.id" />
       <NativeCNPlatformsNotice :user-id="authStore.user?.id" />
       <QwenCacheSettings v-if="form.platform === 'qwen'" v-model:session-cache="qwenSessionCache" v-model:strict-affinity="qwenStrictAffinity" :user-id="authStore.user?.id" @base-url="setQwenBaseUrl" />
@@ -333,6 +333,7 @@
         <div class="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4" data-tour="account-form-type">
           <button
             type="button"
+            v-if="!supplier"
             @click="accountCategory = 'oauth-based'"
             :class="[
               'flex items-center gap-3 rounded-lg border-2 p-3 text-left transition-all',
@@ -463,6 +464,7 @@
         <div class="mt-2 grid grid-cols-2 gap-3 lg:grid-cols-4" data-tour="account-form-type">
           <button
             type="button"
+            v-if="!supplier"
             @click="accountCategory = 'oauth-based'; openaiTwoFA = false; openaiBPSOAuth = false"
             :class="[
               'flex items-center gap-3 rounded-lg border-2 p-3 text-left transition-all',
@@ -513,7 +515,7 @@
             </div>
           </button>
 
-          <button type="button" data-testid="openai-two-fa" @click="accountCategory = 'oauth-based'; openaiTwoFA = true; openaiBPSOAuth = false"
+          <button v-if="!supplier" type="button" data-testid="openai-two-fa" @click="accountCategory = 'oauth-based'; openaiTwoFA = true; openaiBPSOAuth = false"
             :class="['flex items-center gap-3 rounded-lg border-2 p-3 text-left transition-all',
               isOpenAITwoFA ? 'border-green-500 bg-green-50 dark:bg-green-900/20' : 'border-gray-200 dark:border-dark-600']">
             <Icon name="shield" size="sm" />
@@ -523,7 +525,7 @@
             </div>
           </button>
 
-          <button type="button" data-testid="openai-bps-oauth"
+          <button v-if="!supplier" type="button" data-testid="openai-bps-oauth"
             @click="accountCategory = 'oauth-based'; openaiTwoFA = false; openaiBPSOAuth = true"
             :class="['flex items-center gap-3 rounded-lg border-2 p-3 text-left transition-all',
               isOpenAIBPSOAuth ? 'border-green-500 bg-green-50 dark:bg-green-900/20' : 'border-gray-200 hover:border-green-300 dark:border-dark-600']">
@@ -548,6 +550,7 @@
         <div class="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2" data-tour="account-form-type">
           <button
             type="button"
+            v-if="!supplier"
             @click="accountCategory = 'oauth-based'"
             :class="[
               'flex items-center gap-3 rounded-lg border-2 p-3 text-left transition-all',
@@ -947,6 +950,7 @@
         <div class="mt-2 grid grid-cols-3 gap-3" data-tour="account-form-type">
           <button
             type="button"
+            v-if="!supplier"
             @click="accountCategory = 'oauth-based'"
             :class="[
               'flex items-center gap-3 rounded-lg border-2 p-3 text-left transition-all',
@@ -1319,6 +1323,7 @@
         <div class="mt-2 grid grid-cols-2 gap-3">
           <button
             type="button"
+            v-if="!supplier"
             @click="antigravityAccountType = 'oauth'"
             :class="[
               'flex items-center gap-3 rounded-lg border-2 p-3 text-left transition-all',
@@ -1408,7 +1413,7 @@
           <p class="input-hint">{{ t('admin.accounts.upstream.apiKeyHint') }}</p>
         </div>
         <!-- 上游倍率自动探测：antigravity upstream 也是 API-key 账号 -->
-        <div class="flex items-center justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600">
+        <div v-if="!supplier" class="flex items-center justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600">
           <div>
             <label class="input-label mb-0">{{ t('admin.accounts.upstreamBilling.autoProbe') }}</label>
             <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
@@ -1710,7 +1715,7 @@
 
       <!-- API Key input (only for apikey type, excluding Antigravity which has its own fields) -->
       <div v-if="form.type === 'apikey' && form.platform !== 'antigravity'" class="space-y-4">
-        <div v-if="!authStore.isObserver" class="flex flex-wrap items-center gap-2">
+        <div v-if="!supplier && !authStore.isObserver" class="flex flex-wrap items-center gap-2">
           <button type="button" class="btn btn-secondary" :aria-pressed="!providerImportMode" @click="providerImportMode = false">{{ t('matureProviders.manual') }}</button>
           <button type="button" data-testid="provider-import-mode" class="btn btn-secondary" :aria-pressed="providerImportMode" @click="providerImportMode = true; apiKeyValue = ''; upstreamBillingAutoProbeEnabled = false">{{ t('matureProviders.useProvider') }}</button>
           <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.matureProviderImport" :user-id="authStore.user?.id" />
@@ -1781,7 +1786,7 @@
 
         </template>
         <!-- 上游倍率自动探测：全部 API-key 平台可用（所在区块已限定 apikey 类型） -->
-        <div
+        <div v-if="!supplier"
           class="flex items-center justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600"
         >
           <div>
@@ -1882,7 +1887,7 @@
                 v-model="allowedModels"
                 @update:model-mappings="modelMappings = $event"
                 :platform="form.platform"
-                :sync-credentials="syncPreviewCredentials"
+                :show-sync-button="!supplier" :sync-credentials="syncPreviewCredentials"
                 @upstream-synced="upstreamModelsPreviewed = true"
               />
               <p class="text-xs text-gray-500 dark:text-gray-400">
@@ -2414,7 +2419,7 @@
               v-model="allowedModels"
               @update:model-mappings="modelMappings = $event"
               platform="anthropic"
-              :sync-credentials="syncPreviewCredentials"
+              :show-sync-button="!supplier" :sync-credentials="syncPreviewCredentials"
               @upstream-synced="upstreamModelsPreviewed = true"
             />
             <p class="text-xs text-gray-500 dark:text-gray-400">
@@ -2759,7 +2764,7 @@
               v-model="allowedModels"
               @update:model-mappings="modelMappings = $event"
               :platform="form.platform"
-              :sync-credentials="syncPreviewCredentials"
+              :show-sync-button="!supplier" :sync-credentials="syncPreviewCredentials"
               @upstream-synced="upstreamModelsPreviewed = true"
             />
             <p class="text-xs text-gray-500 dark:text-gray-400">
@@ -3435,9 +3440,13 @@
       <div v-if="!authStore.isObserver">
         <div class="mb-1 flex items-center gap-2">
           <label class="input-label mb-0">{{ t('admin.accounts.proxy') }}</label>
-          <ProxyAdBanner />
+          <ProxyAdBanner v-if="!supplier" />
         </div>
-        <OpenAIProxySettings v-if="form.platform === 'openai' && accountCategory === 'oauth-based'"
+        <select v-if="supplier" v-model="form.proxy_id" class="input" :disabled="proxiesLoading">
+          <option :value="null">{{ t('admin.accounts.noProxy') }}</option>
+          <option v-for="proxy in proxies" :key="proxy.id" :value="proxy.id">{{ proxy.name }} ({{ proxy.protocol }})</option>
+        </select>
+        <OpenAIProxySettings v-else-if="form.platform === 'openai' && accountCategory === 'oauth-based'"
           v-model:mode="openaiProxyMode" v-model:single-proxy-id="form.proxy_id" v-model:proxy-ids="openaiProxyIds"
           :proxies="proxyOptions" :native-ipv6="nativeIpv6" :auto-assign-ipv6="autoAssignIpv6"
           :loading="proxiesLoading" :load-error="proxiesLoadError"
@@ -3504,7 +3513,7 @@
           />
           <p class="input-hint">{{ t('admin.accounts.priorityHint') }}</p>
         </div>
-        <div>
+        <div v-if="!supplier">
           <label class="input-label">{{ t('admin.accounts.billingRateMultiplier') }}</label>
           <input
             v-model.number="form.rate_multiplier"
@@ -3518,7 +3527,7 @@
           />
           <p class="input-hint">{{ t('admin.accounts.billingRateMultiplierHint') }}</p>
         </div>
-        <div>
+        <div v-if="!supplier">
           <label class="input-label" for="account-cost-multiplier">{{ t('admin.accounts.costMultiplier') }}</label>
           <input
             id="account-cost-multiplier"
@@ -4305,7 +4314,8 @@
         </div>
 
         <!-- Group Selection - 仅标准模式显示 -->
-        <GroupSelector
+        <SupplierTermsFields v-if="supplier" v-model="terms" />
+        <GroupSelector v-else
           v-model="form.group_ids"
           :groups="groups"
           :platform="form.platform"
@@ -4946,7 +4956,12 @@ const apiKeyValuePlaceholder = computed(() => {
   }
 })
 
+import { supplierAccounts, supplyTerms } from '@/api/supplierAccounts'
+import SupplierTermsFields from './SupplierTermsFields.vue'
+const terms = ref(supplyTerms())
+
 interface Props {
+  supplier?: boolean
   show: boolean
   mediaKind?: 'image' | 'video'
   proxies: Proxy[]
@@ -5097,9 +5112,9 @@ const isOpenAITwoFA = computed(() => form.platform === 'openai' && accountCatego
 // 「降智后自动开启 BPS」：OpenAI OAuth / 2FA 添加时可选，账号建好后按这里的设置给每个新账号建一条质量运维规则。
 const autoBPS = useAccountAutoBPS()
 const globalBpsEnabled = computed(() => appStore.cachedPublicSettings?.excel_bps_enabled !== false)
-const autoBPSAvailable = computed(() => globalBpsEnabled.value && form.platform === 'openai' && accountCategory.value === 'oauth-based' && !isOpenAIBPSOAuth.value)
+const autoBPSAvailable = computed(() => !props.supplier && globalBpsEnabled.value && form.platform === 'openai' && accountCategory.value === 'oauth-based' && !isOpenAIBPSOAuth.value)
 const submitting = ref(false)
-const accountCategory = ref<'oauth-based' | 'apikey' | 'bedrock' | 'service_account'>('oauth-based') // UI selection for account category
+const accountCategory = ref<'oauth-based' | 'apikey' | 'bedrock' | 'service_account'>(props.supplier ? 'apikey' : 'oauth-based') // UI selection for account category
 const addMethod = ref<AddMethod>('oauth') // For oauth-based: 'oauth' or 'setup-token'
 const geminiUpstreamProtocol = ref<GeminiUpstreamProtocol>('gemini')
 const geminiUpstreamURLs = ref(emptyGeminiProtocolURLs())
@@ -5571,11 +5586,11 @@ const {
 } = useQuotaNotifyState()
 
 // Load global feature states once
-adminAPI.accounts.getManagementCapabilities().then(cfg => {
+if (!props.supplier) adminAPI.accounts.getManagementCapabilities().then(cfg => {
   webSearchGlobalEnabled.value = cfg?.web_search_enabled === true
 }).catch(() => { webSearchGlobalEnabled.value = false })
 
-loadQuotaNotifyGlobal()
+if (!props.supplier) loadQuotaNotifyGlobal()
 const mixedScheduling = ref(false) // For antigravity accounts: enable mixed scheduling
 const allowOverages = ref(false) // For antigravity accounts: enable AI Credits overages
 const antigravityAccountType = ref<'oauth' | 'upstream'>('oauth') // For antigravity: oauth or upstream
@@ -5644,7 +5659,7 @@ const openAITextEndpointCapabilityLabel = computed(() => {
   }
   return t('admin.accounts.openai.capabilityTextAuto')
 })
-const customApis = useCustomApiOptions(computed(() => props.show && form.platform === 'openai' && accountCategory.value === 'apikey'))
+const customApis = useCustomApiOptions(computed(() => !props.supplier && props.show && form.platform === 'openai' && accountCategory.value === 'apikey'))
 const openAIEndpointCapabilityOptions = computed<{ value: OpenAIEndpointCapability; label: string }[]>(() => [
   { value: 'chat_completions', label: openAITextEndpointCapabilityLabel.value },
   { value: 'embeddings', label: t('admin.accounts.openai.capabilityEmbeddings') },
@@ -5953,7 +5968,7 @@ watch(
   (newVal) => {
     if (newVal) {
       // Load TLS fingerprint profiles
-      adminAPI.tlsFingerprintProfiles.list()
+      if (!props.supplier) adminAPI.tlsFingerprintProfiles.list()
         .then(profiles => { tlsFingerprintProfiles.value = profiles.map(p => ({ id: p.id, name: p.name })) })
         .catch(() => { tlsFingerprintProfiles.value = [] })
       // Modal opened - fill related models
@@ -5961,7 +5976,7 @@ watch(
       // Antigravity: 默认使用映射模式并填充默认映射
       if (form.platform === 'antigravity') {
         antigravityModelRestrictionMode.value = 'mapping'
-        fetchAntigravityDefaultMappings().then(mappings => {
+        if (!props.supplier) fetchAntigravityDefaultMappings().then(mappings => {
           antigravityModelMappings.value = [...mappings]
         })
         antigravityWhitelistModels.value = []
@@ -6045,12 +6060,12 @@ watch(
     // Antigravity: 默认使用映射模式并填充默认映射
     if (newPlatform === 'antigravity') {
       antigravityModelRestrictionMode.value = 'mapping'
-      fetchAntigravityDefaultMappings().then(mappings => {
+      if (!props.supplier) fetchAntigravityDefaultMappings().then(mappings => {
         antigravityModelMappings.value = [...mappings]
       })
       antigravityWhitelistModels.value = []
-      accountCategory.value = 'oauth-based'
-      antigravityAccountType.value = 'oauth'
+      accountCategory.value = props.supplier ? 'apikey' : 'oauth-based'
+      antigravityAccountType.value = props.supplier ? 'upstream' : 'oauth'
     } else {
       allowOverages.value = false
       antigravityProjectId.value = ''
@@ -6059,17 +6074,17 @@ watch(
       antigravityModelRestrictionMode.value = 'mapping'
     }
     if (newPlatform === 'grok') {
-      accountCategory.value = 'oauth-based'
+      accountCategory.value = props.supplier ? 'apikey' : 'oauth-based'
       addMethod.value = 'oauth'
       modelRestrictionMode.value = 'mapping'
       form.concurrency = 1
       form.load_factor = null
     }
     if (newPlatform !== 'gemini' && newPlatform !== 'anthropic' && accountCategory.value === 'service_account') {
-      accountCategory.value = 'oauth-based'
+      accountCategory.value = props.supplier ? 'apikey' : 'oauth-based'
     }
     if (newPlatform !== 'anthropic' && accountCategory.value === 'bedrock') {
-      accountCategory.value = 'oauth-based'
+      accountCategory.value = props.supplier ? 'apikey' : 'oauth-based'
     }
     // Reset Bedrock fields when switching platforms
     bedrockAccessKeyId.value = ''
@@ -6164,7 +6179,7 @@ watch(
 watch(
   [() => props.show, () => form.platform, accountCategory],
   async ([show, platform, category]) => {
-    if (!show || platform !== 'gemini' || category !== 'oauth-based') {
+    if (props.supplier || !show || platform !== 'gemini' || category !== 'oauth-based') {
       geminiAIStudioOAuthEnabled.value = false
       return
     }
@@ -6455,7 +6470,7 @@ const withAntigravityConfirmFlag = (payload: CreateAccountRequest): CreateAccoun
 }
 
 const ensureAntigravityMixedChannelConfirmed = async (onConfirm: () => Promise<void>): Promise<boolean> => {
-  if (!needsMixedChannelCheck(form.platform)) {
+  if (props.supplier || !needsMixedChannelCheck(form.platform)) {
     return true
   }
   if (antigravityMixedChannelConfirmed.value) {
@@ -6517,6 +6532,7 @@ async function runChannelCreation<T>(kind: string, payload: unknown, operation: 
 }
 function createAccountWithUpstream(payload: CreateAccountRequest) {
  payload = { ...payload, stream_only: form.stream_only }
+ if (props.supplier) return supplierAccounts.create(payload, terms.value)
  if (autoAssignIpv6.value && payload.proxy_id === null) delete payload.proxy_id
  if (providerImportMode.value && payload.type === 'apikey' && providerSelection.value) {
    const credentials = { ...payload.credentials }
@@ -6555,7 +6571,7 @@ const submitCreateAccount = async (payload: CreateAccountRequest) => {
       Object.values(modelMapping).some((target) =>
         typeof target === 'string' && target.trim() !== '' && !target.includes('*')
       )
-    if (upstreamModelsPreviewed.value || hasConcreteMappedTarget) {
+    if (!props.supplier && (upstreamModelsPreviewed.value || hasConcreteMappedTarget)) {
       try {
         const result = await adminAPI.accounts.syncUpstreamModels(account.id)
         const warnings = result.warnings ?? []
@@ -6569,7 +6585,7 @@ const submitCreateAccount = async (payload: CreateAccountRequest) => {
       }
     }
     if (
-      payload.type === 'apikey' &&
+      !props.supplier && payload.type === 'apikey' &&
       payload.upstream_billing_probe_enabled === true
     ) {
       try {
@@ -6601,6 +6617,7 @@ const submitCreateAccount = async (payload: CreateAccountRequest) => {
 
 // Methods
 const resetForm = () => {
+  terms.value = supplyTerms()
   qwenSessionCache.value = false
   qwenStrictAffinity.value = false
   initialChannelId.value = 0
@@ -6622,7 +6639,7 @@ const resetForm = () => {
   extraImageModelPrefixes.value = ''
   form.notes = ''
   form.platform = 'anthropic'
-  form.type = 'oauth'
+  form.type = props.supplier ? 'apikey' : 'oauth'
   form.credentials = {}
   form.proxy_id = null
   form.concurrency = 10
@@ -6632,7 +6649,7 @@ const resetForm = () => {
   form.rate_multiplier = 1
   form.group_ids = []
   form.expires_at = null
-  accountCategory.value = 'oauth-based'
+  accountCategory.value = props.supplier ? 'apikey' : 'oauth-based'
   addMethod.value = 'oauth'
   accountMode.value = 'payg'
   openCodeAccountMode.value = 'zen'
@@ -6667,7 +6684,7 @@ const resetForm = () => {
 
   antigravityModelRestrictionMode.value = 'mapping'
   antigravityWhitelistModels.value = []
-  fetchAntigravityDefaultMappings().then(mappings => {
+  if (!props.supplier) fetchAntigravityDefaultMappings().then(mappings => {
     antigravityModelMappings.value = [...mappings]
   })
   poolModeEnabled.value = false
@@ -6735,7 +6752,7 @@ const resetForm = () => {
   customBaseUrlEnabled.value = false
   customBaseUrl.value = ''
   allowOverages.value = false
-  antigravityAccountType.value = 'oauth'
+  antigravityAccountType.value = props.supplier ? 'upstream' : 'oauth'
   antigravityProjectId.value = ''
   gatewayKind.value = 'sub2api'
   gatewayBaseUrl.value = ''
