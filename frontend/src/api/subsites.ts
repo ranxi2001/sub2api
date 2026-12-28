@@ -73,6 +73,24 @@ export interface SubsiteLedger {
   entries: SubsiteEntry[]
 }
 
+export interface SubsiteUsageWindow {
+  requests: number
+  amount: number
+}
+
+export interface AdminSubsiteOpsOverview {
+  total_sites: number
+  active_sites: number
+  pending_sites: number
+  today: SubsiteUsageWindow
+  last_7_days: SubsiteUsageWindow
+}
+
+export interface AdminSubsiteGroupOps extends SubsiteGroup {
+  today: SubsiteUsageWindow
+  last_7_days: SubsiteUsageWindow
+}
+
 export interface SubsiteOpeningConfig {
   enabled: boolean
   opening_fee: number
@@ -115,6 +133,8 @@ export const subsitesAPI = {
   groups: async (id: number) => (await apiClient.get<SubsiteOwnerGroup[]>(`/my-sites/${id}/groups`)).data,
   saveOverride: async (id: number, group_id: number, markup_override: number) =>
     (await apiClient.put(`/my-sites/${id}/groups`, { group_id, markup_override })).data,
+  saveDisplayName: async (id: number, group_id: number, display_name: string) =>
+    (await apiClient.put(`/my-sites/${id}/groups`, { group_id, display_name })).data,
   clearOverride: async (id: number, groupId: number) =>
     (await apiClient.delete(`/my-sites/${id}/groups/${groupId}`)).data,
   customers: async (id: number, page = 1) =>

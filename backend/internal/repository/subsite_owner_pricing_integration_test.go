@@ -56,6 +56,18 @@ func TestSubsiteOwnerGroupPricesPostgres(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, groups)
 	require.Equal(t, service.SubsiteOwnerPrice{Floor: .08, EffectiveSellMultiplier: .1, Source: "global"}, groups[0].SubsiteOwnerPrice)
+	alias := "Local customer name"
+	require.NoError(t, svc.SetOwnerOverride(t.Context(), 7, 42, 1, service.SubsiteOwnerOverride{DisplayName: &alias}))
+	groups, err = svc.OwnerGroups(t.Context(), 7, 42)
+	require.NoError(t, err)
+	require.Equal(t, alias, groups[0].DisplayName)
+	require.Equal(t, service.SubsiteOwnerPrice{Floor: .08, EffectiveSellMultiplier: .1, Source: "global"}, groups[0].SubsiteOwnerPrice)
+	emptyAlias := ""
+	require.NoError(t, svc.SetOwnerOverride(t.Context(), 7, 42, 1, service.SubsiteOwnerOverride{DisplayName: &emptyAlias}))
+	groups, err = svc.OwnerGroups(t.Context(), 7, 42)
+	require.NoError(t, err)
+	require.Empty(t, groups[0].DisplayName)
+	require.Equal(t, service.SubsiteOwnerPrice{Floor: .08, EffectiveSellMultiplier: .1, Source: "global"}, groups[0].SubsiteOwnerPrice)
 
 	groups, err = svc.OwnerGroups(t.Context(), 7, 43)
 	require.NoError(t, err)

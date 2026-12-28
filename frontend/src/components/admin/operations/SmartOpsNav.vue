@@ -15,13 +15,14 @@
       >
         {{ t(item.label) }}
       </RouterLink>
+      <span v-if="item.path === '/admin/collaboration' && pendingCount > 0" class="rounded-full bg-red-600 px-2 py-0.5 text-xs font-semibold text-white" data-testid="subsite-pending-badge">{{ pendingCount > 99 ? '99+' : pendingCount }}</span>
       <NewFeatureBadge v-if="item.noticeId" :notice-id="item.noticeId" :user-id="authStore.user?.id" class="mx-1" />
     </div>
   </nav>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
 import { RouterLink, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -31,6 +32,7 @@ import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { smartOpsMenuPath } from '@/utils/smartOpsSidebar'
 import { PAOFU_OPS_MENU_ITEMS } from '@/constants/smartOpsMenu'
+import { apiClient } from '@/api/client'
 
 const { t, locale } = useI18n()
 const route = useRoute()
@@ -38,6 +40,11 @@ const adminSettingsStore = useAdminSettingsStore()
 const authStore = useAuthStore()
 const activePath = computed(() => smartOpsMenuPath(route.path))
 const nav = ref<HTMLElement>()
+const pendingCount = ref(0)
+onMounted(async () => {
+  if (!authStore.isAdmin) return
+  try { pendingCount.value = (await apiClient.get<{ count: number }>('/admin/collaboration/pending-count')).data.count } catch { pendingCount.value = 0 }
+})
 
 interface SmartOpsNavItem { path: string; label: string; noticeId?: string }
 // Keep the order in sync with the 智能运维 group in AppSidebar.vue.

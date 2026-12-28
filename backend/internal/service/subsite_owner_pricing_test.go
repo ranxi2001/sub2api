@@ -28,7 +28,7 @@ type ownerPricingFake struct {
 }
 
 func (repo *ownerPricingFake) OwnerGroups(context.Context, int64, int64) ([]SubsiteOwnerGroup, error) {
-	return []SubsiteOwnerGroup{{GroupID: 7, SubsiteOwnerOverride: repo.override}}, nil
+	return []SubsiteOwnerGroup{{GroupID: 7, DisplayName: "Local", MarkupOverride: repo.override.MarkupOverride, SellMultiplier: repo.override.SellMultiplier}}, nil
 }
 
 func (repo *ownerPricingFake) ResolveOwnerPrices(_ context.Context, _ int64, ids []int64) (map[int64]SubsiteOwnerPrice, error) {
@@ -60,4 +60,7 @@ func TestSubsiteOwnerPricing(t *testing.T) {
 	require.Equal(t, SubsiteOwnerPrice{Floor: 1.2, EffectiveSellMultiplier: 1.5, Source: "user"}, groups[0].SubsiteOwnerPrice)
 	require.NoError(t, svc.SetOwnerOverride(ctx, 1, 2, 7, SubsiteOwnerOverride{}))
 	require.Equal(t, SubsiteOwnerOverride{}, repo.override)
+	alias := "Local label"
+	require.NoError(t, svc.SetOwnerOverride(ctx, 1, 2, 7, SubsiteOwnerOverride{DisplayName: &alias}))
+	require.Equal(t, &alias, repo.override.DisplayName)
 }

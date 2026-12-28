@@ -26,6 +26,53 @@ func (h *AdminSubsiteHandler) List(c *gin.Context) {
 	}
 	response.Success(c, v)
 }
+
+func (h *AdminSubsiteHandler) OpsOverview(c *gin.Context) {
+	reader, ok := h.s.Repository().(service.SubsiteAdminOpsReader)
+	if !ok {
+		response.ErrorFrom(c, service.ErrServiceUnavailable)
+		return
+	}
+	result, err := reader.AdminOpsOverview(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
+func (h *AdminSubsiteHandler) PendingCount(c *gin.Context) {
+	reader, ok := h.s.Repository().(service.SubsiteAdminOpsReader)
+	if !ok {
+		response.ErrorFrom(c, service.ErrServiceUnavailable)
+		return
+	}
+	count, err := reader.PendingCount(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"count": count})
+}
+
+func (h *AdminSubsiteHandler) OpsGroups(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "Invalid site ID")
+		return
+	}
+	reader, ok := h.s.Repository().(service.SubsiteAdminOpsReader)
+	if !ok {
+		response.ErrorFrom(c, service.ErrServiceUnavailable)
+		return
+	}
+	result, err := reader.AdminOpsGroups(c.Request.Context(), id)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
 func (h *AdminSubsiteHandler) Status(c *gin.Context) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {

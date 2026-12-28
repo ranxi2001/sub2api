@@ -74,9 +74,11 @@ func RegisterAdminRoutes(
 		admin.POST("/users/:id/team-deposit-review", gin.HandlerFunc(stepUpAuth), middleware.AdminOnly(), h.Team.ChangePersonalTransferReview)
 	}
 	if h.Subsite != nil {
-		admin.GET("/collaboration/settings", h.Subsite.Settings)
-		admin.PUT("/collaboration/settings", gin.HandlerFunc(stepUpAuth), h.Subsite.SaveSettings)
 		subsites := handler.NewAdminSubsiteHandler(h.Subsite.Service())
+		admin.GET("/collaboration/settings", h.Subsite.Settings)
+		admin.GET("/collaboration/overview", subsites.OpsOverview)
+		admin.GET("/collaboration/pending-count", subsites.PendingCount)
+		admin.PUT("/collaboration/settings", gin.HandlerFunc(stepUpAuth), h.Subsite.SaveSettings)
 		admin.GET("/subsites/settings", subsites.Settings)
 		admin.PUT("/subsites/settings", gin.HandlerFunc(stepUpAuth), subsites.SaveSettings)
 		admin.GET("/subsites", subsites.List)
@@ -85,6 +87,7 @@ func RegisterAdminRoutes(
 		admin.PUT("/subsites/:id/upstream", gin.HandlerFunc(stepUpAuth), h.Subsite.ConfigureUpstream)
 		admin.PUT("/subsites/:id/status", gin.HandlerFunc(stepUpAuth), subsites.Status)
 		admin.GET("/subsites/:id/groups", subsites.Groups)
+		admin.GET("/subsites/:id/ops-groups", subsites.OpsGroups)
 		admin.PUT("/subsites/:id/groups", gin.HandlerFunc(stepUpAuth), subsites.AuthorizeGroups)
 		admin.POST("/subsites/:id/settle", gin.HandlerFunc(stepUpAuth), subsites.Settle)
 	}

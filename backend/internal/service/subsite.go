@@ -128,6 +128,31 @@ type AdminSubsiteGroup struct {
 	SellMultiplier     *float64 `json:"sell_multiplier"`
 }
 
+type SubsiteUsageWindow struct {
+	Requests int64   `json:"requests"`
+	Amount   float64 `json:"amount"`
+}
+
+type AdminSubsiteOpsOverview struct {
+	TotalSites   int64              `json:"total_sites"`
+	ActiveSites  int64              `json:"active_sites"`
+	PendingSites int64              `json:"pending_sites"`
+	Today        SubsiteUsageWindow `json:"today"`
+	Last7Days    SubsiteUsageWindow `json:"last_7_days"`
+}
+
+type AdminSubsiteGroupOps struct {
+	AdminSubsiteGroup
+	Today     SubsiteUsageWindow `json:"today"`
+	Last7Days SubsiteUsageWindow `json:"last_7_days"`
+}
+
+type SubsiteAdminOpsReader interface {
+	AdminOpsOverview(context.Context) (*AdminSubsiteOpsOverview, error)
+	AdminOpsGroups(context.Context, int64) ([]AdminSubsiteGroupOps, error)
+	PendingCount(context.Context) (int64, error)
+}
+
 type SubsiteCustomer struct {
 	ID        int64     `json:"id"`
 	Username  string    `json:"username"`

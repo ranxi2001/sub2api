@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
@@ -341,6 +342,80 @@ func (r *subsiteRepository) AdminGroups(ctx context.Context, id int64) ([]servic
 		groups = append(groups, group)
 	}
 	return groups, rows.Err()
+}
+
+func (r *subsiteRepository) AdminOpsOverview(ctx context.Context) (*service.AdminSubsiteOpsOverview, error) {
+	result := &service.AdminSubsiteOpsOverview{}
+	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*), COUNT(*) FILTER (WHERE status='active'), COUNT(*) FILTER (WHERE status NOT IN ('active','closed')) FROM subsites`).Scan(&result.TotalSites, &result.ActiveSites, &result.PendingSites); err != nil {
+		return nil, err
+	}
+	now := timezone.Now()
+	today := timezone.StartOfDay(now)
+	sevenDays := today.AddDate(0, 0, -6)
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT
+			COUNT(*) FILTER (WHERE l.created_at >= $1),
+			COALESCE(SUM(l.actual_cost) FILTER (WHERE l.created_at >= $1), 0),
+			COUNT(*),
+			COALESCE(SUM(l.actual_cost), 0)
+		FROM usage_logs l
+		JOIN users u ON u.id=l.user_id
+		WHERE u.subsite_id IS NOT NULL AND l.created_at >= $2 AND l.created_at < $3`, today, sevenDays, now).
+		Scan(&result.Today.Requests, &result.Today.Amount, &result.Last7Days.Requests, &result.Last7Days.Amount); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (r *subsiteRepository) PendingCount(ctx context.Context) (int64, error) {
+	var count int64
+	err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM subsites WHERE status NOT IN ('active','closed')`).Scan(&count)
+	return count, err
+}
+
+func (r *subsiteRepository) AdminOpsGroups(ctx context.Context, id int64) ([]service.AdminSubsiteGroupOps, error) {
+	now := timezone.Now()
+	today := timezone.StartOfDay(now)
+	sevenDays := today.AddDate(0, 0, -6)
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT g.id, g.name, sg.enabled, sg.display_name, sg.purchase_multiplier, sg.sell_multiplier,
+			COALESCE(usage.today_requests, 0), COALESCE(usage.today_amount, 0),
+			COALESCE(usage.week_requests, 0), COALESCE(usage.week_amount, 0)
+		FROM subsite_groups sg
+		JOIN groups g ON g.id=sg.group_id AND g.deleted_at IS NULL
+		LEFT JOIN LATERAL (
+			SELECT COUNT(*) FILTER (WHERE l.created_at >= $2 AND l.created_at < $4) AS today_requests,
+				COALESCE(SUM(l.actual_cost) FILTER (WHERE l.created_at >= $2 AND l.created_at < $4), 0) AS today_amount,
+				COUNT(*) AS week_requests, COALESCE(SUM(l.actual_cost), 0) AS week_amount
+			FROM users u
+			JOIN usage_logs l ON l.user_id=u.id AND l.group_id=sg.group_id AND l.created_at >= $3 AND l.created_at < $4
+			WHERE u.subsite_id=sg.subsite_id
+		) usage ON TRUE
+		WHERE sg.subsite_id=$1 AND sg.enabled
+		ORDER BY g.id`, id, today, sevenDays, now)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	result := []service.AdminSubsiteGroupOps{}
+	for rows.Next() {
+		var item service.AdminSubsiteGroupOps
+		var legacyPurchaseMultiplier, legacySellMultiplier *float64
+		if err := rows.Scan(&item.GroupID, &item.GroupName, &item.Enabled, &item.DisplayName, &legacyPurchaseMultiplier, &legacySellMultiplier,
+			&item.Today.Requests, &item.Today.Amount, &item.Last7Days.Requests, &item.Last7Days.Amount); err != nil {
+			return nil, err
+		}
+		setLegacyAdminSubsitePrices(&item.AdminSubsiteGroup, legacyPurchaseMultiplier, legacySellMultiplier)
+		result = append(result, item)
+	}
+	return result, rows.Err()
+}
+
+// setLegacyAdminSubsitePrices preserves the old admin response fields for existing
+// clients. They are read-only compatibility values and are not used for pricing.
+func setLegacyAdminSubsitePrices(group *service.AdminSubsiteGroup, purchase, sell *float64) {
+	group.PurchaseMultiplier = purchase //nolint:staticcheck // SA1019: required read-only compatibility response for existing admin clients.
+	group.SellMultiplier = sell         //nolint:staticcheck // SA1019: required read-only compatibility response for existing admin clients.
 }
 
 func (r *subsiteRepository) Groups(ctx context.Context, id int64) ([]service.SubsiteGroup, error) {

@@ -98,6 +98,14 @@ export default {
   },
   "adminDescription": "设置团队和分站功能，管理分组授权与结算。",
   "adminTitle": "团队分站",
+  "displayName": "客户看到的分组名（留空用主站名）",
+  "sellMultiplier": "售价倍率",
+  "dashboard": {
+    "amount": "消费额",
+    "totalSites": "分站总数", "activeSites": "活跃分站", "pendingSites": "待审核分站",
+    "today": "今日用量", "last7Days": "近 7 天用量", "requests": "请求", "expand": "展开运营",
+    "collapse": "收起运营"
+  },
   "teamsEnabled": "启用团队账号",
   "subsitesEnabled": "启用分站中心",
   "approve": "批准启用",

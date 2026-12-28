@@ -98,6 +98,14 @@ export default {
   },
   "adminDescription": "Configure teams and subsites, authorize groups and manage settlements.",
   "adminTitle": "Teams and subsites",
+  "displayName": "Customer-facing group name (blank uses the main-site name)",
+  "sellMultiplier": "Sale multiplier",
+  "dashboard": {
+    "amount": "Spend",
+    "totalSites": "Total subsites", "activeSites": "Active subsites", "pendingSites": "Pending review",
+    "today": "Today", "last7Days": "Last 7 days", "requests": "requests", "expand": "Expand operations",
+    "collapse": "Collapse operations"
+  },
   "teamsEnabled": "Enable teams",
   "subsitesEnabled": "Enable Subsite Center",
   "approve": "Approve",

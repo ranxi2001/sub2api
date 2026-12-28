@@ -252,7 +252,7 @@ func (h *SubsiteHandler) Groups(c *gin.Context) {
 		if !bindSubsiteFields(c, &input) {
 			return
 		}
-		if input.MarkupOverride == nil && input.SellMultiplier == nil {
+		if input.MarkupOverride == nil && input.SellMultiplier == nil && input.DisplayName == nil {
 			response.ErrorFrom(c, service.SubsiteFieldErrors(map[string]string{"markup_override": "ONE_PRICE_REQUIRED", "sell_multiplier": "ONE_PRICE_REQUIRED"}))
 			return
 		}

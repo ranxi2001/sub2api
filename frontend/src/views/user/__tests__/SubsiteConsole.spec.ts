@@ -178,6 +178,15 @@ describe('Subsite channel pricing', () => {
     expect(client.put).not.toHaveBeenCalled()
   })
 
+  it('saves the customer-facing group name independently from pricing', async () => {
+    const wrapper = await render(SubsitePricingView)
+    const labelInput = wrapper.get('#subsite-display-name-15')
+    await labelInput.setValue('Customer channel')
+    await wrapper.get('tbody button').trigger('click')
+    await flushPromises()
+    expect(client.put).toHaveBeenCalledWith('/my-sites/7/groups', { group_id: 15, display_name: 'Customer channel' })
+  })
+
   it('uses server prices, converts percentages, supports a zero override and deletes it to inherit', async () => {
     const wrapper = await render(SubsitePricingView)
     const global = wrapper.get('form')
@@ -195,15 +204,15 @@ describe('Subsite channel pricing', () => {
     await global.trigger('submit')
     await flushPromises()
     expect(client.put).toHaveBeenCalledWith('/my-sites/7/markup', { markup_rate: 0.123456 })
-    await wrapper.get('tbody button').trigger('click')
-    await wrapper.get('tbody input').setValue('0')
+    await wrapper.get('tbody td:last-child button').trigger('click')
+    await wrapper.get('tbody form input').setValue('0')
     data['/my-sites/7/groups'] = [{ ...group, markup_override: 0, effective_sell_multiplier: 1.2 }]
     await wrapper.get('tbody form').trigger('submit')
     await flushPromises()
     expect(client.put).toHaveBeenLastCalledWith('/my-sites/7/groups', { group_id: 15, markup_override: 0 })
     expect(wrapper.text()).toContain('Override · 0%')
     data['/my-sites/7/groups'] = [group]
-    await wrapper.findAll('tbody button')[1].trigger('click')
+    await wrapper.findAll('tbody td:last-child button')[1].trigger('click')
     await flushPromises()
     expect(client.delete).toHaveBeenCalledWith('/my-sites/7/groups/15')
     expect(wrapper.get('tbody').text()).toContain(companySites.inherited)
