@@ -844,6 +844,7 @@ export interface ApiKey {
   current_concurrency: number
   concurrency_limit: number // 0 = no additional key limit
   group?: Group
+  usage_discount?: { rate: number; ends_at: string } | null
   rate_limit_5h: number
   rate_limit_1d: number
   rate_limit_7d: number
@@ -2211,6 +2212,7 @@ export interface UsageLog {
   total_cost: number
   actual_cost: number
   rate_multiplier: number
+  discount_original_rate?: number | null
   long_context_billing_applied: boolean
   billing_type: number
 

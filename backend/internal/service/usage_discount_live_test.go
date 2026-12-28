@@ -30,8 +30,14 @@ func TestUsageDiscountOrdinaryTokenOnly(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			account := &Account{Extra: map[string]any{AccountCostMultiplierExtraKey: tc.floor}}
 			cost := &CostBreakdown{TotalCost: 2, ActualCost: 2 * tc.current, BillingMode: string(BillingModeToken)}
-			rate := applyUsageDiscount(context.Background(), discountReaderStub{}, nil, key, &User{ID: 1}, account, time.Now(), cost, tc.current, func() bool { return tc.custom })
+			rate, original := applyUsageDiscount(context.Background(), discountReaderStub{}, nil, key, &User{ID: 1}, account, time.Now(), cost, tc.current, func() bool { return tc.custom })
 			require.Equal(t, tc.want, rate)
+			if tc.want < tc.current {
+				require.NotNil(t, original)
+				require.Equal(t, tc.current, *original)
+			} else {
+				require.Nil(t, original)
+			}
 			require.Equal(t, 2*tc.want, cost.ActualCost)
 			require.Equal(t, 2., cost.TotalCost)
 		})

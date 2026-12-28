@@ -453,3 +453,15 @@ func TestUsageLogApplyResponseModel(t *testing.T) {
 		})
 	}
 }
+
+func TestUsageLogFromService_ExposesDiscountSnapshotOnlyWhenPresent(t *testing.T) {
+	original := 1.0
+	discounted := UsageLogFromService(&service.UsageLog{RateMultiplier: .9091, DiscountOriginalRate: &original})
+	require.NotNil(t, discounted.DiscountOriginalRate)
+	require.Equal(t, 1.0, *discounted.DiscountOriginalRate)
+	historical := UsageLogFromService(&service.UsageLog{RateMultiplier: 1})
+	require.Nil(t, historical.DiscountOriginalRate)
+	raw, err := json.Marshal(historical)
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "discount_original_rate")
+}
