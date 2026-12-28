@@ -8,6 +8,7 @@ import (
 	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/internal/repository/adminbalance"
 	"github.com/shopspring/decimal"
 )
 
@@ -34,10 +35,7 @@ func (s *adminServiceImpl) applyAdminBalance(ctx context.Context, uid int64, amo
 }
 
 func (s *adminServiceImpl) updateAdminBalance(ctx context.Context, uid int64, amount float64, operation, notes string) (*User, error) {
-	repo, ok := s.userRepo.(AdminBalanceRepository)
-	if !ok {
-		return nil, errors.New("admin balance transaction unavailable")
-	}
+	repo, _ := s.userRepo.(AdminBalanceRepository)
 	deadline := time.Now().Add(29 * time.Second)
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
@@ -95,7 +93,13 @@ func (s *adminServiceImpl) adminBalanceAttempt(ctx context.Context, repo AdminBa
 	}
 	defer func() { _ = tx.Rollback() }()
 	txCtx := dbent.NewTxContext(ctx, tx)
-	if err = repo.LockAdminBalance(txCtx, uid); err != nil {
+	// UserRepository decorators may expose only AdjustBalance and SetBalance.
+	// Keep the same row lock before checking the audit code on either path.
+	lock := adminbalance.LockAdminBalance
+	if repo != nil {
+		lock = repo.LockAdminBalance
+	}
+	if err = lock(txCtx, uid); err != nil {
 		return nil, err
 	}
 	// READ COMMITTED: after waiting on the row, this statement sees any prior

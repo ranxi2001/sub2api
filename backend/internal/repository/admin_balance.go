@@ -2,24 +2,13 @@ package repository
 
 import (
 	"context"
-	"errors"
 
-	dbent "github.com/Wei-Shaw/sub2api/ent"
-	"github.com/Wei-Shaw/sub2api/ent/user"
+	"github.com/Wei-Shaw/sub2api/internal/repository/adminbalance"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
-// LockAdminBalance serializes the audit lookup and the balance mutation.
 func (r *userRepository) LockAdminBalance(ctx context.Context, uid int64) error {
-	tx := dbent.TxFromContext(ctx)
-	if tx == nil {
-		return errors.New("admin balance lock requires a transaction")
-	}
-	if _, err := tx.Client().ExecContext(ctx, `SET LOCAL lock_timeout = '1500ms'`); err != nil {
-		return err
-	}
-	_, err := tx.Client().User.Query().Where(user.IDEQ(uid), user.DeletedAtIsNil()).ForUpdate().OnlyID(ctx)
-	return err
+	return adminbalance.LockAdminBalance(ctx, uid)
 }
 
 // CreditAdminBalance updates both counters in one write to the hot row.
