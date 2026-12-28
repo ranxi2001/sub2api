@@ -1905,7 +1905,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			}
 			// Only hand off an unsent frame. Account-bound sessions retain their
 			// existing owner and all history stays subject to the replay budget.
-			if hooks != nil && hooks.DispatchBridgeTurn != nil && account.IsOpenAI() && !smartStrict && !initial.preservesHistory() && !s.preserveOpenAIAgentHistory(nextClientMessage) && gjson.ValidBytes(nextClientMessage) {
+			if hooks != nil && hooks.DispatchBridgeTurn != nil && account.IsOpenAIApiKey() && !smartStrict && !initial.preservesHistory() && !s.preserveOpenAIAgentHistory(nextClientMessage) && gjson.ValidBytes(nextClientMessage) {
 				next, err := portableBridgeFrame(nextClientMessage, ingressSessionOriginalModel, bridgeLastResponseID, bridgeAccountFailoverInput, bridgeAccountFailoverTools, historyLost, bridgeIdentity.conflicts(openAIWSBridgeFrameIdentity(c, nextClientMessage)))
 				if err != nil {
 					return err

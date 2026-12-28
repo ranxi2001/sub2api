@@ -39,7 +39,7 @@ func dispatchHarness(t *testing.T, url string, repo *dispatchRepo, second bool) 
 	return newOpenAIWSPassthroughHandlerHarnessWithKey(t, url, nil, map[string]string{service.SettingKeyCyberSessionBlockEnabled: "false", service.SettingKeyOpenAIWebSocketIngressMode: service.OpenAIWebSocketIngressModeEnabled}, nil, func(k *service.APIKey) { k.AllowLongContext = true }, func(a *service.Account, cfg *config.Config, _ *service.HTTPUpstream, r *service.AccountRepository) {
 		a.Extra = map[string]any{"openai_apikey_responses_websockets_v2_enabled": false, "openai_apikey_responses_websockets_v2_mode": service.OpenAIWSIngressModeOff}
 		cfg.Gateway.OpenAIWS.HTTPBridgeEnabled = true
-		repo.adaptiveFailoverAccountRepoStub.openAIWSFailoverHandlerAccountRepoStub = &openAIWSFailoverHandlerAccountRepoStub{accounts: []service.Account{*a}}
+		repo.openAIWSFailoverHandlerAccountRepoStub = &openAIWSFailoverHandlerAccountRepoStub{accounts: []service.Account{*a}}
 		if second {
 			b := *a
 			b.ID++
@@ -105,7 +105,7 @@ func TestIssue1493Dispatch(t *testing.T) {
 	require.NotNil(t, v.FirstTokenMs)
 	resp, err := http.Post(strings.Replace(h.wsURL, "ws://", "http://", 1), "application/json", strings.NewReader(body))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	out, _ := io.ReadAll(resp.Body)
 	require.Equal(t, 200, resp.StatusCode, string(out))
 	httpUsage := dispatchUsage(t, h)
@@ -180,7 +180,7 @@ func TestIssue1493PairedTTFT(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprint(w, dispatchDelta)
-		w.(http.Flusher).Flush()
+		_ = http.NewResponseController(w).Flush()
 		writeAdaptiveBridgeSSEResponse(w, fmt.Sprintf("resp_%d", n.Add(1)))
 	}))
 	defer up.Close()
@@ -196,8 +196,8 @@ func TestIssue1493PairedTTFT(t *testing.T) {
 		d := time.Since(start)
 		require.NoError(t, err)
 		require.Contains(t, line, "output_text.delta")
-		io.Copy(io.Discard, resp.Body)
-		resp.Body.Close()
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
 		start = time.Now()
 		require.NoError(t, h.clientConn.Write(ctx, coderws.MessageText, []byte(dispatchFrame)))
 		_, frame, err := h.clientConn.Read(ctx)

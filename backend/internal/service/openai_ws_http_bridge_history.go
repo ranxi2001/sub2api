@@ -236,6 +236,11 @@ func portableBridgeFrame(raw []byte, model, lastID string, history []json.RawMes
 		model = m
 	}
 	parent := strings.TrimSpace(gjson.GetBytes(raw, "previous_response_id").String())
+	// Stored deltas need the producer binding and readable history chain.
+	// Flattening them here would discard the anchor before owner recovery.
+	if parent != "" && gjson.GetBytes(raw, "store").Type == gjson.True {
+		return nil, nil
+	}
 	coverage := AnalyzeToolCallOutputContextCoverageBytes(raw)
 	replay := parent != "" || coverage.HasFunctionCallOutput && !coverage.ContextCoversAllCallIDs
 	if replay && (lost || conflict || len(history) == 0 || parent != "" && parent != lastID) {
