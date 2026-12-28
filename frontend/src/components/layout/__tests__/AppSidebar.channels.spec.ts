@@ -7,6 +7,7 @@ import FeatureSearch from '../FeatureSearch.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import CustomUpstreamView from '@/views/admin/CustomUpstreamView.vue'
+import ChannelConfigView from '@/views/admin/ChannelConfigView.vue'
 import zhChannelConfig from '@/i18n/locales/zh/channelConfig'
 import zhCommon from '@/i18n/locales/zh/common'
 import { buildFeatureSearchEntries, searchFeatures } from '@/utils/featureSearch'
@@ -31,7 +32,8 @@ vi.mock('@/stores', () => ({
   useOnboardingStore: () => ({}),
   useAdminSettingsStore: () => adminSettings
 }))
-vi.mock('vue-router', () => ({
+vi.mock('vue-router', async importOriginal => ({
+  ...await importOriginal<typeof import('vue-router')>(),
   useRoute: () => ({ path: '/admin/channels/monitor', query: {} }),
   useRouter: () => ({ getRoutes: () => [] }),
   onBeforeRouteLeave: () => undefined
@@ -43,6 +45,7 @@ vi.mock('vue-i18n', async (importOriginal) => ({
 vi.mock('@/composables/useBatchImageAccess', () => ({
   useBatchImageAccess: () => ({ canUseBatchImage: { value: false }, refreshBatchImageAccess: vi.fn() })
 }))
+vi.mock('@/components/admin/operations/MatureProvidersPanel.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/components/common/VersionBadge.vue', () => ({ default: { template: '<span />' } }))
 
 enableAutoUnmount(afterEach)
@@ -138,6 +141,39 @@ describe('channel navigation', () => {
       expect(later.entries(priceRules)).toHaveLength(0)
       later.close()
     }
+    localStorage.clear()
+    auth.user = undefined
+  })
+
+  it('keeps the menu and upstream page badge in sync across notices and reloads', async () => {
+    auth.isSimpleMode = false
+    auth.user = { id: 1 }
+    const { channelConfig, upstreamConnect, priceRules } = NEW_FEATURE_NOTICES
+    localStorage.setItem('sub2api:new-feature-notices:v1:1', JSON.stringify([channelConfig]))
+    const open = async () => {
+      const pinia = createPinia()
+      const sidebar = mount(AppSidebar, { global: { plugins: [pinia], stubs: { AnnouncementBell: true, RouterLink: RouterLinkStub, FeatureSearch: true } } })
+      if (!sidebar.findAllComponents(RouterLinkStub).some(link => link.props('to') === '/admin/channel-config')) {
+        await sidebar.findAll('button').find(button => button.text().includes('accountOps.smartTitle'))!.trigger('click')
+      }
+      const page = mount(ChannelConfigView, { global: { plugins: [pinia], stubs: { AppLayout: { template: '<div><slot /></div>' }, RouterLink: RouterLinkStub, SmartOpsNav: true } } })
+      const badges = (id: string) => [sidebar, page].flatMap(wrapper => wrapper.findAllComponents(NewFeatureBadge))
+        .filter(item => item.props('noticeId') === id).flatMap(item => item.findAll('button'))
+      return { badges, close: () => { sidebar.unmount(); page.unmount() } }
+    }
+    const first = await open()
+    expect(first.badges(channelConfig)).toHaveLength(0)
+    expect(first.badges(upstreamConnect)).toHaveLength(2)
+    await first.badges(upstreamConnect)[1].trigger('click')
+    expect(first.badges(upstreamConnect)).toHaveLength(0)
+    first.close()
+    const later = await open()
+    const future = mount(NewFeatureBadge, { props: { noticeId: priceRules, userId: 1 }, global: { plugins: [createPinia()] } })
+    expect(future.find('button').exists()).toBe(true)
+    expect(later.badges(channelConfig)).toHaveLength(0)
+    expect(later.badges(upstreamConnect)).toHaveLength(0)
+    later.close()
+    future.unmount()
     localStorage.clear()
     auth.user = undefined
   })

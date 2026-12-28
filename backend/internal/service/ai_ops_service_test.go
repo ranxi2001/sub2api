@@ -11,15 +11,16 @@ import (
 
 type aiOpsAdmissionRepo struct {
 	turnAdmissionRepo
-	paused bool
-	errAI  error
+	paused       bool
+	providerHeld bool
+	errAI        error
 }
 
 func (r *aiOpsAdmissionRepo) AIOpsRuntime(context.Context, []int64) (map[int64]AIOpsRuntime, error) {
 	if r.errAI != nil {
 		return nil, r.errAI
 	}
-	return map[int64]AIOpsRuntime{r.account.ID: {Paused: r.paused, Concurrency: r.account.Concurrency}}, nil
+	return map[int64]AIOpsRuntime{r.account.ID: {Paused: r.paused, ProviderHeld: r.providerHeld, Concurrency: r.account.Concurrency}}, nil
 }
 
 func TestAIOpsPauseIsCheckedAfterAdmissionCacheSelection(t *testing.T) {
@@ -35,6 +36,24 @@ func TestAIOpsPauseIsCheckedAfterAdmissionCacheSelection(t *testing.T) {
 	r.errAI = errors.New("unavailable")
 	_, err = s.latestOpenAITurnAccountForGroup(context.Background(), a, 0, false)
 	require.Error(t, err)
+}
+
+func TestProviderHoldIsCheckedAfterOpenAIAccountSelection(t *testing.T) {
+	account := ticketTestAccount(901)
+	repo := &aiOpsAdmissionRepo{turnAdmissionRepo: turnAdmissionRepo{account: account}}
+	svc := &OpenAIGatewayService{accountRepo: repo}
+	_, err := svc.latestOpenAITurnAccountForGroup(t.Context(), account, 0, false)
+	require.NoError(t, err)
+
+	repo.providerHeld = true
+	_, err = svc.latestOpenAITurnAccountForGroup(t.Context(), account, 0, false)
+	var admissionErr *OpenAITurnAdmissionError
+	require.ErrorAs(t, err, &admissionErr)
+	require.Equal(t, "account_ineligible", admissionErr.Reason)
+
+	repo.providerHeld = false
+	_, err = svc.latestOpenAITurnAccountForGroup(t.Context(), account, 0, false)
+	require.NoError(t, err)
 }
 
 func TestAIOpsHostGateRequiresExplicitFullDeployment(t *testing.T) {

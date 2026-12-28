@@ -122,13 +122,14 @@ func stripCodexFingerprintSeedFromExtraUpdate(extra map[string]any) map[string]a
 	_, degradationExists := extra[service.OAuthDegradationActionExtraKey]
 	_, costGuardExists := extra[service.UpstreamCostGuardExtraKey]
 	_, costGuardStateExists := extra[service.UpstreamCostGuardStateExtraKey]
+	_, providerHoldExists := extra[service.ProviderHoldExtraKey]
 	_, poolGuardStateExists := extra[poolguard.StateKey]
-	if !seedExists && !admissionExists && !degradationExists && !costGuardExists && !costGuardStateExists && !poolGuardStateExists {
+	if !seedExists && !admissionExists && !degradationExists && !costGuardExists && !costGuardStateExists && !providerHoldExists && !poolGuardStateExists {
 		return extra
 	}
 	stripped := make(map[string]any, len(extra)-1)
 	for key, value := range extra {
-		if key == "codex_fingerprint_seed" || key == service.OpenAITwoFAAdmissionExtraKey || key == service.OAuthDegradationActionExtraKey || key == service.UpstreamCostGuardExtraKey || key == service.UpstreamCostGuardStateExtraKey || key == poolguard.StateKey {
+		if key == "codex_fingerprint_seed" || key == service.OpenAITwoFAAdmissionExtraKey || key == service.OAuthDegradationActionExtraKey || key == service.UpstreamCostGuardExtraKey || key == service.UpstreamCostGuardStateExtraKey || key == service.ProviderHoldExtraKey || key == poolguard.StateKey {
 			continue
 		}
 		stripped[key] = value
@@ -167,7 +168,7 @@ func (r *accountRepository) Create(ctx context.Context, account *service.Account
 	}
 	client := r.client
 	var tx *dbent.Tx
-	if account != nil && (account.InitialQualityPlan != nil || account.InitialAdmissionPlan != nil || service.InitialUpstreamChannel(ctx) > 0) {
+	if account != nil && (account.InitialQualityPlan != nil || account.InitialAdmissionPlan != nil || service.InitialUpstreamChannel(ctx) > 0 || legacyProviderMemberID(account) > 0) {
 		var err error
 		tx, err = r.client.Tx(ctx)
 		if err != nil && !errors.Is(err, dbent.ErrTxStarted) {
@@ -178,7 +179,11 @@ func (r *accountRepository) Create(ctx context.Context, account *service.Account
 			client = tx.Client()
 		}
 	}
-	if err := createAccountRecord(ctx, client, account); err != nil {
+	hold, err := lockLegacyProviderHold(ctx, client, account)
+	if err != nil {
+		return err
+	}
+	if err := createAccountRecord(ctx, client, account, hold); err != nil {
 		return err
 	}
 	if tx != nil {
@@ -192,7 +197,7 @@ func (r *accountRepository) Create(ctx context.Context, account *service.Account
 	return nil
 }
 
-func createAccountRecord(ctx context.Context, client *dbent.Client, account *service.Account) error {
+func createAccountRecord(ctx context.Context, client *dbent.Client, account *service.Account, hold json.RawMessage) error {
 	if account == nil {
 		return service.ErrAccountNilInput
 	}
@@ -213,6 +218,10 @@ func createAccountRecord(ctx context.Context, client *dbent.Client, account *ser
 	delete(account.Extra, service.OAuthDegradationActionExtraKey)
 	delete(account.Extra, service.UpstreamCostGuardExtraKey)
 	delete(account.Extra, service.UpstreamCostGuardStateExtraKey)
+	delete(account.Extra, service.ProviderHoldExtraKey)
+	if len(hold) != 0 {
+		account.Extra[service.ProviderHoldExtraKey] = hold
+	}
 	for _, key := range service.UpstreamPoolManagedKeys {
 		delete(account.Extra, key)
 	}
@@ -374,6 +383,10 @@ func (r *accountRepository) CreateWithAccountGroups(ctx context.Context, account
 		// Reuse a caller-owned transaction when this repository is already transactional.
 		txClient = r.client
 	}
+	hold, err := lockLegacyProviderHold(ctx, txClient, account)
+	if err != nil {
+		return err
+	}
 	groupIDs := make([]int64, 0, len(groups))
 	for i := range groups {
 		groupIDs = append(groupIDs, groups[i].GroupID)
@@ -385,7 +398,7 @@ func (r *accountRepository) CreateWithAccountGroups(ctx context.Context, account
 	if err := validateGatewayGroupBindings(ctx, txClient, account, groupIDs); err != nil {
 		return err
 	}
-	if err := createAccountRecord(ctx, txClient, account); err != nil {
+	if err := createAccountRecord(ctx, txClient, account, hold); err != nil {
 		return err
 	}
 	if len(groups) > 0 {
@@ -1097,7 +1110,7 @@ func lockAndMergeAccountProbeExtra(
 	// Isolation is server-owned. A normal save must use the latest value read
 	// under this row lock, including absence after a legitimate restoration.
 	// Never revive, erase or replace it from a client/service snapshot.
-	for _, key := range append([]string{service.OAuthDegradationActionExtraKey, service.QualityModelIsolationKey, service.UpstreamCostGuardExtraKey, service.UpstreamCostGuardStateExtraKey}, service.UpstreamPoolManagedKeys...) {
+	for _, key := range append([]string{service.OAuthDegradationActionExtraKey, service.QualityModelIsolationKey, service.UpstreamCostGuardExtraKey, service.UpstreamCostGuardStateExtraKey, service.ProviderHoldExtraKey}, service.UpstreamPoolManagedKeys...) {
 		delete(extra, key)
 		if state, exists := currentExtra[key]; exists {
 			if extra == nil {

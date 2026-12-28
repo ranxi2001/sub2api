@@ -20,8 +20,16 @@ import (
 
 func (h *AccountHandler) SetMatureProviderCatalog(catalog *ChannelHandler) {
 	h.providerCatalog = catalog
+	if catalog != nil && h.upstreamBillingProbe != nil && h.providerAccounts != nil && h.adminService != nil {
+		catalog.providerKeyAccess.Store(&providerKeyDependencies{
+			probe: h.upstreamBillingProbe, members: h.providerAccounts, accounts: h.adminService,
+		})
+	}
 	if catalog != nil && h.concurrencyService != nil {
 		catalog.providerLimitsChanged = h.concurrencyService.ReloadProviderLimits
+		if h.providerAccounts != nil && h.adminService != nil {
+			catalog.providerLimitUpdate = h.updateProviderWithAccountLimits
+		}
 	}
 }
 

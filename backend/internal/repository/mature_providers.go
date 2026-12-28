@@ -7,15 +7,16 @@ import (
 	"errors"
 	"time"
 
+	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
-const matureProviderColumns = `max_concurrency,refresh_interval_seconds,auth_mode,account,user_id,(credential_cipher<>''),last_error,id,revision,name,site_type,base_url,notes,cost_multiplier,low_balance_threshold,suppress_low_balance_alert,status,metrics,observed_at,updated_at`
+const matureProviderColumns = `max_concurrency,refresh_interval_seconds,auth_mode,account,user_id,(credential_cipher<>''),last_error,id,revision,name,site_type,base_url,notes,cost_multiplier,low_balance_threshold,suppress_low_balance_alert,status,metrics,observed_at,updated_at,hold`
 
 func scanMatureProvider(row interface{ Scan(...any) error }, extra ...any) (*service.MatureProvider, error) {
 	var p service.MatureProvider
-	var raw []byte
-	args := []any{&p.MaxConcurrency, &p.RefreshIntervalSeconds, &p.AuthMode, &p.Account, &p.UserID, &p.HasCredential, &p.LastError, &p.ID, &p.Revision, &p.Name, &p.SiteType, &p.BaseURL, &p.Notes, &p.CostMultiplier, &p.LowBalanceThreshold, &p.SuppressLowBalanceAlert, &p.Status, &raw, &p.ObservedAt, &p.UpdatedAt}
+	var raw, hold []byte
+	args := []any{&p.MaxConcurrency, &p.RefreshIntervalSeconds, &p.AuthMode, &p.Account, &p.UserID, &p.HasCredential, &p.LastError, &p.ID, &p.Revision, &p.Name, &p.SiteType, &p.BaseURL, &p.Notes, &p.CostMultiplier, &p.LowBalanceThreshold, &p.SuppressLowBalanceAlert, &p.Status, &raw, &p.ObservedAt, &p.UpdatedAt, &hold}
 	err := row.Scan(append(args, extra...)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, service.ErrMatureProviderNotFound
@@ -25,6 +26,11 @@ func scanMatureProvider(row interface{ Scan(...any) error }, extra ...any) (*ser
 	}
 	if err = json.Unmarshal(raw, &p.Metrics); err != nil {
 		return nil, err
+	}
+	if len(hold) != 0 {
+		if err = json.Unmarshal(hold, &p.Hold); err != nil {
+			return nil, err
+		}
 	}
 	return &p, nil
 }
@@ -70,7 +76,11 @@ func (r *channelRepository) ListMatureProviders(parent context.Context, search, 
 func (r *channelRepository) GetMatureProvider(parent context.Context, id int64) (*service.MatureProvider, error) {
 	ctx, cancel := context.WithTimeout(parent, 8*time.Second)
 	defer cancel()
-	return scanMatureProvider(r.db.QueryRowContext(ctx, `SELECT `+matureProviderColumns+` FROM mature_providers WHERE id=$1`, id))
+	query := `SELECT ` + matureProviderColumns + ` FROM mature_providers WHERE id=$1`
+	if tx := dbent.TxFromContext(ctx); tx != nil {
+		return queryMatureProvider(ctx, tx.Client(), query, id)
+	}
+	return scanMatureProvider(r.db.QueryRowContext(ctx, query, id))
 }
 
 func (r *channelRepository) CreateMatureProvider(parent context.Context, in service.MatureProviderInput) (*service.MatureProvider, error) {
@@ -79,6 +89,15 @@ func (r *channelRepository) CreateMatureProvider(parent context.Context, in serv
 	}
 	ctx, cancel := context.WithTimeout(parent, 8*time.Second)
 	defer cancel()
+	if in.AuthMode == service.MatureProviderAuthModeKey {
+		if in.SiteType == "" {
+			in.SiteType = "other"
+		}
+		if in.RefreshIntervalSeconds == nil {
+			interval := 300
+			in.RefreshIntervalSeconds = &interval
+		}
+	}
 	return scanMatureProvider(r.db.QueryRowContext(ctx, `INSERT INTO mature_providers(name,site_type,base_url,notes,cost_multiplier,low_balance_threshold,suppress_low_balance_alert,auth_mode,account,user_id,credential_cipher,refresh_interval_seconds,max_concurrency) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,COALESCE($11,''),COALESCE($12,0),NULLIF($13::int,0)) RETURNING `+matureProviderColumns, in.Name, in.SiteType, in.BaseURL, in.Notes, in.CostMultiplier, in.LowBalanceThreshold, in.SuppressLowBalanceAlert, in.AuthMode, in.Account, in.UserID, in.CredentialCipher, in.RefreshIntervalSeconds, in.MaxConcurrency))
 }
 
@@ -91,24 +110,39 @@ func (r *channelRepository) UpdateMatureProvider(parent context.Context, id int6
 	}
 	ctx, cancel := context.WithTimeout(parent, 8*time.Second)
 	defer cancel()
+	if tx := dbent.TxFromContext(ctx); tx != nil {
+		return r.updateMatureProvider(ctx, tx.Client(), id, in)
+	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	p, err := r.updateMatureProvider(ctx, tx, id, in)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+func (r *channelRepository) updateMatureProvider(ctx context.Context, tx sqlExecutor, id int64, in service.MatureProviderInput) (*service.MatureProvider, error) {
 	// A single conditional update is the cross-instance compare-and-swap. An
 	// identity change invalidates observations; it never carries old metrics.
-	p, err := scanMatureProvider(tx.QueryRowContext(ctx, `UPDATE mature_providers SET
- status=CASE WHEN base_url<>$5 OR site_type<>$4 OR auth_mode<>$10 OR account<>$11 OR user_id<>$12 OR $13::text IS NOT NULL THEN 'unknown' ELSE status END,
- metrics=CASE WHEN base_url<>$5 OR site_type<>$4 OR auth_mode<>$10 OR account<>$11 OR user_id<>$12 OR $13::text IS NOT NULL THEN '{"balance":null,"today_spend":null,"total_spend":null,"total_recharge":null,"currency":""}'::jsonb ELSE metrics END,
- observed_at=CASE WHEN base_url<>$5 OR site_type<>$4 OR auth_mode<>$10 OR account<>$11 OR user_id<>$12 OR $13::text IS NOT NULL THEN NULL ELSE observed_at END,
- credential_cipher=COALESCE($13,CASE WHEN base_url<>$5 OR site_type<>$4 OR auth_mode<>$10 OR account<>$11 OR user_id<>$12 OR $13::text IS NOT NULL THEN '' ELSE credential_cipher END),
- last_error=CASE WHEN base_url<>$5 OR site_type<>$4 OR auth_mode<>$10 OR account<>$11 OR user_id<>$12 OR $13::text IS NOT NULL THEN '' ELSE last_error END,
- refresh_interval_seconds=COALESCE($14,refresh_interval_seconds),auth_mode=$10,account=$11,user_id=$12,name=$3,site_type=$4,base_url=$5,notes=$6,cost_multiplier=$7,low_balance_threshold=$8,suppress_low_balance_alert=$9,max_concurrency=NULLIF(COALESCE($15,max_concurrency),0),revision=revision+1,updated_at=NOW()
- WHERE id=$1 AND revision=$2 RETURNING `+matureProviderColumns, id, *in.Revision, in.Name, in.SiteType, in.BaseURL, in.Notes, in.CostMultiplier, in.LowBalanceThreshold, in.SuppressLowBalanceAlert, in.AuthMode, in.Account, in.UserID, in.CredentialCipher, in.RefreshIntervalSeconds, in.MaxConcurrency))
+	p, err := queryMatureProvider(ctx, tx, `UPDATE mature_providers SET
+ status=CASE WHEN base_url<>$5 OR site_type<>COALESCE(NULLIF($4,''),site_type) OR auth_mode<>$10 OR account<>$11 OR user_id<>$12 OR $13::text IS NOT NULL THEN 'unknown' ELSE status END,
+ metrics=CASE WHEN base_url<>$5 OR site_type<>COALESCE(NULLIF($4,''),site_type) OR auth_mode<>$10 OR account<>$11 OR user_id<>$12 OR $13::text IS NOT NULL THEN '{"balance":null,"today_spend":null,"total_spend":null,"total_recharge":null,"currency":""}'::jsonb ELSE metrics END,
+ observed_at=CASE WHEN base_url<>$5 OR site_type<>COALESCE(NULLIF($4,''),site_type) OR auth_mode<>$10 OR account<>$11 OR user_id<>$12 OR $13::text IS NOT NULL THEN NULL ELSE observed_at END,
+ credential_cipher=COALESCE($13,CASE WHEN base_url<>$5 OR site_type<>COALESCE(NULLIF($4,''),site_type) OR auth_mode<>$10 OR account<>$11 OR user_id<>$12 OR $13::text IS NOT NULL THEN '' ELSE credential_cipher END),
+ last_error=CASE WHEN base_url<>$5 OR site_type<>COALESCE(NULLIF($4,''),site_type) OR auth_mode<>$10 OR account<>$11 OR user_id<>$12 OR $13::text IS NOT NULL THEN '' ELSE last_error END,
+ next_refresh_at=CASE WHEN $10='key' AND (auth_mode<>'key' OR base_url<>$5) THEN NOW() ELSE next_refresh_at END,
+ refresh_interval_seconds=COALESCE($14,CASE WHEN auth_mode<>'key' AND $10='key' THEN 300 ELSE refresh_interval_seconds END),auth_mode=$10,account=$11,user_id=$12,name=$3,site_type=COALESCE(NULLIF($4,''),site_type),base_url=$5,notes=$6,cost_multiplier=$7,low_balance_threshold=$8,suppress_low_balance_alert=$9,max_concurrency=NULLIF(COALESCE($15,max_concurrency),0),revision=revision+1,updated_at=NOW()
+ WHERE id=$1 AND revision=$2 RETURNING `+matureProviderColumns, id, *in.Revision, in.Name, in.SiteType, in.BaseURL, in.Notes, in.CostMultiplier, in.LowBalanceThreshold, in.SuppressLowBalanceAlert, in.AuthMode, in.Account, in.UserID, in.CredentialCipher, in.RefreshIntervalSeconds, in.MaxConcurrency)
 	if errors.Is(err, service.ErrMatureProviderNotFound) {
 		var exists bool
-		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM mature_providers WHERE id=$1)`, id).Scan(&exists); err != nil {
+		if err = scanSingleRow(ctx, tx, `SELECT EXISTS(SELECT 1 FROM mature_providers WHERE id=$1)`, []any{id}, &exists); err != nil {
 			return nil, err
 		}
 		if !exists {
@@ -128,21 +162,22 @@ func (r *channelRepository) UpdateMatureProvider(parent context.Context, id int6
 	} else if err = updateMatureProviderAlert(ctx, tx, p); err != nil {
 		return nil, err
 	}
-	if err = tx.Commit(); err != nil {
-		return nil, err
-	}
 	return p, nil
 }
 
-func (r *channelRepository) matureProviderMissingRevision(ctx context.Context, id int64) error {
-	var exists bool
-	if err := r.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM mature_providers WHERE id=$1)`, id).Scan(&exists); err != nil {
-		return err
+func queryMatureProvider(ctx context.Context, q sqlQueryer, query string, args ...any) (*service.MatureProvider, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
 	}
-	if !exists {
-		return service.ErrMatureProviderNotFound
+	defer func() { _ = rows.Close() }()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		return nil, service.ErrMatureProviderNotFound
 	}
-	return service.ErrMatureProviderConflict
+	return scanMatureProvider(rows)
 }
 
 func (r *channelRepository) DeleteMatureProvider(parent context.Context, id, revision int64) error {
@@ -151,16 +186,31 @@ func (r *channelRepository) DeleteMatureProvider(parent context.Context, id, rev
 	}
 	ctx, cancel := context.WithTimeout(parent, 8*time.Second)
 	defer cancel()
-	result, err := r.db.ExecContext(ctx, `DELETE FROM mature_providers WHERE id=$1 AND revision=$2`, id, revision)
+	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	n, err := result.RowsAffected()
+	defer func() { _ = tx.Rollback() }()
+	var currentRevision int64
+	err = tx.QueryRowContext(ctx, `SELECT revision FROM mature_providers WHERE id=$1 FOR UPDATE`, id).Scan(&currentRevision)
+	if errors.Is(err, sql.ErrNoRows) {
+		return service.ErrMatureProviderNotFound
+	}
 	if err != nil {
 		return err
 	}
-	if n == 0 {
-		return r.matureProviderMissingRevision(ctx, id)
+	if currentRevision != revision {
+		return service.ErrMatureProviderConflict
 	}
-	return nil
+	ids, err := providerHoldMemberIDs(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if _, err = writeProviderAccountHold(ctx, tx, ids, nil); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM mature_providers WHERE id=$1`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

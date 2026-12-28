@@ -207,6 +207,25 @@ describe('Catfk top-up', () => {
     expect(view.text()).toContain('$10.0000')
   })
 
+  it.each(['leaving the page', 'stopping the lookup'])('still credits when payment is confirmed while %s', async (action) => {
+    let confirm!: (value: { status: string }) => void
+    await open()
+    await view.get('article button').trigger('click')
+    await flushPromises()
+    api.check.mockReturnValueOnce(new Promise(resolve => { confirm = resolve }))
+      .mockResolvedValueOnce({ status: 'redeemed', amount: 15 })
+    await vi.advanceTimersByTimeAsync(3000)
+    if (action === 'leaving the page') view.unmount()
+    else await view.findAll('section button').find(button => button.text() === 'billing.catfk.stop')!.trigger('click')
+    confirm({ status: 'paid' })
+    await flushPromises()
+    expect(api.check.mock.calls).toEqual([['trade', false], ['trade', false], ['trade', true]])
+    expect(refreshUser).toHaveBeenCalledTimes(1)
+    expect(sessionStorage.getItem('catfk:trade:42')).toBeNull()
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(api.check).toHaveBeenCalledTimes(3)
+  })
+
   it('supports manual lookup, pause and resume, and cancels timers on unmount', async () => {
     await open()
     await view.get('form input').setValue('manual-order')

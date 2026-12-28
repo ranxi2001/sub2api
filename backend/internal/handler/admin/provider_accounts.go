@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
@@ -21,7 +22,9 @@ import (
 
 const maxProviderAccountsPerRequest = 100
 
-var providerAccountPlatforms = []string{service.PlatformOpenAI, service.PlatformAnthropic, service.PlatformGemini, service.PlatformGrok}
+func validProviderAccountPlatform(platform string) bool {
+	return domain.IsConcretePlatform(platform) || platform == service.PlatformGateway
+}
 
 // SetProviderAccounts supplies provider membership storage.
 func (h *AccountHandler) SetProviderAccounts(repo service.ProviderAccountRepository) {
@@ -47,6 +50,7 @@ type providerUsage struct {
 	// InUse is nil when the counter could not be read; zero means idle.
 	InUse    *int                     `json:"in_use"`
 	Accounts []service.ProviderMember `json:"accounts"`
+	Metrics  service.ProviderMetrics  `json:"metrics"`
 }
 
 // ProviderUsage lists the accounts and live concurrency of the given providers.
@@ -90,12 +94,19 @@ func (h *AccountHandler) ProviderUsage(c *gin.Context) {
 		u := index[m.ProviderID]
 		u.Accounts = append(u.Accounts, m)
 	}
-	if accountErr == nil && providerErr == nil {
-		for i := range items {
-			sum := 0
-			for _, m := range items[i].Accounts {
-				sum += m.InUse
+	for i := range items {
+		observations := make([]*service.ProviderKeyObservation, 0, len(items[i].Accounts))
+		sum := 0
+		for j := range items[i].Accounts {
+			member := &items[i].Accounts[j]
+			sum += member.InUse
+			if member.Observation != nil {
+				member.Observation.Rate = member.Observation.EffectiveRateAt(time.Now())
 			}
+			observations = append(observations, member.Observation)
+		}
+		items[i].Metrics, _ = service.AggregateProviderKeyObservations(observations)
+		if accountErr == nil && providerErr == nil {
 			// Unlimited accounts hold only a provider slot; providers without a
 			// limit hold only account slots. The larger count is the real one.
 			used := max(sum, providerLoads[items[i].ProviderID])
@@ -106,15 +117,22 @@ func (h *AccountHandler) ProviderUsage(c *gin.Context) {
 }
 
 type addProviderAccountsRequest struct {
-	Platform    string  `json:"platform"`
-	GroupIDs    []int64 `json:"group_ids"`
-	Concurrency int     `json:"concurrency"`
-	Items       []struct {
-		Name        string `json:"name"`
-		KeyID       string `json:"key_id"`
-		APIKey      string `json:"api_key"`
-		Concurrency int    `json:"concurrency"`
-	} `json:"items"`
+	Platform    string                   `json:"platform"`
+	GroupIDs    []int64                  `json:"group_ids"`
+	Concurrency int                      `json:"concurrency"`
+	Items       []addProviderAccountItem `json:"items"`
+}
+
+type addProviderAccountItem struct {
+	Name                    string   `json:"name"`
+	KeyID                   string   `json:"key_id"`
+	APIKey                  string   `json:"api_key"`
+	Concurrency             int      `json:"concurrency"`
+	Platform                string   `json:"platform"`
+	GroupIDs                *[]int64 `json:"group_ids"`
+	RemoteGroup             string   `json:"remote_group"`
+	RemoteRate              *float64 `json:"remote_rate"`
+	ConfirmMixedChannelRisk bool     `json:"confirm_mixed_channel_risk"`
 }
 
 // Each row succeeds or fails on its own, so one bad key does not discard the
@@ -128,16 +146,24 @@ type providerAccountResult struct {
 }
 
 func (r *addProviderAccountsRequest) validate() error {
-	if !slices.Contains(providerAccountPlatforms, r.Platform) || len(r.Items) == 0 || len(r.Items) > maxProviderAccountsPerRequest || len(r.GroupIDs) > 200 || r.Concurrency < 0 || r.Concurrency > 1000000 {
+	if r.Platform != "" && !validProviderAccountPlatform(r.Platform) || len(r.Items) == 0 ||
+		len(r.Items) > maxProviderAccountsPerRequest || len(r.GroupIDs) > 200 || r.Concurrency < 0 || r.Concurrency > 1000000 {
 		return service.ErrMatureProviderValidation
 	}
-	for i := range r.Items {
-		x := &r.Items[i]
-		x.Name, x.APIKey = strings.TrimSpace(x.Name), strings.TrimSpace(x.APIKey)
-		if x.Name == "" || utf8.RuneCountInString(x.Name) > 100 || x.Concurrency < 0 || x.Concurrency > 1000000 || (x.KeyID == "") == (x.APIKey == "") ||
-			x.KeyID != "" && !validProviderKeyID(x.KeyID) || len(x.APIKey) > 4096 || strings.ContainsAny(x.APIKey, "\r\n\x00") {
-			return service.ErrMatureProviderValidation
-		}
+	return nil
+}
+
+func (x *addProviderAccountItem) prepare(defaultPlatform string) error {
+	x.Name, x.APIKey, x.RemoteGroup = strings.TrimSpace(x.Name), strings.TrimSpace(x.APIKey), strings.TrimSpace(x.RemoteGroup)
+	if x.Platform == "" {
+		x.Platform = defaultPlatform
+	}
+	if !validProviderAccountPlatform(x.Platform) || x.Name == "" || utf8.RuneCountInString(x.Name) > 100 ||
+		x.Concurrency < 0 || x.Concurrency > 1000000 || (x.KeyID == "") == (x.APIKey == "") ||
+		x.KeyID != "" && !validProviderKeyID(x.KeyID) || len(x.APIKey) > 4096 || strings.ContainsAny(x.APIKey, "\r\n\x00") ||
+		x.GroupIDs != nil && len(*x.GroupIDs) > 200 || utf8.RuneCountInString(x.RemoteGroup) > 128 ||
+		x.RemoteRate != nil && (math.IsNaN(*x.RemoteRate) || math.IsInf(*x.RemoteRate, 0) || *x.RemoteRate < 0 || *x.RemoteRate > 1e9) {
+		return service.ErrMatureProviderValidation
 	}
 	return nil
 }
@@ -178,9 +204,9 @@ func (h *AccountHandler) addProviderAccounts(ctx context.Context, id int64, req 
 	if err != nil {
 		return nil, err
 	}
-	base := strings.TrimRight(provider.BaseURL, "/")
-	if req.Platform == service.PlatformGrok {
-		base += "/v1"
+	base, err := service.ProviderSiteRoot(provider.BaseURL)
+	if err != nil {
+		return nil, service.ErrMatureProviderValidation
 	}
 	results := make([]providerAccountResult, len(req.Items))
 	secrets := make([]string, len(req.Items))
@@ -190,12 +216,21 @@ func (h *AccountHandler) addProviderAccounts(ctx context.Context, id int64, req 
 		if errors.As(err, &mixed) {
 			err = infraerrors.Conflict("MIXED_CHANNEL", mixed.GroupName)
 		}
-		results[i] = providerAccountResult{Index: i, Status: "failed", Reason: infraerrors.Reason(err), Message: infraerrors.Message(err)}
+		msg := infraerrors.Message(err)
+		if secrets[i] != "" {
+			msg = strings.ReplaceAll(msg, secrets[i], "[redacted]")
+		}
+		results[i] = providerAccountResult{Index: i, Status: "failed", Reason: infraerrors.Reason(err), Message: msg}
 	}
 	fromProvider := false
-	for i, x := range req.Items {
+	for i := range req.Items {
+		x := &req.Items[i]
 		results[i].Index = i
-		secrets[i] = x.APIKey
+		secrets[i] = strings.TrimSpace(x.APIKey)
+		if err := x.prepare(req.Platform); err != nil {
+			fail(i, err)
+			continue
+		}
 		fromProvider = fromProvider || x.KeyID != ""
 	}
 	if fromProvider {
@@ -206,7 +241,7 @@ func (h *AccountHandler) addProviderAccounts(ctx context.Context, id int64, req 
 				return err
 			}
 			for i, x := range req.Items {
-				if x.KeyID == "" {
+				if x.KeyID == "" || results[i].Status == "failed" {
 					continue
 				}
 				key, err := s.resolveListedKey(ctx, x.KeyID, keys)
@@ -226,16 +261,34 @@ func (h *AccountHandler) addProviderAccounts(ctx context.Context, id int64, req 
 		if results[i].Status == "failed" {
 			continue
 		}
-		concurrency := x.Concurrency
-		if concurrency == 0 {
-			concurrency = req.Concurrency
-		}
-		if concurrency == 0 && provider.MaxConcurrency != nil {
-			concurrency = *provider.MaxConcurrency
+		groupIDs := req.GroupIDs
+		if x.GroupIDs != nil {
+			groupIDs = *x.GroupIDs
 		}
 		var out providerAccountResult
-		err := h.providerAccounts.ProviderAccountTransaction(ctx, id, provider.BaseURL, func(ctx context.Context) error {
-			existing, err := h.providerAccounts.FindProviderKeyAccount(ctx, provider.BaseURL, secrets[i])
+		saveChoice := func(ctx context.Context, accountID int64) error {
+			if x.RemoteGroup != "" || x.RemoteRate != nil {
+				digest := service.ProviderObservationDigest(strings.TrimSpace(secrets[i]), base)
+				return h.providerAccounts.SetProviderAccountChoice(ctx, accountID, x.RemoteGroup, x.RemoteRate, digest)
+			}
+			return nil
+		}
+		err := h.providerAccounts.ProviderAccountTransaction(ctx, id, base, func(ctx context.Context) error {
+			current, err := catalog.GetMatureProvider(ctx, id)
+			if err != nil {
+				return err
+			}
+			if current.BaseURL != provider.BaseURL || current.AuthMode != provider.AuthMode {
+				return service.ErrMatureProviderConflict
+			}
+			concurrency := x.Concurrency
+			if concurrency == 0 {
+				concurrency = req.Concurrency
+			}
+			if concurrency == 0 && current.MaxConcurrency != nil {
+				concurrency = *current.MaxConcurrency
+			}
+			existing, err := h.providerAccounts.FindProviderKeyAccount(ctx, base, secrets[i], x.Platform)
 			if err != nil {
 				return err
 			}
@@ -246,7 +299,10 @@ func (h *AccountHandler) addProviderAccounts(ctx context.Context, id int64, req 
 					return nil
 				case 0:
 					out.Status = "linked"
-					return h.providerAccounts.AttachProviderAccount(ctx, id, existing.AccountID)
+					if err := h.providerAccounts.AttachProviderAccount(ctx, id, existing.AccountID); err != nil {
+						return err
+					}
+					return saveChoice(ctx, existing.AccountID)
 				default:
 					return service.ErrProviderAccountElsewhere
 				}
@@ -255,17 +311,29 @@ func (h *AccountHandler) addProviderAccounts(ctx context.Context, id int64, req 
 			if bindings[i] != nil {
 				extra[providerKeyBindingExtraKey] = bindings[i]
 			}
+			accountType, credentials, err := service.ProviderAccountCredentials(base, current.SiteType, x.Platform, secrets[i])
+			if err != nil {
+				return err
+			}
 			probe := false
+			priority := 50
+			if current.AuthMode == service.MatureProviderAuthModeKey {
+				priority = 1
+			}
 			account, err := h.adminService.CreateAccount(ctx, &service.CreateAccountInput{
-				Name: x.Name, Platform: req.Platform, Type: service.AccountTypeAPIKey,
-				Credentials: map[string]any{"api_key": secrets[i], "base_url": base}, Extra: extra,
-				GroupIDs: req.GroupIDs, Priority: 50, Concurrency: concurrency, ProbeEnabled: &probe, SkipDefaultGroupBind: true,
+				Name: x.Name, Platform: x.Platform, Type: accountType, Credentials: credentials, Extra: extra,
+				GroupIDs: groupIDs, Priority: priority, Concurrency: concurrency, ProbeEnabled: &probe,
+				SkipDefaultGroupBind:  current.AuthMode != service.MatureProviderAuthModeKey,
+				SkipMixedChannelCheck: x.ConfirmMixedChannelRisk,
 			})
 			if err != nil {
 				return err
 			}
 			out = providerAccountResult{Index: i, Status: "created", AccountID: account.ID}
-			return h.providerAccounts.AttachProviderAccount(ctx, id, account.ID)
+			if err := h.providerAccounts.AttachProviderAccount(ctx, id, account.ID); err != nil {
+				return err
+			}
+			return saveChoice(ctx, account.ID)
 		})
 		if err != nil {
 			slog.Warn("provider_account_add_failed", "provider_id", id, "index", i, "reason", infraerrors.Reason(err))

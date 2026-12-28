@@ -20,22 +20,27 @@ var ErrProviderAccountElsewhere = infraerrors.Conflict("PROVIDER_ACCOUNT_ELSEWHE
 
 // ProviderMember is an account that shares its provider's concurrency.
 type ProviderMember struct {
-	ProviderID  int64  `json:"-"`
-	AccountID   int64  `json:"id"`
-	Name        string `json:"name"`
-	Platform    string `json:"platform"`
-	Status      string `json:"status"`
-	Schedulable bool   `json:"schedulable"`
-	Concurrency int    `json:"concurrency"`
-	InUse       int    `json:"in_use"`
-	KeyID       string `json:"key_id,omitempty"`
-	RemoteGroup string `json:"remote_group,omitempty"`
+	ProviderID   int64                   `json:"-"`
+	AccountID    int64                   `json:"id"`
+	Name         string                  `json:"name"`
+	Platform     string                  `json:"platform"`
+	Status       string                  `json:"status"`
+	Schedulable  bool                    `json:"schedulable"`
+	Concurrency  int                     `json:"concurrency"`
+	InUse        int                     `json:"in_use"`
+	Priority     int                     `json:"priority"`
+	GroupIDs     []int64                 `json:"group_ids"`
+	ProviderHeld bool                    `json:"provider_held"`
+	Observation  *ProviderKeyObservation `json:"observation,omitempty"`
+	KeyID        string                  `json:"key_id,omitempty"`
+	RemoteGroup  string                  `json:"remote_group,omitempty"`
 }
 
 // ProviderKeyMatch is an account that already uses a submitted key.
 type ProviderKeyMatch struct {
 	AccountID  int64
 	ProviderID int64
+	Platform   string
 }
 
 type ProviderAccountLimit struct {
@@ -54,9 +59,36 @@ type ProviderAccountRepository interface {
 	ListProviderMembers(context.Context, []int64) ([]ProviderMember, error)
 	// ProviderAccountTransaction serializes imports for one provider address.
 	ProviderAccountTransaction(ctx context.Context, providerID int64, baseURL string, fn func(context.Context) error) error
-	FindProviderKeyAccount(ctx context.Context, baseURL, apiKey string) (*ProviderKeyMatch, error)
+	FindProviderKeyAccount(ctx context.Context, baseURL, apiKey, platform string) (*ProviderKeyMatch, error)
+	FindProviderKeyPlatforms(ctx context.Context, baseURL, apiKey string) ([]string, error)
+	ListProviderAccountCandidates(ctx context.Context) ([]ProviderAccountCandidate, error)
+	ListProviderRefreshTargets(ctx context.Context, providerID int64) ([]ProviderRefreshTarget, error)
+	SetProviderAccountChoice(ctx context.Context, accountID int64, group string, rate *float64, keyDigest string) error
+	LockProviderLimitFollowers(ctx context.Context, providerID int64, oldLimit int) ([]int64, error)
 	AttachProviderAccount(ctx context.Context, providerID, accountID int64) error
 	DetachProviderAccount(ctx context.Context, providerID, accountID int64) error
+}
+
+// ProviderAccountCandidate contains only the data needed for address grouping.
+type ProviderAccountCandidate struct {
+	AccountID int64
+	Name      string
+	Platform  string
+	Type      string
+	BaseURL   string
+	ChatURL   string
+	Protocol  string
+}
+
+type ProviderRefreshTarget struct {
+	AccountID       int64
+	ChosenGroup     string
+	ChosenRate      *float64
+	ChoiceKeyDigest string
+}
+
+type ProviderKeyRefreshRepository interface {
+	SaveProviderKeyRefresh(ctx context.Context, provider *MatureProvider, siteType string, observations map[int64]ProviderKeyObservation, failureReason string) (*MatureProvider, error)
 }
 
 type ProviderLimitReader interface {

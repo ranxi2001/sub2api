@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Wei-Shaw/sub2api/internal/domain"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -20,9 +21,11 @@ import (
 // ChannelHandler handles admin channel management
 type ChannelHandler struct {
 	providerLimitsChanged func(context.Context)
+	providerLimitUpdate   func(context.Context, service.MatureProviderRepository, int64, service.MatureProviderInput) (*service.MatureProvider, error)
 	profitJobs            providerProfitJobs
 	profitReports         profitReportCache
 	providerCancel        context.CancelFunc
+	providerKeyAccess     atomic.Pointer[providerKeyDependencies]
 	providerWG            sync.WaitGroup
 	providerEncryptor     service.SecretEncryptor
 	providerClient        *http.Client

@@ -21,6 +21,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/migrations"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 )
@@ -48,24 +49,34 @@ func matureProviderDatabase(t *testing.T) *sql.DB {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	require.NoError(t, db.Ping())
-	schema := fmt.Sprintf("mature_%d", time.Now().UnixNano())
-	_, err = db.Exec(`CREATE SCHEMA ` + schema)
+	database := "mature_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	_, err = db.Exec(`CREATE DATABASE ` + database)
 	require.NoError(t, err)
-	t.Cleanup(func() { _, _ = db.Exec(`DROP SCHEMA ` + schema + ` CASCADE`) })
-	isolatedDSN := dsn + " search_path=" + schema
+	t.Cleanup(func() {
+		_, err := db.Exec(`DROP DATABASE ` + database)
+		require.NoError(t, err)
+	})
+	isolatedDSN := dsn + " dbname=" + database
 	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
 		parsed, err := url.Parse(dsn)
 		require.NoError(t, err)
-		query := parsed.Query()
-		query.Set("search_path", schema)
-		parsed.RawQuery = query.Encode()
+		parsed.Path = "/" + database
 		isolatedDSN = parsed.String()
 	}
 	isolated, err := sql.Open("postgres", isolatedDSN)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = isolated.Close() })
-	// The frozen baseline has no provider schema; it still reaches the HTTP
-	// assertion and fails as 404, rather than failing fixture setup.
+
+	// Preserve replay checks for the original additive catalog migrations.
+	// Exercise them in a separate schema so their journal is not mistaken for
+	// the canonical migration history used by the API checks below.
+	replay, err := isolated.Begin()
+	require.NoError(t, err)
+	defer func() { _ = replay.Rollback() }()
+	_, err = replay.Exec("CREATE SCHEMA provider_catalog_replay")
+	require.NoError(t, err)
+	_, err = replay.Exec("SET LOCAL search_path = provider_catalog_replay")
+	require.NoError(t, err)
 	entries, err := migrations.FS.ReadDir(".")
 	require.NoError(t, err)
 	for _, f := range entries {
@@ -73,11 +84,14 @@ func matureProviderDatabase(t *testing.T) *sql.DB {
 			raw, e := migrations.FS.ReadFile(f.Name())
 			require.NoError(t, e)
 			for i := 0; i < 2; i++ {
-				_, e = isolated.Exec(string(raw))
+				_, e = replay.Exec(string(raw))
 				require.NoError(t, e, "additive migration must support replay")
 			}
 		}
 	}
+	require.NoError(t, replay.Rollback())
+	// Catalog deletion and refresh now consult the shared account schema.
+	require.NoError(t, repository.ApplyMigrations(t.Context(), isolated))
 	return isolated
 }
 

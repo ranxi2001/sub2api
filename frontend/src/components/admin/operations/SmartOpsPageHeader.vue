@@ -8,7 +8,7 @@
           </h1>
           <slot name="badges" />
         </div>
-        <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">{{ description }}</p>
+        <p v-if="description" class="mt-2 text-sm text-gray-500 dark:text-gray-400">{{ description }}</p>
       </div>
       <div v-if="$slots.actions" class="flex min-w-0 flex-wrap items-center gap-2">
         <slot name="actions" />
@@ -21,5 +21,5 @@
 <script setup lang="ts">
 import SmartOpsNav from '@/components/admin/operations/SmartOpsNav.vue'
 
-defineProps<{ title: string; description: string }>()
+defineProps<{ title: string; description?: string }>()
 </script>

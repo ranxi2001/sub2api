@@ -3,7 +3,7 @@
     <form id="provider-form" class="space-y-5" data-testid="provider-save" novalidate @submit.prevent="save">
       <p v-if="error" role="alert" class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/50 dark:text-red-300">{{ error }}</p>
 
-      <fieldset>
+      <fieldset v-if="draft.auth_mode !== 'key'">
         <legend class="input-label">{{ t('matureProviders.siteType') }}</legend>
         <div class="grid grid-cols-2 gap-2">
           <label v-for="site in sites" :key="site.value" class="choice" :class="draft.site_type === site.value && 'choice-on'"><input v-model="draft.site_type" type="radio" name="site" :value="site.value" class="sr-only" />{{ site.label }}</label>
@@ -25,15 +25,19 @@
           <input id="provider-limit" v-model="limit" data-testid="provider-limit" class="input tabular-nums" :class="shown.limit && 'input-error'" inputmode="numeric" autocomplete="off" :placeholder="t('matureProviders.unlimited')" />
           <p v-if="shown.limit" class="input-error-text">{{ shown.limit }}</p>
         </div>
-        <p class="input-hint !mt-0 sm:col-span-2">{{ t('matureProviders.limitHelp') }}</p>
+        <p class="input-hint !mt-0 sm:col-span-2">{{ t('matureProviders.connect.limitHelp') }}</p>
       </div>
 
-      <fieldset class="space-y-4 border-t border-gray-100 pt-5 dark:border-dark-700">
-        <legend class="float-left mb-4 w-full font-medium text-gray-900 dark:text-gray-100">{{ t('matureProviders.signIn') }}<span class="ml-2 text-sm font-normal text-gray-500 dark:text-gray-400">{{ t('matureProviders.signInWhy') }}</span></legend>
+      <details ref="more" class="group border-t border-gray-100 pt-4 dark:border-dark-700">
+        <summary class="flex cursor-pointer list-none items-center gap-1 text-sm font-medium text-gray-700 dark:text-gray-200"><Icon name="chevronRight" size="sm" class="transition-transform group-open:rotate-90 motion-reduce:transition-none" />{{ t('matureProviders.more') }}</summary>
+      <fieldset v-if="draft.auth_mode !== 'key'" class="mt-4 space-y-4">
+        <legend class="font-medium">
+          {{ t(draft.auth_mode === 'key_probe' ? 'matureProviders.keyProbeNote' : 'matureProviders.connect.loginBalance') }}
+        </legend>
+        <button type="button" class="btn btn-secondary btn-sm" :disabled="saving" @click="switchConfirm = true">{{ t('matureProviders.connect.switchToKey') }}</button>
         <div class="clear-both grid gap-2" :class="modes.length === 3 ? 'grid-cols-3' : 'grid-cols-2'">
           <label v-for="mode in modes" :key="mode" class="choice" :class="draft.auth_mode === mode && 'choice-on'"><input v-model="draft.auth_mode" type="radio" name="auth" :value="mode" class="sr-only" />{{ t(`matureProviders.mode.${mode}`) }}</label>
         </div>
-        <p v-if="draft.auth_mode === 'key_probe'" class="input-hint">{{ t('matureProviders.keyProbeNote') }}</p>
         <div v-if="draft.auth_mode === 'password'">
           <label class="input-label" for="provider-account">{{ t('matureProviders.login') }}</label>
           <input id="provider-account" v-model="draft.account" class="input" :class="shown.account && 'input-error'" autocomplete="off" maxlength="320" data-testid="provider-account" />
@@ -55,8 +59,6 @@
         </div>
       </fieldset>
 
-      <details ref="more" class="group border-t border-gray-100 pt-4 dark:border-dark-700">
-        <summary class="flex cursor-pointer list-none items-center gap-1 text-sm font-medium text-gray-700 dark:text-gray-200"><Icon name="chevronRight" size="sm" class="transition-transform group-open:rotate-90 motion-reduce:transition-none" />{{ t('matureProviders.more') }}</summary>
         <div class="mt-4 grid gap-4 sm:grid-cols-2">
           <div>
             <label class="input-label" for="provider-threshold">{{ t('matureProviders.threshold') }}</label>
@@ -89,6 +91,7 @@
       </div>
     </template>
   </BaseDialog>
+  <ConfirmDialog :show="switchConfirm" :title="t('matureProviders.connect.switchToKey')" :message="t('matureProviders.connect.switchWarning')" danger @cancel="switchConfirm = false" @confirm="switchToKey" />
 </template>
 
 <script setup lang="ts">
@@ -97,15 +100,17 @@ import { useI18n } from 'vue-i18n'
 import { providerInput, saveProvider, type MatureProvider, type ProviderInput } from '@/api/admin/matureProviders'
 import { providerErrorText } from '@/utils/providerErrors'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import { upstreamRoot } from './providerDisplay'
 import Icon from '@/components/icons/Icon.vue'
 
-const props = defineProps<{ provider: MatureProvider | null }>()
+const props = defineProps<{ provider: MatureProvider }>()
 const emit = defineEmits<{ close: []; saved: [provider: MatureProvider, created: boolean] }>()
 const { t } = useI18n()
 
 const sites = [{ value: 'newapi', label: 'New API' }, { value: 'sub2api', label: 'Sub2API' }] as const
-const blank: ProviderInput = { name: '', site_type: 'newapi', base_url: '', notes: '', cost_multiplier: null, low_balance_threshold: null, suppress_low_balance_alert: false, auth_mode: 'password', account: '', user_id: '' }
-const draft = ref<ProviderInput>(props.provider ? providerInput(props.provider) : { ...blank })
+const draft = ref<ProviderInput>(providerInput(props.provider))
+const switchConfirm = ref(false)
 const text = (value?: number | null) => (value == null ? '' : String(value))
 const limit = ref(text(props.provider?.max_concurrency)), cost = ref(text(props.provider?.cost_multiplier))
 const threshold = ref(text(props.provider?.low_balance_threshold)), interval = ref(text(props.provider?.refresh_interval_seconds || null))
@@ -113,13 +118,21 @@ const credential = ref(''), refreshToken = ref(''), saving = ref(false), error =
 const urlInput = ref<HTMLInputElement>(), more = ref<HTMLDetailsElement>()
 
 const modes = computed(() => (draft.value.site_type === 'sub2api' ? ['password', 'token', 'key_probe'] as const : ['password', 'token'] as const))
-watch(modes, available => { if (!(available as readonly string[]).includes(draft.value.auth_mode)) draft.value.auth_mode = 'token' })
+watch(modes, available => { if (draft.value.auth_mode !== 'key' && !(available as readonly string[]).includes(draft.value.auth_mode)) draft.value.auth_mode = 'token' })
 
 function parsedURL() {
   const raw = draft.value.base_url.trim()
   try { return new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`) } catch { return null }
 }
 function tidyURL() {
+  if (draft.value.auth_mode === 'key') {
+    const root = upstreamRoot(draft.value.base_url)
+    if (root) {
+      draft.value.base_url = root
+      if (!draft.value.name.trim()) draft.value.name = new URL(root).host
+    }
+    return
+  }
   const url = draft.value.base_url.trim() && parsedURL()
   if (!url) return
   // People paste the console page they have open; only the site matters.
@@ -130,7 +143,7 @@ const amount = (value: string) => value.trim() === '' || (Number.isFinite(Number
 const problems = computed(() => {
   const url = parsedURL(), count = limit.value.trim(), seconds = Number(interval.value.trim() || 0)
   return {
-    url: !draft.value.base_url.trim() ? t('matureProviders.urlRequired') : !url || !url.hostname.includes('.') ? t('matureProviders.urlInvalid') : url.protocol !== 'https:' ? t('matureProviders.urlHTTPS') : '',
+    url: !draft.value.base_url.trim() ? t('matureProviders.urlRequired') : draft.value.auth_mode === 'key' ? (upstreamRoot(draft.value.base_url) ? '' : t('matureProviders.urlInvalid')) : !url || !url.hostname.includes('.') ? t('matureProviders.urlInvalid') : url.protocol !== 'https:' ? t('matureProviders.urlHTTPS') : '',
     name: draft.value.name.trim() ? '' : t('matureProviders.nameRequired'),
     // An empty sign-in is fine; half of one is not.
     account: draft.value.auth_mode === 'password' && !draft.value.account.trim() && (credential.value || props.provider?.auth_mode === 'password') ? t('matureProviders.accountRequired') : '',
@@ -143,6 +156,13 @@ const problems = computed(() => {
 const shown = computed<Partial<typeof problems.value>>(() => (submitted.value ? problems.value : {}))
 
 function close() { if (!saving.value) emit('close') }
+function switchToKey() {
+  switchConfirm.value = false
+  draft.value.auth_mode = 'key'
+  credential.value = refreshToken.value = ''
+  if (!interval.value) interval.value = '300'
+  void save()
+}
 async function save() {
   if (saving.value) return
   tidyURL()
@@ -157,7 +177,7 @@ async function save() {
   const input: ProviderInput = { ...draft.value, name: draft.value.name.trim(), max_concurrency: Number(limit.value.trim() || 0), refresh_interval_seconds: Number(interval.value.trim() || 0), cost_multiplier: value(cost.value), low_balance_threshold: value(threshold.value) }
   // Without an account there is nothing to sign in with; the server stores that as an empty token.
   if (input.auth_mode === 'password' && !input.account.trim()) input.auth_mode = 'token'
-  if (input.auth_mode === 'key_probe') { input.account = ''; input.user_id = '' }
+  if (input.auth_mode === 'key_probe' || input.auth_mode === 'key') { input.account = ''; input.user_id = '' }
   else if (credential.value) input[input.auth_mode === 'password' ? 'password' : 'access_token'] = credential.value
   if (refreshToken.value && input.auth_mode === 'token' && input.site_type === 'sub2api') input.refresh_token = refreshToken.value
   saving.value = true
@@ -165,7 +185,7 @@ async function save() {
   catch (e) { error.value = providerErrorText(e, t) }
   finally { saving.value = false }
 }
-onMounted(() => { if (!props.provider) urlInput.value?.focus() })
+onMounted(() => { urlInput.value?.focus() })
 onBeforeUnmount(() => { credential.value = ''; refreshToken.value = '' })
 </script>
 

@@ -977,7 +977,9 @@ func (r *accountRepository) AIOpsRuntime(ctx context.Context, ids []int64) (map[
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := r.sql.QueryContext(ctx, `SELECT a.id,a.concurrency,a.load_factor,a.ai_ops_revision,COALESCE(c.ai_paused,false) FROM accounts a LEFT JOIN ai_ops_controls c ON c.account_id=a.id WHERE a.id=ANY($1) AND a.deleted_at IS NULL`, pq.Array(ids))
+	rows, err := r.sql.QueryContext(ctx, `SELECT a.id,a.concurrency,a.load_factor,a.ai_ops_revision,COALESCE(c.ai_paused,false),
+ COALESCE(a.extra->'provider_hold' <> 'null'::jsonb,false)
+ FROM accounts a LEFT JOIN ai_ops_controls c ON c.account_id=a.id WHERE a.id=ANY($1) AND a.deleted_at IS NULL`, pq.Array(ids))
 	if err != nil {
 		return nil, err
 	}
@@ -986,7 +988,7 @@ func (r *accountRepository) AIOpsRuntime(ctx context.Context, ids []int64) (map[
 		var id int64
 		var v service.AIOpsRuntime
 		var lf sql.NullInt64
-		if err = rows.Scan(&id, &v.Concurrency, &lf, &v.Revision, &v.Paused); err != nil {
+		if err = rows.Scan(&id, &v.Concurrency, &lf, &v.Revision, &v.Paused, &v.ProviderHeld); err != nil {
 			return nil, err
 		}
 		if lf.Valid {

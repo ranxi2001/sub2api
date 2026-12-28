@@ -337,9 +337,8 @@ func (s *OpenAIGatewayService) latestOpenAITurnAccountForGroup(
 	if latest.Platform != selected.Platform || (latest.Type != selected.Type && selected.AuthConnectionID == "") {
 		return nil, denyOpenAITurn("account_binding_changed")
 	}
-	// Independent AI pauses must be checked at the final send boundary as well
-	// as slot acquisition. The normal account admission cache cannot grant
-	// permission after an AI control transaction paused the selected account.
+	// Live pauses must be checked at the final send boundary as well as slot
+	// acquisition. The account admission cache may predate an AI or provider hold.
 	if s != nil && s.accountRepo != nil && (s.schedulerSnapshot == nil || s.schedulerSnapshot.localSnapshotReader == nil) {
 		if guard, ok := s.accountRepo.(interface {
 			AIOpsRuntime(context.Context, []int64) (map[int64]AIOpsRuntime, error)
@@ -351,7 +350,7 @@ func (s *OpenAIGatewayService) latestOpenAITurnAccountForGroup(
 				return nil, denyOpenAITurn("latest_state_unavailable")
 			}
 			control, found := controls[latest.ID]
-			if !found || control.Paused {
+			if !found || control.Paused || control.ProviderHeld {
 				return nil, denyOpenAITurn("account_ineligible")
 			}
 		}

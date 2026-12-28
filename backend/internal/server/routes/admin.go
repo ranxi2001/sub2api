@@ -1189,6 +1189,10 @@ func registerChannelRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		h.Admin.Account.SetMatureProviderCatalog(h.Admin.Channel)
 		h.Admin.Account.StartPoolJobs()
 		admin.GET("/providers/usage", h.Admin.Account.ProviderUsage)
+		admin.POST("/providers/inspect", h.Admin.Account.InspectProvider)
+		admin.GET("/providers/discover", h.Admin.Account.DiscoverProviderAccounts)
+		admin.POST("/providers/:id/accounts/import", h.Admin.Account.ImportProviderAccounts)
+		admin.PUT("/providers/:id/hold", h.Admin.Account.SetProviderHold)
 		admin.POST("/providers/:id/accounts", h.Admin.Account.AddProviderAccounts)
 		admin.DELETE("/providers/:id/accounts/:account_id", h.Admin.Account.RemoveProviderAccount)
 	}

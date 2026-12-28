@@ -2183,12 +2183,13 @@
             v-model.number="form.concurrency"
             type="number"
             inputmode="numeric"
-            min="1"
+            min="0"
             step="1"
-            placeholder="1"
+            placeholder="0"
             class="input"
-            @blur="form.concurrency = normalizePositiveIntOnBlur(form.concurrency)"
+            @blur="form.concurrency = resolveConcurrency(form.concurrency)"
           />
+          <p class="input-hint">{{ t('admin.accounts.editConcurrencyHint') }}</p>
         </div>
         <div>
           <label class="input-label">{{ t('admin.accounts.loadFactor') }}</label>
@@ -5527,6 +5528,10 @@ const costMultiplier = ref(DEFAULT_ACCOUNT_COST_MULTIPLIER)
 const costMultiplierAutoSync = ref(true)
 const modelWhitelistAutoSync = ref(true)
 
+function resolveConcurrency(value: NumericInputValue): number {
+  return Math.trunc(resolveNonNegativeNumberInput(value, 0))
+}
+
 const form = reactive({
   name: '',
   notes: '',
@@ -7066,7 +7071,7 @@ const handleSubmit = async () => {
       updatePayload.expires_at = 0
     }
     // 数值字段允许清空编辑（清空后展示淡色默认占位 1），提交时统一归一化
-    updatePayload.concurrency = resolvePositiveIntInput(form.concurrency, 1)
+    updatePayload.concurrency = resolveConcurrency(form.concurrency)
     updatePayload.priority = resolvePositiveIntInput(form.priority, 1)
     updatePayload.rate_multiplier = resolveNonNegativeNumberInput(form.rate_multiplier, 1)
     // load_factor: 空值/NaN/0/负数 时发送 0（后端约定 <= 0 = 清除）

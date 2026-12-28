@@ -258,13 +258,13 @@ async function check() {
     if (order.status === 'pending' && !payment.value && !qrFailed.value && !paused.value) void loadCheckout()
     if (order.status === 'paid' && !paid.value) {
       paid.value = true
-      if (paused.value || disposed) return
+      // Finish crediting even if the user just left the page or stopped polling.
       order = await catfk.check(trade.value, true)
     }
     if (order.status === 'redeemed') {
       credited.value = order.amount
       forgetTrade()
-      if (!disposed) void auth.refreshUser().catch(() => undefined)
+      void auth.refreshUser().catch(() => undefined)
       return
     }
   } catch {

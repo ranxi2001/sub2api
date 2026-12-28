@@ -1,25 +1,29 @@
 <template>
   <AppLayout>
     <div class="min-w-0 space-y-5">
-      <SmartOpsPageHeader :title="t('channelConfig.title')" :description="t('channelConfig.description')">
-        <template #badges><NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.channelConfig" :user-id="auth.user?.id" /></template>
+      <SmartOpsPageHeader :title="t('channelConfig.title')">
+        <template #badges><NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.upstreamConnect" :user-id="auth.user?.id" /></template>
         <template #actions>
-          <button class="btn btn-secondary" :disabled="loading || syncing" @click="refresh"><Icon name="refresh" size="sm" :class="{ 'animate-spin': loading || syncing }" />{{ t('common.refresh') }}</button>
-          <button class="btn btn-primary" @click="edit()"><Icon name="plus" size="sm" />{{ t('channelConfig.create') }}</button>
+          <button class="btn btn-secondary" :disabled="!upstreams || refreshingUpstreams" @click="refreshUpstreams"><Icon name="refresh" size="sm" :class="{ 'animate-spin': refreshingUpstreams }" />{{ t('common.refresh') }}</button>
+          <button class="btn btn-primary" data-testid="connect-new-upstream" :disabled="!upstreams" @click="upstreams?.openNew?.()"><Icon name="plus" size="sm" />{{ t('matureProviders.connect.add') }}</button>
         </template>
       </SmartOpsPageHeader>
-      <div class="grid gap-3 tabular-nums sm:grid-cols-3 lg:gap-5">
-        <StatCard :title="t('channelConfig.total')" :value="total ?? '—'" :icon="channelIcon" />
-        <StatCard :title="t('channelConfig.linked')" :value="linked?.length ?? '—'" :icon="linkIcon" icon-variant="success" />
-        <StatCard :title="t('channelConfig.alerts')" :value="alerts ?? '—'" :icon="alertIcon" icon-variant="warning" />
-      </div>
-      <MatureProvidersPanel @changed="loadProviders" />
-      <section class="card min-w-0 overflow-hidden" data-testid="channel-directory">
+      <MatureProvidersPanel ref="upstreams" @changed="upstreamsChanged" />
+      <details ref="other" class="group space-y-4" @toggle="openOther">
+        <summary class="card flex cursor-pointer list-none flex-wrap items-center gap-2 p-4">
+          <Icon name="chevronRight" size="sm" class="group-open:rotate-90" />
+          <span class="font-medium">{{ t('matureProviders.connect.other') }}</span>
+          <span class="text-sm text-gray-500 dark:text-gray-400">{{ t('matureProviders.connect.otherSections') }}</span>
+        </summary>
+      <section v-if="otherLoaded" ref="directory" class="card min-w-0 scroll-mt-4 overflow-hidden" data-testid="channel-directory">
         <div class="flex flex-wrap items-center justify-between gap-3 p-5">
           <h2 class="text-lg font-semibold">{{ t('channelConfig.directory') }}</h2>
-          <div class="relative w-full sm:w-72">
+          <div class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <button class="btn btn-secondary btn-sm" type="button" @click="edit()">{{ t('channelConfig.create') }}</button>
+            <div class="relative min-w-0 flex-1 sm:w-72">
             <Icon name="search" size="md" class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input v-model="search" type="search" class="input w-full pl-10" :placeholder="t('upstreamEntities.search')" :aria-label="t('upstreamEntities.search')" />
+            </div>
           </div>
         </div>
         <p v-if="!syncing && (!providers || !balances)" role="alert" class="px-5 pb-3 text-sm text-amber-700 dark:text-amber-400">{{ t('channelConfig.partial') }}</p>
@@ -28,7 +32,7 @@
             <div class="flex items-center gap-3">
               <span class="hidden rounded-xl bg-primary-50 p-2 text-primary-600 dark:bg-primary-900/30 dark:text-primary-400 md:inline-flex"><Icon name="server" /></span>
               <div class="min-w-0">
-                <button class="block max-w-56 truncate font-semibold hover:text-primary-600" :title="row.name" @click="edit(row)">{{ row.name }}</button>
+                <button :id="`upstream-channel-${row.id}`" class="block max-w-56 scroll-mt-4 truncate font-semibold hover:text-primary-600" :title="row.name" @click="edit(row)">{{ row.name }}</button>
                 <p class="mt-1 max-w-56 truncate font-mono text-xs text-gray-500 dark:text-gray-400" :title="row.code">#{{ row.id }} · {{ row.code }}</p>
                 <p v-if="row.remark" class="mt-1 max-w-56 truncate text-xs text-gray-500 dark:text-gray-400" :title="row.remark">{{ row.remark }}</p>
               </div>
@@ -72,13 +76,14 @@
           <button v-for="tool in tools" :key="tool" class="btn btn-secondary btn-sm" @click="open(tool)">{{ t(`channelConfig.${tool}`) }}</button>
         </div>
       </section>
-      <section ref="rules" class="channel-rules card min-w-0 scroll-mt-4 p-5" @keydown.capture="navigateRules">
+      <section v-if="otherLoaded" ref="rules" class="channel-rules card min-w-0 scroll-mt-4 p-5" @keydown.capture="navigateRules">
         <div v-if="channelId || accountId" class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-primary-50 px-4 py-2 text-sm dark:bg-primary-900/20">
           <span class="font-medium">{{ scopeName }} <span v-if="accountId">{{ t('profitOps.account') }} #{{ accountId }}</span></span>
           <button class="text-primary-600 hover:underline dark:text-primary-400" @click="scopeRules()">{{ t('channelConfig.reset') }}</button>
         </div>
         <AccountOpsView :key="`${channelId}:${accountId}:${membershipVersion}`" embedded :channel-id="channelId" :account-id="accountId" />
       </section>
+      </details>
       <BaseDialog v-if="panel" :show="true" :title="panelTitle" :width="wide ? 'extra-wide' : 'normal'" @close="close">
         <div class="space-y-4 text-sm">
           <p v-if="error" role="alert" class="text-red-600 dark:text-red-400">{{ error }}</p>
@@ -150,7 +155,6 @@ import { watchDebounced } from '@vueuse/core'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
-import StatCard from '@/components/common/StatCard.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
@@ -175,8 +179,6 @@ const UpstreamAnalytics = defineAsyncComponent(() => import('@/components/admin/
 const { t } = useI18n()
 const route = useRoute(), router = useRouter(), auth = useAuthStore()
 const channelIcon = () => h(Icon, { name: 'server', size: 'lg' })
-const linkIcon = () => h(Icon, { name: 'link', size: 'lg' })
-const alertIcon = () => h(Icon, { name: 'bell', size: 'lg' })
 const columns = computed(() => [
   { key: 'name', label: t('channelConfig.channel') },
   { key: 'members', label: t('upstreamEntities.members'), class: 'text-right' },
@@ -185,7 +187,7 @@ const columns = computed(() => [
   { key: 'actions', label: t('upstreamEntities.actions'), class: 'text-right' }
 ])
 const channels = ref<UpstreamChannel[]>([])
-const total = ref<number>(), matches = ref(0), page = ref(1), search = ref('')
+const matches = ref(0), page = ref(1), search = ref('')
 const loading = ref(true), failed = ref(false), syncing = ref(true)
 let request = 0
 async function loadDirectory(next = 1): Promise<void> {
@@ -199,7 +201,6 @@ async function loadDirectory(next = 1): Promise<void> {
     channels.value = result.items
     matches.value = result.total
     page.value = next
-    if (!query) total.value = result.total
   } catch {
     if (sequence !== request) return
     failed.value = true
@@ -219,7 +220,6 @@ function balanceState(provider: ProfitProvider) {
   if (!wallet || wallet.status !== 'connected' || wallet.metrics.balance == null || wallet.low_balance_threshold == null || wallet.suppress_low_balance_alert) return 'unknown'
   return wallet.metrics.balance < wallet.low_balance_threshold ? 'low' : 'normal'
 }
-const alerts = computed(() => balances.value ? linked.value?.filter(provider => balanceState(provider) === 'low').length : undefined)
 const rows = computed(() => channels.value.map(channel => {
   const links = linked.value?.filter(provider => provider.channel_id === channel.id) ?? []
   const states = links.map(balanceState)
@@ -252,7 +252,6 @@ async function loadProviders() {
 }
 function refresh() {
   void loadDirectory(page.value)
-  if (search.value.trim()) void listUpstreamChannels().then(result => { total.value = result.total }).catch(() => { total.value = undefined })
   void loadProviders()
 }
 
@@ -395,12 +394,47 @@ function navigateRules(event: KeyboardEvent) {
   target?.click()
   target?.focus()
 }
-function locate() {
-  if (route.query.pool_id) open('pools')
-  else if (route.query.panel === 'accounts') rules.value?.scrollIntoView?.({ block: 'start' })
+const upstreams = ref<{ openNew: () => void; refreshAll: () => Promise<void> }>()
+const refreshingUpstreams = ref(false)
+const other = ref<HTMLDetailsElement>()
+const directory = ref<HTMLElement>()
+const otherLoaded = ref(false)
+function openOther() {
+  if (!other.value?.open || otherLoaded.value) return
+  otherLoaded.value = true
+  refresh()
 }
-onMounted(() => { refresh(); locate() })
-watch(() => [route.query.panel, route.query.pool_id], locate, { flush: 'post' })
+function upstreamsChanged() {
+  if (otherLoaded.value) void loadProviders()
+}
+async function refreshUpstreams() {
+  if (refreshingUpstreams.value) return
+  refreshingUpstreams.value = true
+  try { await upstreams.value?.refreshAll?.() }
+  finally { refreshingUpstreams.value = false }
+}
+async function locate() {
+  const query = route.query
+  if (query.panel !== 'accounts' && query.panel !== 'channels' && !query.channel_id && !query.account_id && !query.pool_id) return
+  if (other.value) other.value.open = true
+  openOther()
+  await nextTick()
+  if (query.pool_id) {
+    directory.value?.scrollIntoView?.({ block: 'start' })
+    open('pools')
+  } else if (query.panel === 'accounts' || query.account_id) rules.value?.scrollIntoView?.({ block: 'start' })
+  else scrollDirectory()
+}
+function scrollDirectory() {
+  const target = channelId.value ? document.getElementById(`upstream-channel-${channelId.value}`) : null
+  const section = target ?? directory.value
+  section?.scrollIntoView?.({ block: 'start' })
+}
+watch(channels, () => {
+  if (route.query.panel === 'channels' && channelId.value && !route.query.pool_id) scrollDirectory()
+}, { flush: 'post' })
+onMounted(() => { void locate() })
+watch(() => [route.query.panel, route.query.pool_id, route.query.channel_id, route.query.account_id], locate, { flush: 'post' })
 </script>
 
 <style scoped>

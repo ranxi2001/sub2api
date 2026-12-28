@@ -26,6 +26,7 @@ import (
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
+	"github.com/Wei-Shaw/sub2api/internal/util/urlvalidator"
 	"github.com/google/uuid"
 	"github.com/tidwall/gjson"
 	"golang.org/x/sync/errgroup"
@@ -854,11 +855,12 @@ func upstreamBillingProbeURL(baseURL string, includeGroup bool) string {
 // complete body was read; statusCode and header are kept whenever the
 // upstream answered at all.
 type upstreamBillingProbeHTTPResult struct {
-	statusCode int
-	header     http.Header
-	body       []byte
-	failure    string
-	timedOut   bool
+	statusCode     int
+	header         http.Header
+	body           []byte
+	failure        string
+	timedOut       bool
+	addressBlocked bool
 }
 
 func (s *UpstreamBillingProbeService) fetchUpstreamProbeBody(
@@ -883,15 +885,20 @@ func (s *UpstreamBillingProbeService) fetchUpstreamProbeBody(
 	reqCtx := WithHTTPUpstreamProfile(req.Context(), profile)
 	req = req.WithContext(WithHTTPUpstreamRedirectsDisabled(reqCtx))
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Authorization", "Bearer "+target.apiKey)
-	account.ApplyHeaderOverridesWithContext(req.Context(), req.Header)
+	if target.apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+target.apiKey)
+		account.ApplyHeaderOverridesWithContext(req.Context(), req.Header)
+	}
 	var tlsProfile *tlsfingerprint.Profile
 	if s.accountTestService.tlsFPProfileService != nil {
 		tlsProfile = s.accountTestService.tlsFPProfileService.ResolveTLSProfile(account)
 	}
 	resp, err := s.accountTestService.httpUpstream.DoWithTLS(req, target.proxyURL, account.ID, account.Concurrency, tlsProfile)
 	if err != nil {
-		return upstreamBillingProbeHTTPResult{failure: "request_failed", timedOut: errors.Is(err, context.DeadlineExceeded)}
+		return upstreamBillingProbeHTTPResult{
+			failure: "request_failed", timedOut: errors.Is(err, context.DeadlineExceeded),
+			addressBlocked: errors.Is(err, urlvalidator.ErrResolvedIPBlocked),
+		}
 	}
 	if resp == nil || resp.Body == nil {
 		return upstreamBillingProbeHTTPResult{failure: "empty_response"}
