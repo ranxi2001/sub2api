@@ -16,8 +16,10 @@ WITH group_spend AS (
  SELECT user_id, spent, tie_end, CASE WHEN spent*2 < mean_spend THEN 0 WHEN spent < mean_spend THEN 1
    WHEN spent < 2*mean_spend THEN 2 ELSE 3 END AS bucket FROM population
 ), ranked AS (
- SELECT user_id, spent, bucket, tie_end, row_number() OVER (ORDER BY spent DESC,user_id) AS r
- FROM binned WHERE spent >= $3::numeric ORDER BY spent DESC,user_id LIMIT $4
+ SELECT user_id, spent, bucket, tie_end, u.restrict_public_groups, row_number() OVER (ORDER BY spent DESC,user_id) AS r
+ FROM binned JOIN users u ON u.id=user_id
+ WHERE u.role='user' AND u.status='active' AND u.deleted_at IS NULL AND u.subsite_id IS NULL
+   AND spent >= $3::numeric ORDER BY spent DESC,user_id LIMIT $4
 ), fractions AS (
  -- Both curves share rank 1/5/N weights of 1, 1/2 and 1/10 (N>5).
  SELECT ranked.*,
@@ -57,9 +59,8 @@ WITH group_spend AS (
    b.g*b.cost*10000*f.den AS numerator,
    b.cost*10000*f.den+(b.g-b.cost)*b.cap::numeric*f.num AS denominator
  FROM fractions f
- JOIN users u ON u.id=f.user_id AND u.role='user' AND u.status='active' AND u.deleted_at IS NULL AND u.subsite_id IS NULL
- JOIN pricing_basis b ON ((NOT b.is_exclusive AND NOT u.restrict_public_groups) OR EXISTS (
-   SELECT 1 FROM user_allowed_groups a WHERE a.user_id=u.id AND a.group_id=b.group_id))
+ JOIN pricing_basis b ON ((NOT b.is_exclusive AND NOT f.restrict_public_groups) OR EXISTS (
+   SELECT 1 FROM user_allowed_groups a WHERE a.user_id=f.user_id AND a.group_id=b.group_id))
  LEFT JOIN group_spend gs ON gs.user_id=f.user_id AND gs.group_id=b.group_id
  LEFT JOIN user_group_rate_multipliers m ON m.group_id=b.group_id AND m.user_id=f.user_id
  LEFT JOIN usage_discount_grants d ON d.user_id=f.user_id AND d.group_id=b.group_id AND d.base_rate=b.g
