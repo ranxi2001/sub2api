@@ -691,7 +691,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	// a later bridge/ctx_pool account retry.
 	ingressReader := openAIWSGetIngressReader(c, clientConn)
 	ingressReader.setWaitFrameMode(false)
-	forceHTTPBridge := account.Platform == PlatformGrok ||
+	forceHTTPBridge := (hooks != nil && hooks.ForceHTTPBridge) || account.Platform == PlatformGrok ||
 		(s.pluginManager != nil && s.pluginManager.ShouldRouteOpenAIOAuth(account))
 	fallbackHTTPBridgeReason := ""
 	// The adaptive bridge serves accounts whose transport decision is a
@@ -1311,6 +1311,15 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	var bridgeWarmup openAIWSHTTPWarmup
 	readClientMessage := func(nextTurn int) ([]byte, error) {
 		idleTimeout := s.openAIWSIngressInterTurnIdleTimeout()
+		if hooks != nil && !hooks.BridgeDeadline.IsZero() && forceHTTPBridge {
+			remaining := time.Until(hooks.BridgeDeadline)
+			if remaining <= 0 {
+				return nil, clientReader.closeAndJoin(coderws.StatusNormalClosure, "websocket lifetime reached", context.DeadlineExceeded)
+			}
+			if idleTimeout <= 0 || remaining < idleTimeout {
+				idleTimeout = remaining
+			}
+		}
 		readCtx := ctx
 		if idleTimeout > 0 {
 			var cancel context.CancelFunc
@@ -1893,6 +1902,19 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			}
 			if err := preflightFollowupPayload(turn+1, nextClientMessage); err != nil {
 				return err
+			}
+			// Only hand off an unsent frame. Account-bound sessions retain their
+			// existing owner and all history stays subject to the replay budget.
+			if hooks != nil && hooks.DispatchBridgeTurn != nil && account.IsOpenAI() && !smartStrict && !initial.preservesHistory() && !s.preserveOpenAIAgentHistory(nextClientMessage) && gjson.ValidBytes(nextClientMessage) {
+				next, err := portableBridgeFrame(nextClientMessage, ingressSessionOriginalModel, bridgeLastResponseID, bridgeAccountFailoverInput, bridgeAccountFailoverTools, historyLost, bridgeIdentity.conflicts(openAIWSBridgeFrameIdentity(c, nextClientMessage)))
+				if err != nil {
+					return err
+				}
+				if next != nil {
+					c.Request.Header.Del(openAIWSTurnStateHeader)
+					hooks.DispatchBridgeTurn(next, turnArrivedAt)
+					return nil
+				}
 			}
 			nextPayload, parseErr := parseClientPayload(turn+1, nextClientMessage)
 			if parseErr != nil {

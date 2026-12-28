@@ -431,6 +431,17 @@ func TestAcquireOpenAIWSIngressLease(t *testing.T) {
 	})
 }
 
+func TestAcquireOpenAIWSUserIngressLeaseUsesDisjointLeaseIdentity(t *testing.T) {
+	cache := &ingressLeaseCacheForTest{acquireIngressResult: true, refreshIngressResult: true}
+	lease, ok, err := NewConcurrencyService(cache).AcquireOpenAIWSUserIngressLease(context.Background(), 42, 2)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.NotNil(t, lease)
+	lease.Release()
+	require.Equal(t, 1, cache.acquireIngressCalls)
+	require.Equal(t, 1, cache.releaseIngressCalls)
+}
+
 func TestOpenAIWSIngressLeaseRefreshLoss(t *testing.T) {
 	t.Run("missing lease is lost immediately", func(t *testing.T) {
 		cache := &ingressLeaseCacheForTest{refreshIngressResult: false}
