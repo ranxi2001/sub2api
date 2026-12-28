@@ -1381,7 +1381,8 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 	}
 
 	// Process SSE stream
-	if account.OpenAIRequestProxyEnabled() || s.openaiGatewayService != nil && s.openaiGatewayService.codexTicketChatHeld(account.ID) {
+	_, handlerTiming := c.Request.Context().Value(accountTestStartKey{}).(time.Time)
+	if handlerTiming || account.OpenAIRequestProxyEnabled() || s.openaiGatewayService != nil && s.openaiGatewayService.codexTicketChatHeld(account.ID) {
 		return s.processOpenAIStream(accountTestResponseContext(c, resp), resp.Body)
 	}
 	return s.processOpenAIStream(accountTextProbeContext(c, resp), resp.Body)
@@ -3714,10 +3715,11 @@ func (s *AccountTestService) processOpenAIStream(c *gin.Context, body io.Reader)
 				if strings.TrimSpace(text) == "" {
 					text = itemText.String()
 				}
-				if !accountTestContent(c, text) {
-					return s.finishEmptyTextStream(c, responsesNoTextError)
+				if accountTestContent(c, text) {
+					s.sendEvent(c, TestEvent{Type: "content", Text: text})
+				} else if c.GetBool(accountTestRequireTextKey) {
+					return s.sendErrorAndEnd(c, responsesNoTextError)
 				}
-				s.sendEvent(c, TestEvent{Type: "content", Text: text})
 			}
 			s.sendEvent(c, TestEvent{Type: "test_complete", Success: true})
 			return nil
