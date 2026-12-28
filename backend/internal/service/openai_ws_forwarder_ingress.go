@@ -1905,7 +1905,13 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			}
 			// Only hand off an unsent frame. Account-bound sessions retain their
 			// existing owner and all history stays subject to the replay budget.
-			if hooks != nil && hooks.DispatchBridgeTurn != nil && account.IsOpenAIApiKey() && !smartStrict && !initial.preservesHistory() && !s.preserveOpenAIAgentHistory(nextClientMessage) && gjson.ValidBytes(nextClientMessage) {
+			// A non-stored plaintext continuation needs this connection's terminal
+			// output and tool proofs. Flattening the failover history would lose
+			// the response anchor before the HTTP send gate can verify them.
+			plaintextRepair := agentRecovery != nil && gjson.GetBytes(nextClientMessage, "store").Type == gjson.False &&
+				gjson.GetBytes(nextClientMessage, "previous_response_id").String() != "" &&
+				!s.openAILegacyCompatibility() && s.settingService != nil && s.settingService.IsOpenAI409OmitEncryptedHistoryEnabled(ctx)
+			if hooks != nil && hooks.DispatchBridgeTurn != nil && !plaintextRepair && account.IsOpenAIApiKey() && !smartStrict && !initial.preservesHistory() && !s.preserveOpenAIAgentHistory(nextClientMessage) && gjson.ValidBytes(nextClientMessage) {
 				next, err := portableBridgeFrame(nextClientMessage, ingressSessionOriginalModel, bridgeLastResponseID, bridgeAccountFailoverInput, bridgeAccountFailoverTools, historyLost, bridgeIdentity.conflicts(openAIWSBridgeFrameIdentity(c, nextClientMessage)))
 				if err != nil {
 					return err
