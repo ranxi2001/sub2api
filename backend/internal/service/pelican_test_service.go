@@ -13,7 +13,12 @@ import (
 // Thinking counts toward max_tokens and cannot be turned off on Claude Opus 5.5,
 // so the connection probe's 1024 tokens could run out before any text. 32000 fits
 // the output limit of every Claude 4 and later model.
-const pelicanClaudeMaxTokens = 32000
+const (
+	pelicanClaudeMaxTokens             = 32000
+	pelicanClaudeChatExtendedMaxTokens = 64000
+	pelicanClaude35MaxTokens           = 8192
+	pelicanClaude30MaxTokens           = 4096
+)
 
 type pelicanTestContextKey struct{}
 
@@ -27,6 +32,7 @@ type pelicanTestOptions struct {
 	reasoningEffort       string
 	testChannel           string
 	observeOnly           bool
+	nonPelicanProbe       bool
 }
 
 func withPelicanTestOptions(ctx context.Context, options pelicanTestOptions) context.Context {
@@ -85,12 +91,126 @@ func pelicanTestRequested(c *gin.Context) bool {
 	return ok
 }
 
+func isPelicanBenchmarkRun(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	options, ok := pelicanTestOptionsFromContext(ctx)
+	if !ok || options.observeOnly || options.nonPelicanProbe {
+		return false
+	}
+	if isQualityObservation(ctx) || modelTraceRequested(ctx) || isCialloRequest(ctx) ||
+		lowCostProbe(ctx) || isOAuth429Execution(ctx) {
+		return false
+	}
+	probe, _ := ctx.Value(aiOpsRecoveryProbeKey{}).(bool)
+	return !probe
+}
+
+// pelicanClaudeChatMaxTokens returns an explicit output token budget for Claude
+// models routed over OpenAI-compatible Chat Completions so upstreams do not fall
+// back to a small default shared between thinking and HTML/SVG output. Non-Claude
+// models return 0 so provider-specific defaults remain untouched.
+func pelicanClaudeChatMaxTokens(modelID string, configuredMax int64) int {
+	id := normalizePelicanClaudeModelID(modelID)
+	if !strings.HasPrefix(id, "claude-") {
+		return 0
+	}
+	limit := pelicanClaudeMaxTokens
+	switch {
+	case strings.HasPrefix(id, "claude-instant"):
+		limit = pelicanClaude30MaxTokens
+	case id == "claude-mythos-preview" || strings.HasPrefix(id, "claude-mythos-preview-"):
+		limit = pelicanClaudeChatExtendedMaxTokens
+	default:
+		if major, minor, ok := parsePelicanClaudeVersion(strings.TrimPrefix(id, "claude-")); ok {
+			switch {
+			case major <= 2:
+				limit = pelicanClaude30MaxTokens
+			case major == 3:
+				if (minor == 5 || minor == 7) && !strings.Contains(id, "20240620") {
+					limit = pelicanClaude35MaxTokens
+				} else {
+					limit = pelicanClaude30MaxTokens
+				}
+			case major == 4:
+				if minor >= 5 {
+					limit = pelicanClaudeChatExtendedMaxTokens
+				}
+			case major >= 5:
+				limit = pelicanClaudeChatExtendedMaxTokens
+			}
+		}
+	}
+	if configuredMax > 0 && configuredMax < int64(limit) {
+		limit = int(configuredMax)
+	}
+	return limit
+}
+
+func normalizePelicanClaudeModelID(modelID string) string {
+	id := strings.ToLower(strings.TrimSpace(modelID))
+	if slash := strings.LastIndexByte(id, '/'); slash >= 0 {
+		id = strings.TrimSpace(id[slash+1:])
+	}
+	id = strings.TrimPrefix(id, "models/")
+	if colon := strings.IndexByte(id, ':'); colon >= 0 {
+		id = id[:colon]
+	}
+	for _, prefix := range []string{"us.", "eu.", "apac.", "jp.", "au.", "us-gov.", "global."} {
+		id = strings.TrimPrefix(id, prefix)
+	}
+	id = strings.TrimPrefix(id, "anthropic.")
+	id = strings.TrimSuffix(id, "-thinking")
+	return id
+}
+
+func parsePelicanClaudeVersion(rest string) (int, int, bool) {
+	for _, tier := range []string{"opus-", "sonnet-", "haiku-", "fable-", "mythos-"} {
+		if strings.HasPrefix(rest, tier) {
+			rest = strings.TrimPrefix(rest, tier)
+			break
+		}
+	}
+	major, tail, ok := readPelicanVersionPart(rest, 2)
+	if !ok {
+		return 0, 0, false
+	}
+	if len(tail) > 1 && (tail[0] == '-' || tail[0] == '.') {
+		if minor, afterMinor, minorOK := readPelicanVersionPart(tail[1:], 2); minorOK &&
+			(afterMinor == "" || afterMinor[0] == '-' || afterMinor[0] == '@' || afterMinor[0] == '.') {
+			return major, minor, true
+		}
+	}
+	return major, 0, true
+}
+
+func readPelicanVersionPart(s string, maxDigits int) (int, string, bool) {
+	digits := 0
+	val := 0
+	for digits < len(s) && s[digits] >= '0' && s[digits] <= '9' {
+		if digits >= maxDigits {
+			return 0, "", false
+		}
+		val = val*10 + int(s[digits]-'0')
+		digits++
+	}
+	if digits == 0 {
+		return 0, "", false
+	}
+	return val, s[digits:], true
+}
+
 func createPelicanClaudePayload(modelID, prompt, reasoningEffort string) (map[string]any, error) {
 	payload, err := createTestPayload(modelID)
 	if err != nil {
 		return nil, err
 	}
-	payload["max_tokens"] = pelicanClaudeMaxTokens
+	maxTokens := pelicanClaudeMaxTokens
+	if chatLimit := pelicanClaudeChatMaxTokens(modelID, 0); chatLimit > 0 && chatLimit < maxTokens {
+		maxTokens = chatLimit
+	}
+	payload["max_tokens"] = maxTokens
 	if effort := pelicanClaudeEffort(modelID, reasoningEffort); effort != "" {
 		payload["output_config"] = map[string]any{"effort": effort}
 		if claude.SupportsAdaptiveThinking(modelID) {
@@ -136,6 +256,35 @@ func pelicanClaudeStopFailure(stopReason, category string) string {
 		return pelicanErrRefused
 	}
 	return ""
+}
+
+func pelicanChatFinishFailure(finishReason string) string {
+	switch strings.ToLower(strings.TrimSpace(finishReason)) {
+	case "length", "max_tokens":
+		return pelicanErrMaxTokens
+	case "content_filter", "refusal":
+		return pelicanErrRefused
+	default:
+		return ""
+	}
+}
+
+func pelicanResponsesIncompleteFailure(reason string, refused bool) string {
+	if refused || strings.EqualFold(strings.TrimSpace(reason), "content_filter") {
+		return pelicanErrRefused
+	}
+	return pelicanErrMaxTokens
+}
+
+func pelicanGeminiFinishFailure(finishReason string) string {
+	switch strings.ToUpper(strings.TrimSpace(finishReason)) {
+	case "MAX_TOKENS":
+		return pelicanErrMaxTokens
+	case "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY":
+		return pelicanErrRefused
+	default:
+		return ""
+	}
 }
 
 func createPelicanOpenAIPayload(modelID string, isOAuth bool, prompt, reasoningEffort string) map[string]any {

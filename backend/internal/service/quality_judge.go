@@ -244,6 +244,7 @@ func parseQualityJudgment(output string) (*QualityJudgment, error) {
 func (s *AccountTestService) runQualityJudgeRequest(ctx context.Context, accountID int64, model, prompt string) (string, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	ctx = withPelicanTestOptions(ctx, pelicanTestOptions{nonPelicanProbe: true})
 	w := &pelicanRecorder{ResponseRecorder: httptest.NewRecorder(), cancel: cancel}
 	c, _ := gin.CreateTestContext(w)
 	c.Request = (&http.Request{Header: make(http.Header)}).WithContext(ctx)
