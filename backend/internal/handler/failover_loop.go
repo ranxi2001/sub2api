@@ -462,12 +462,6 @@ type requestFailoverStarter interface {
 	StartRequestFailover(c *gin.Context, options service.RequestFailoverOptions)
 }
 
-// writtenOutputSize 返回已写给客户端的字节数，不含等待期间的心跳。
-// 只发过心跳的请求仍可以换号。
-func writtenOutputSize(c *gin.Context) int {
-	return service.OpenAICompactKeepaliveAdjustedWrittenSize(c)
-}
-
 // sleepWithContext 等待指定时长，返回 false 表示 context 已取消。
 func sleepWithContext(ctx context.Context, d time.Duration) bool {
 	if d <= 0 {

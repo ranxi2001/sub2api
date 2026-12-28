@@ -509,17 +509,17 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	var respBody []byte
 	var upstreamMsg string
 	var completeErrorBody bool
-	cancelUpstream := func() {}
 	defer func() {
-		cancelUpstream()
 		if resp != nil && resp.Body != nil {
 			_ = resp.Body.Close()
 		}
 	}()
 	for {
 		upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
+		cancelUpstream := func() {}
 		if clientStream {
 			upstreamCtx, cancelUpstream = context.WithCancel(upstreamCtx)
+			defer cancelUpstream()
 		}
 		upstreamReq, err := s.buildUpstreamRequest(upstreamCtx, c, account, responsesBody, token, true, promptCacheKey, false)
 		releaseUpstreamCtx()

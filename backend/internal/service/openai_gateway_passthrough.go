@@ -139,7 +139,6 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 ) (*OpenAIForwardResult, error) {
 	ctx = withOpenAITransportMode(ctx, "passthrough")
 	requestedModel := reqModel
-	upstreamPassthroughModel := ""
 	// Gateway accounts retain explicit portable mappings even though their
 	// transport uses passthrough. Legacy passthrough keeps its original contract.
 	if account != nil && account.gatewayProtocolSource != nil {
@@ -150,7 +149,6 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 				return nil, fmt.Errorf("set gateway passthrough model: %w", setErr)
 			}
 			body = nextBody
-			upstreamPassthroughModel = mappedModel
 			attemptImageIntentInvalidated = true
 		}
 	}
@@ -401,7 +399,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 	var firstTokenMs *int
 	var clientDisconnected bool
 	responseID := ""
-	upstreamPassthroughModel = ""
+	var upstreamPassthroughModel string
 	imageCount := 0
 	var imageOutputSizes []string
 	for {
@@ -563,11 +561,10 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 				return nil, handleOpenAIHTTPPhaseError(c, account, phaseErr)
 			}
 			if handleErr != nil {
-				if retryBody, fallbackModel, retry := s.applyOpenAIPassthroughCompactFallbackFromSignal(
+				if retryBody, _, retry := s.applyOpenAIPassthroughCompactFallbackFromSignal(
 					c, account, requestedModel, body, handleErr, compactModelFallbackRetried, resp,
 				); retry {
 					body = retryBody
-					upstreamPassthroughModel = fallbackModel
 					compactModelFallbackRetried = true
 					continue
 				}
@@ -616,11 +613,10 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 					_ = resp.Body.Close()
 					return metered.result(c, resp, reqModel, upstreamPassthroughModel, "", extractOpenAIServiceTierFromBody(body), reasoningEffort, startTime), handleErr
 				}
-				if retryBody, fallbackModel, retry := s.applyOpenAIPassthroughCompactFallbackFromSignal(
+				if retryBody, _, retry := s.applyOpenAIPassthroughCompactFallbackFromSignal(
 					c, account, requestedModel, body, handleErr, compactModelFallbackRetried, resp,
 				); retry {
 					body = retryBody
-					upstreamPassthroughModel = fallbackModel
 					compactModelFallbackRetried = true
 					continue
 				}
@@ -2176,7 +2172,6 @@ func rewriteOpenAIStreamFailedErrorMessage(payload []byte, message string) ([]by
 	return updated, changed
 }
 
-
 func openAIStreamFailedEventShouldFailover(payload []byte, message string) bool {
 	// Invalid request history does not become valid by rotating accounts.
 	if isOpenAIInvalidEncryptedContentSSE(payload, "response.failed") {
@@ -3121,17 +3116,17 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithImage(
 						s.handleOpenAIStreamTerminalAccountSideEffects(c, account, dataBytes, failedMessage, resp.Header, mappedModel)
 						bareErrorAccountSideEffectsPending = false
 					}
-				if !outputStarted && !cyberHit && !sawBareError {
-					if status, errType, errMsg, matched := applyOpenAIStreamFailedErrorPassthroughRule(c, account.Platform, dataBytes, failedMessage); matched {
-						// 命中透传规则也要记录 ops 上游错误事件（对齐 CC/Messages 与
-						// antigravity 先例），否则透传命中的 failed 在监控中不可见。
-						s.recordOpenAIStreamUpstreamError(c, account, true, upstreamRequestID, "http_error", dataBytes, failedMessage)
-						stopKeepalive()
-						MarkResponseCommitted(c)
-						writeOpenAIJSONOrCommittedSSEError(c, status, errType, errMsg)
-						return resultWithUsage(), fmt.Errorf("upstream response failed: passthrough rule matched message=%s", errMsg)
+					if !outputStarted && !cyberHit && !sawBareError {
+						if status, errType, errMsg, matched := applyOpenAIStreamFailedErrorPassthroughRule(c, account.Platform, dataBytes, failedMessage); matched {
+							// 命中透传规则也要记录 ops 上游错误事件（对齐 CC/Messages 与
+							// antigravity 先例），否则透传命中的 failed 在监控中不可见。
+							s.recordOpenAIStreamUpstreamError(c, account, true, upstreamRequestID, "http_error", dataBytes, failedMessage)
+							stopKeepalive()
+							MarkResponseCommitted(c)
+							writeOpenAIJSONOrCommittedSSEError(c, status, errType, errMsg)
+							return resultWithUsage(), fmt.Errorf("upstream response failed: passthrough rule matched message=%s", errMsg)
+						}
 					}
-				}
 				}
 				forceFlushFailedEvent = true
 				upstreamTerminal.observe(dataBytes, eventType)

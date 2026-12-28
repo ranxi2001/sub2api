@@ -306,6 +306,7 @@ var precomputedClaudeCodeTemplates = func() []precomputedPromptTemplate {
 	}
 	return out
 }()
+
 // isClaudeCodeBackgroundStatePrompt 识别后台会话的状态分类请求（实测 2.1.351，X-App: cli-bg）。
 // 该请求不带计费归因块，也没有身份 prose；提示词之后有时还跟一个补充规则块。
 func isClaudeCodeBackgroundStatePrompt(systemEntries []any) bool {

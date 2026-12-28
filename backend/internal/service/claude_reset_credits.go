@@ -93,7 +93,7 @@ func NewClaudeResetCreditService(accounts AccountRepository, tokens *ClaudeToken
 		// Never forward OAuth credentials across redirects, even to another public host.
 		isolated := *client
 		isolated.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-		return isolated.Do(req)
+		return isolated.Do(req) //nolint:gosec // G704: fetchBlock uses the fixed HTTPS claudeResetUsageURL, validates resolved IPs and forbids redirects.
 	}
 	return s
 }

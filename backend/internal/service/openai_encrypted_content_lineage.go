@@ -26,13 +26,13 @@ const openAIWSFallbackReasonInvalidEncryptedContent = "invalid_encrypted_content
 // openAIWSIngressSessionHashContextKey 在 gin context 中携带 ingress 会话哈希，
 // 供 HTTP bridge turn 内的 lineage 记录复用同一会话键。
 const openAIWSIngressSessionHashContextKey = "openai_ws_ingress_session_hash"
+
 // openAIInvalidEncryptedItemIDPattern 匹配上游 invalid_encrypted_content 报错中点名的
 // 具体条目 ID，例如：
 //
 //	"The encrypted content for item cmp_123 could not be verified."
 //	"The encrypted content for item 'rs_456' could not be verified."
 var openAIInvalidEncryptedItemIDPattern = regexp.MustCompile(`(?i)\bfor\s+item(?:(?:_id|\s+id)\b)?(?:\s*[:=]\s*|\s+)["']?([a-zA-Z0-9][a-zA-Z0-9_-]*)["']?`)
-
 
 // openAIStreamInvalidEncryptedContentContextKey 标记本次上游流内出现过
 // invalid_encrypted_content 拒绝（error / response.failed 事件）。流内拒绝发生时
@@ -546,6 +546,7 @@ func (s *OpenAIGatewayService) markOpenAIWSInvalidEncryptedContentLineageFromPay
 	)
 	logOpenAIWSModeInfo("%s account_id=%d turn=%d digests=%d", logKey, accountID, turn, len(digests))
 }
+
 // stripSessionInvalidEncryptedContentLogged 对 payload 执行会话失效密文剥离并
 // 输出观测日志（logKey / logKey+"_skip"），返回（可能已替换的）payload 与剥离
 // 项数；未命中或剥离失败时原样返回。
