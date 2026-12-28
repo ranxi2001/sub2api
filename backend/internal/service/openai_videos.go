@@ -206,7 +206,9 @@ func ParseOpenAIVideoRequest(contentType string, body []byte) (GrokMediaRequestI
 		return info, fmt.Errorf("seconds must be a positive integer")
 	}
 	info.DurationSeconds = int(seconds)
-	info.Resolution = openAIVideoResolution(fields["resolution"], fields["resolution_name"], info.Size)
+	// This tier is for quoting only. ForwardOpenAIVideo preserves the client's
+	// resolution (including its absence) in the request body.
+	info.Resolution = openAIVideoResolution(info.Model, fields["resolution"], fields["resolution_name"], info.Size)
 	if strings.Contains(strings.ToLower(info.Model), "seedance") {
 		info.Resolution, err = seedanceVideoResolution(info.Model, fields["resolution"], fields["resolution_name"], info.Size)
 		if err != nil {
@@ -283,17 +285,11 @@ func parseOpenAIVideoNestedImages(name string, value gjson.Result, info *GrokMed
 	return nil
 }
 
-func openAIVideoResolution(values ...string) string {
-	tier := VideoBillingResolution480P
+func openAIVideoResolution(model string, values ...string) string {
+	// Prefer the explicit resolution over aliases and inferred dimensions.
 	for _, value := range values {
 		if candidate, ok := LookupVideoBillingResolution(value); ok {
-			switch candidate {
-			case VideoBillingResolution1080P:
-				return candidate
-			case VideoBillingResolution720P:
-				tier = candidate
-			}
-			continue
+			return candidate
 		}
 		width, height, ok := strings.Cut(strings.ToLower(strings.TrimSpace(value)), "x")
 		if !ok {
@@ -301,17 +297,24 @@ func openAIVideoResolution(values ...string) string {
 		}
 		w, widthErr := strconv.Atoi(width)
 		h, heightErr := strconv.Atoi(height)
-		if widthErr != nil || heightErr != nil {
+		if widthErr != nil || heightErr != nil || min(w, h) <= 0 {
 			continue
 		}
 		switch {
 		case min(w, h) >= 1080:
 			return VideoBillingResolution1080P
 		case min(w, h) >= 720:
-			tier = VideoBillingResolution720P
+			return VideoBillingResolution720P
+		default:
+			return VideoBillingResolution480P
 		}
 	}
-	return tier
+	switch strings.ToLower(model) {
+	case "kling-4.0", "muse-video-2.0":
+		return VideoBillingResolution720P
+	default:
+		return VideoBillingResolution480P
+	}
 }
 
 // Seedance compatible providers default to 720p. Explicit fields agree; a
