@@ -38,7 +38,7 @@ func TestGatewayAnthropicMediaHandlers(t *testing.T) {
 					{"webp", "data:image/webp;base64,c3ludGhldGlj", "image", "base64"},
 					{"pdf", "data:application/pdf;base64,c3ludGhldGlj", "document", "base64"},
 					{"plain", "data:text/plain;base64,c3ludGhldGlj", "document", "text"},
-					{"url", "https://example.invalid/private.png", "", ""},
+					{"url", "https://example.invalid/private.png", "image", "url"},
 					{"video", "data:video/mp4;base64,cHJpdmF0ZQ==", "reject", ""},
 					{"audio", "data:audio/mpeg;base64,cHJpdmF0ZQ==", "reject", ""},
 					{"unknown", "data:application/octet-stream;base64,cHJpdmF0ZQ==", "reject", ""},
@@ -115,13 +115,16 @@ func TestGatewayAnthropicMediaHandlers(t *testing.T) {
 						require.Equal(t, http.StatusOK, recorder.Code)
 						require.Len(t, upstream.bodies, 1)
 						blocks := gjson.GetBytes(upstream.bodies[0], "messages.0.content").Array()
-						if tc.blockType == "" {
-							require.Len(t, blocks, 1) // preserve the legacy URL omission
+						if field == "file" && tc.sourceType == "url" {
+							require.Len(t, blocks, 1)
 						} else {
 							require.Len(t, blocks, 2)
 							require.Equal(t, tc.blockType, blocks[1].Get("type").String())
 							require.Equal(t, tc.sourceType, blocks[1].Get("source.type").String())
-							if tc.sourceType == "text" {
+							switch tc.sourceType {
+							case "url":
+								require.Equal(t, tc.uri, blocks[1].Get("source.url").String())
+							case "text":
 								require.Equal(t, "synthetic", blocks[1].Get("source.data").String())
 							}
 						}

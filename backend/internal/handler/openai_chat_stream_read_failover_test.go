@@ -63,7 +63,7 @@ func TestOpenAIChatStreamReadErrorBeforeOutputSwitchesAccount(t *testing.T) {
 func TestOpenAIMessagesStreamReadErrorBeforeContentSwitchesAccount(t *testing.T) {
 	for name, delay := range map[string]time.Duration{"nothing written": 0, "ping only": 2300 * time.Millisecond} {
 		t.Run(name, func(t *testing.T) {
-			rec, upstream := serveStreamReadFailover(t, "/v1/messages", 2, preContentHandlerCreated, delay, chatStreamPeerReset)
+			rec, upstream := serveStreamReadFailover(t, "/v1/messages", 2, preContentHandlerCreated, delay, chatStreamReadFailure)
 
 			body := rec.Body.String()
 			require.Equal(t, 2, upstream.calls(), "body: %q", body)
@@ -72,6 +72,28 @@ func TestOpenAIMessagesStreamReadErrorBeforeContentSwitchesAccount(t *testing.T)
 			require.Contains(t, body, "answer from second account")
 			require.Contains(t, body, "event: message_stop")
 			require.NotContains(t, body, "event: error")
+		})
+	}
+}
+
+func TestOpenAIMessagesStreamReadErrorPeerResetDoesNotSwitchAccount(t *testing.T) {
+	for name, delay := range map[string]time.Duration{"nothing written": 0, "ping only": 2300 * time.Millisecond} {
+		t.Run(name, func(t *testing.T) {
+			rec, upstream := serveStreamReadFailover(t, "/v1/messages", 2, preContentHandlerCreated, delay, chatStreamPeerReset)
+			body := rec.Body.String()
+			require.Equal(t, 1, upstream.calls(), "body: %q", body)
+			require.NotContains(t, body, "answer from second account")
+			payload := body
+			if delay > 0 {
+				require.True(t, strings.HasPrefix(body, "event: ping\n"), "body: %q", body)
+				_, after, found := strings.Cut(body, "event: error\ndata: ")
+				require.True(t, found, "body: %q", body)
+				payload = after
+			} else {
+				require.Equal(t, http.StatusBadGateway, rec.Code)
+			}
+			require.Equal(t, service.OpenAIUpstreamHTTP2StreamErrorCode, gjson.Get(payload, "error.code").String())
+			require.Equal(t, "INTERNAL_ERROR", gjson.Get(payload, "error.reset_reason").String())
 		})
 	}
 }
