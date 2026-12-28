@@ -209,6 +209,7 @@ func TestDeepseekToolsPersistedBilling(t *testing.T) {
 				require.InDelta(t, charged, actual, 1e-10)
 				var balance, quota, canonical string
 				require.NoError(t, db.QueryRowContext(ctx, "SELECT balance::text FROM users WHERE id=$1", user.ID).Scan(&balance))
+				FlushBillingKeyQuota(t, db)
 				require.NoError(t, db.QueryRowContext(ctx, "SELECT quota_used::text FROM api_keys WHERE id=$1", key.ID).Scan(&quota))
 				require.NoError(t, db.QueryRowContext(ctx, "SELECT canonical_actual_cost::text FROM usage_billing_quotes WHERE request_id=$1 AND api_key_id=$2", requestID, key.ID).Scan(&canonical))
 				require.Equal(t, fmt.Sprintf("%.8f", 100-charged), balance)

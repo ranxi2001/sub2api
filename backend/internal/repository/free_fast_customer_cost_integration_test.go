@@ -105,6 +105,7 @@ func TestFreeFastCustomerCostDurableReplay(t *testing.T) {
 	require.JSONEq(t, snapshot, saved)
 	var balance, quota string
 	require.NoError(t, repo.db.QueryRowContext(ctx, "SELECT balance::text FROM users WHERE id=$1", cmd.UserID).Scan(&balance))
+	FlushBillingKeyQuota(t, repo.db)
 	require.NoError(t, repo.db.QueryRowContext(ctx, "SELECT quota_used::text FROM api_keys WHERE id=$1", cmd.APIKeyID).Scan(&quota))
 	require.Equal(t, "99.99900400", balance)
 	require.Equal(t, "0.00099600", quota)
@@ -154,6 +155,7 @@ func TestFreeFastCustomerCostCachePersistence(t *testing.T) {
 	require.InDelta(t, .2704005, stored.TotalCost, 1e-10)
 	require.InDelta(t, .04536475, stored.ActualCost, 1e-10)
 	var quota string
+	FlushBillingKeyQuota(t, repo.db)
 	require.NoError(t, repo.db.QueryRowContext(ctx, "SELECT quota_used::text FROM api_keys WHERE id=$1", cmd.APIKeyID).Scan(&quota))
 	require.Equal(t, "0.04536475", quota, "display cache prices cannot change or repeat the command")
 }
@@ -179,6 +181,7 @@ func TestFreeUltrafastCustomerCostDurableReplay(t *testing.T) {
 	require.JSONEq(t, snapshot, saved)
 	var balance, quota string
 	require.NoError(t, repo.db.QueryRowContext(ctx, "SELECT balance::text FROM users WHERE id=$1", cmd.UserID).Scan(&balance))
+	FlushBillingKeyQuota(t, repo.db)
 	require.NoError(t, repo.db.QueryRowContext(ctx, "SELECT quota_used::text FROM api_keys WHERE id=$1", cmd.APIKeyID).Scan(&quota))
 	require.Equal(t, "99.99900400", balance)
 	require.Equal(t, "0.00099600", quota)
@@ -202,6 +205,7 @@ func TestAccountProbePenaltyDurableReplay(t *testing.T) {
 	}
 	var balance, quota string
 	require.NoError(t, repo.db.QueryRowContext(ctx, "SELECT balance::text FROM users WHERE id=$1", cmd.UserID).Scan(&balance))
+	FlushBillingKeyQuota(t, repo.db)
 	require.NoError(t, repo.db.QueryRowContext(ctx, "SELECT quota_used::text FROM api_keys WHERE id=$1", cmd.APIKeyID).Scan(&quota))
 	require.Equal(t, "99.99900000", balance)
 	require.Equal(t, "0.00100000", quota)

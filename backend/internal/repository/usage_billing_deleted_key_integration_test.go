@@ -112,7 +112,7 @@ func TestUsageBillingRepositoryApply_SettlesSoftDeletedAPIKey(t *testing.T) {
 					require.NoError(t, err)
 					require.NotNil(t, first)
 					require.True(t, first.Applied)
-					require.Equal(t, limits.quota && !deleted, first.APIKeyQuotaExhausted)
+					require.False(t, first.APIKeyQuotaExhausted)
 					second, err := repo.Apply(ctx, cmd)
 					require.NoError(t, err)
 					require.NotNil(t, second)
@@ -134,6 +134,7 @@ func TestUsageBillingRepositoryApply_SettlesSoftDeletedAPIKey(t *testing.T) {
 					}
 					require.InDelta(t, expectedBalance, balance, 1e-8)
 
+					FlushBillingKeyQuota(t, integrationDB)
 					var quotaUsed, usage5h, usage1d, usage7d float64
 					var keyAfter, statusAfter string
 					var deletedAfter sql.NullTime

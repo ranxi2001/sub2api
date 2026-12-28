@@ -54,7 +54,7 @@ func TestUsageBillingRepositoryApply_DeduplicatesBalanceBilling(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, result1)
 	require.True(t, result1.Applied)
-	require.True(t, result1.APIKeyQuotaExhausted)
+	require.False(t, result1.APIKeyQuotaExhausted)
 
 	result2, err := repo.Apply(ctx, cmd)
 	require.NoError(t, err)
@@ -65,6 +65,7 @@ func TestUsageBillingRepositoryApply_DeduplicatesBalanceBilling(t *testing.T) {
 	require.NoError(t, integrationDB.QueryRowContext(ctx, "SELECT balance FROM users WHERE id = $1", user.ID).Scan(&balance))
 	require.InDelta(t, 98.75, balance, 0.000001)
 
+	FlushBillingKeyQuota(t, integrationDB)
 	var quotaUsed float64
 	require.NoError(t, integrationDB.QueryRowContext(ctx, "SELECT quota_used FROM api_keys WHERE id = $1", apiKey.ID).Scan(&quotaUsed))
 	require.InDelta(t, 1.25, quotaUsed, 0.000001)
@@ -209,6 +210,7 @@ func TestUsageBillingRepositoryApply_DeletedAPIKeyStillBillsBalance(t *testing.T
 	require.NoError(t, integrationDB.QueryRowContext(ctx, "SELECT balance FROM users WHERE id = $1", user.ID).Scan(&balance))
 	require.InDelta(t, 98.75, balance, 0.000001)
 
+	FlushBillingKeyQuota(t, integrationDB)
 	var quotaUsed, usage5h float64
 	require.NoError(t, integrationDB.QueryRowContext(ctx, "SELECT quota_used, usage_5h FROM api_keys WHERE id = $1", apiKey.ID).Scan(&quotaUsed, &usage5h))
 	require.InDelta(t, 0, quotaUsed, 0.000001)

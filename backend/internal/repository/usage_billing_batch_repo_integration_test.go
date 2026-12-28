@@ -124,6 +124,7 @@ func readBatchBillingState(t *testing.T, ctx context.Context, f batchBillingFixt
 		require.NoError(t, integrationDB.QueryRowContext(ctx, query, args...).Scan(dst))
 	}
 	q(&s.balance, "SELECT balance::text FROM users WHERE id = $1", f.userID)
+	FlushBillingKeyQuota(t, integrationDB)
 	q(&s.keyAUsed, "SELECT quota_used::text FROM api_keys WHERE id = $1", f.keyA)
 	q(&s.keyAStatus, "SELECT status FROM api_keys WHERE id = $1", f.keyA)
 	q(&s.keyAUsage5h, "SELECT usage_5h::text FROM api_keys WHERE id = $1", f.keyA)

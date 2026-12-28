@@ -131,6 +131,7 @@ func TestBalanceSettlementRollbackAndPoisonIsolation(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, batch.Deferred)
 	var balance, quota, platform float64
+	FlushBillingKeyQuota(t, db)
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT balance,
         (SELECT quota_used FROM api_keys WHERE id=$2),
         (SELECT daily_usage_usd FROM usage_platform_quota_totals),

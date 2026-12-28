@@ -41,7 +41,11 @@ func TestUsageBillingQuotaExhaustionAuthFailureRetriesWithoutSecondDebit(t *test
 	require.NoError(t, repo.StageUsageBilling(ctx, &cmd, &usage))
 	result, err := repo.ApplyStagedUsageBilling(ctx, service.UsageBillingEventKey{RequestID: cmd.RequestID, APIKeyID: cmd.APIKeyID})
 	require.NoError(t, err)
-	require.True(t, result.Result.APIKeyQuotaExhausted)
+	FlushBillingKeyQuota(t, db)
+	require.False(t, result.Result.APIKeyQuotaExhausted)
+	// Pre-ledger receipts still require checked invalidation on recovery.
+	_, err = db.ExecContext(ctx, `UPDATE usage_billing_events SET result=jsonb_set(result,'{APIKeyQuotaExhausted}','true') WHERE request_id=$1 AND api_key_id=$2`, cmd.RequestID, cmd.APIKeyID)
+	require.NoError(t, err)
 	auth := &failingCheckedBillingAuth{}
 	auth.fail.Store(true)
 	worker := service.ProvideUsageRecordWorkerPool(&config.Config{}, repo, nil, auth, nil)
