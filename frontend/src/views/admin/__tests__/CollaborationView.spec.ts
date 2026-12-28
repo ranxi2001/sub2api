@@ -28,7 +28,10 @@ let data: Record<string, unknown>
 
 beforeEach(() => {
   vi.resetAllMocks()
+  const usage = { today: { requests: 2, amount: 0.25 }, last_7_days: { requests: 8, amount: 1.75 } }
   data = {
+    '/admin/collaboration/overview': { total_sites: 1, active_sites: 1, pending_sites: 0, ...usage },
+    '/admin/subsites/7/ops-groups': [{ group_id: 8, group_name: 'Original', display_name: 'Local group', sell_multiplier: 1.5, ...usage }],
     [teamPath]: { teams_enabled: false },
     [sitePath]: { ...initial },
     '/admin/subsites': [{ id: 7, site_name: 'Local', owner_user_id: 1, status: 'active' }],
@@ -58,6 +61,22 @@ async function render() {
 }
 
 describe('admin collaboration settings', () => {
+  it('loads usage on entry and group details only on expansion', async () => {
+    const wrapper = await render()
+    expect(wrapper.get('section').text()).toContain('2 requests · Spend 0.25')
+    expect(client.get).not.toHaveBeenCalledWith('/admin/subsites/7/ops-groups')
+    const button = wrapper.findAll('button').find(b => b.text() === companySites.dashboard.expand)!
+    await button.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('tbody td').map(cell => cell.text())).toEqual([
+      'Original', 'Local group', '1.5', '2 requests · Spend 0.25', '8 requests · Spend 1.75'
+    ])
+    await button.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('tbody').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('loads the subsite endpoint and keeps the fee and domains when toggling the feature', async () => {
     const wrapper = await render()
     const [team, site] = wrapper.findAll<HTMLInputElement>('input[type="checkbox"]')

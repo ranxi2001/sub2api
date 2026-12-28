@@ -6,6 +6,7 @@ import (
 )
 
 type SubsiteOwnerOverride struct {
+	DisplayName    *string  `json:"display_name"`
 	MarkupOverride *float64 `json:"markup_override"`
 	SellMultiplier *float64 `json:"sell_multiplier"`
 }
@@ -17,10 +18,11 @@ type SubsiteOwnerPrice struct {
 }
 
 type SubsiteOwnerGroup struct {
-	GroupID     int64  `json:"group_id"`
-	GroupName   string `json:"group_name"`
-	DisplayName string `json:"display_name"`
-	SubsiteOwnerOverride
+	GroupID        int64    `json:"group_id"`
+	GroupName      string   `json:"group_name"`
+	DisplayName    string   `json:"display_name"`
+	MarkupOverride *float64 `json:"markup_override"`
+	SellMultiplier *float64 `json:"sell_multiplier"`
 	SubsiteOwnerPrice
 }
 
@@ -100,6 +102,8 @@ func (s *SubsiteService) SetOwnerOverride(ctx context.Context, siteID, ownerID, 
 		return SubsiteFieldErrors(map[string]string{"markup_override": "INVALID_RATE"})
 	case override.SellMultiplier != nil && (invalidOwnerRate(*override.SellMultiplier) || *override.SellMultiplier < 0.000001 || *override.SellMultiplier > 100):
 		return SubsiteFieldErrors(map[string]string{"sell_multiplier": "INVALID_RATE"})
+	case override.DisplayName != nil && len([]rune(*override.DisplayName)) > 100:
+		return SubsiteFieldErrors(map[string]string{"display_name": "INVALID_LENGTH"})
 	}
 	store, ok := s.repo.(SubsiteOwnerPricingStore)
 	if !ok {

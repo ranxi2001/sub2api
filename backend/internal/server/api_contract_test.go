@@ -40,6 +40,27 @@ func TestAPIContracts(t *testing.T) {
 		wantJSON   string
 	}{
 		{
+			name:       "GET /api/v1/admin/collaboration/overview",
+			method:     http.MethodGet,
+			path:       "/api/v1/admin/collaboration/overview",
+			wantStatus: http.StatusOK,
+			wantJSON:   `{"code":0,"message":"success","data":{"total_sites":3,"active_sites":1,"pending_sites":2,"today":{"requests":1,"amount":0.25},"last_7_days":{"requests":1,"amount":0.25}}}`,
+		},
+		{
+			name:       "GET /api/v1/admin/collaboration/pending-count",
+			method:     http.MethodGet,
+			path:       "/api/v1/admin/collaboration/pending-count",
+			wantStatus: http.StatusOK,
+			wantJSON:   `{"code":0,"message":"success","data":{"count":2}}`,
+		},
+		{
+			name:       "GET /api/v1/admin/subsites/7/ops-groups",
+			method:     http.MethodGet,
+			path:       "/api/v1/admin/subsites/7/ops-groups",
+			wantStatus: http.StatusOK,
+			wantJSON:   `{"code":0,"message":"success","data":[{"group_id":8,"group_name":"Main","enabled":true,"display_name":"Local","purchase_multiplier":null,"sell_multiplier":1.5,"today":{"requests":0,"amount":0},"last_7_days":{"requests":0,"amount":0}}]}`,
+		},
+		{
 			name:       "GET /api/v1/auth/me",
 			method:     http.MethodGet,
 			path:       "/api/v1/auth/me",
@@ -1895,6 +1916,10 @@ func newContractDeps(t *testing.T) *contractDeps {
 
 	v1Admin := v1.Group("/admin")
 	v1Admin.Use(adminAuth)
+	ops := handler.NewAdminSubsiteHandler(service.NewSubsiteService(contractSubsites{}, nil))
+	v1Admin.GET("/collaboration/overview", ops.OpsOverview)
+	v1Admin.GET("/collaboration/pending-count", ops.PendingCount)
+	v1Admin.GET("/subsites/:id/ops-groups", ops.OpsGroups)
 	v1Admin.GET("/settings", adminSettingHandler.GetSettings)
 	v1Admin.POST("/accounts/bulk-update", adminAccountHandler.BulkUpdate)
 
@@ -3329,3 +3354,17 @@ var (
 	_ service.UsageLogRepository         = (*stubUsageLogRepo)(nil)
 	_ service.SettingRepository          = (*stubSettingRepo)(nil)
 )
+
+type contractSubsites struct{ service.SubsiteRepository }
+
+func (contractSubsites) PendingCount(context.Context) (int64, error) { return 2, nil }
+func (contractSubsites) AdminOpsOverview(context.Context) (*service.AdminSubsiteOpsOverview, error) {
+	usage := service.SubsiteUsageWindow{Requests: 1, Amount: 0.25}
+	return &service.AdminSubsiteOpsOverview{TotalSites: 3, ActiveSites: 1, PendingSites: 2, Today: usage, Last7Days: usage}, nil
+}
+func (contractSubsites) AdminOpsGroups(_ context.Context, id int64) ([]service.AdminSubsiteGroupOps, error) {
+	if id != 7 {
+		return nil, service.ErrSubsiteForbidden
+	}
+	return []service.AdminSubsiteGroupOps{{AdminSubsiteGroup: service.AdminSubsiteGroup{GroupID: 8, GroupName: "Main", Enabled: true, DisplayName: "Local", SellMultiplier: new(1.5)}}}, nil
+}

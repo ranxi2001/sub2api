@@ -134,7 +134,11 @@ func (repo *subsiteRepository) OwnerGroups(ctx context.Context, siteID, ownerID 
 }
 
 func (repo *subsiteRepository) SetOwnerOverride(ctx context.Context, siteID, ownerID, groupID int64, override service.SubsiteOwnerOverride) error {
+	if override.DisplayName != nil && override.MarkupOverride == nil && override.SellMultiplier == nil {
+		return subsiteAffected(repo.db.ExecContext(ctx, `UPDATE subsite_groups sg SET display_name=$4,updated_at=now()
+ FROM subsites s, groups g WHERE `+ownerGroupFilter+` AND s.status='active' AND sg.group_id=$3`, siteID, ownerID, groupID, *override.DisplayName))
+	}
 	return subsiteAffected(repo.db.ExecContext(ctx, `UPDATE subsite_groups sg SET markup_override=$4,
- sell_multiplier=COALESCE($5::numeric,0),purchase_multiplier=0,updated_at=now()
- FROM subsites s, groups g WHERE `+ownerGroupFilter+` AND s.status='active' AND sg.group_id=$3`, siteID, ownerID, groupID, override.MarkupOverride, override.SellMultiplier))
+ sell_multiplier=COALESCE($5::numeric,0),purchase_multiplier=0,display_name=COALESCE($6,sg.display_name),updated_at=now()
+ FROM subsites s, groups g WHERE `+ownerGroupFilter+` AND s.status='active' AND sg.group_id=$3`, siteID, ownerID, groupID, override.MarkupOverride, override.SellMultiplier, override.DisplayName))
 }

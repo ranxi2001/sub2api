@@ -98,6 +98,7 @@
                     >
                       <component :is="child.icon" class="h-4 w-4 flex-shrink-0" />
                       <span>{{ child.label }}</span>
+                      <span v-if="navBadge(child)" class="sidebar-nav-badge" data-testid="sidebar-nav-badge">{{ navBadgeText(child) }}</span>
                     </router-link>
                     <NewFeatureBadge
                       v-if="child.noticeId"
@@ -298,6 +299,7 @@ import { getCustomMenuLabel } from '@/utils/customMenu'
 import { filterSmartOpsSidebar, smartOpsMenuPath } from '@/utils/smartOpsSidebar'
 import { PAOFU_OPS_MENU_ITEMS } from '@/constants/smartOpsMenu'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { apiClient } from '@/api/client'
 import { useSiteColorMode } from '@/composables/useSiteTheme'
 
 interface NavItem {
@@ -363,6 +365,7 @@ const isAdmin = computed(() => authStore.isAdmin)
 // Observers keep their personal pages alongside scoped account management.
 const showCustomerNavigation = computed(() => !isAdmin.value && !appStore.backendModeEnabled)
 const sidebarNavRef = ref<HTMLElement | null>(null)
+const subsitePendingCount = ref(0)
 // Follows the real `dark` class on <html>; main.ts applies the saved choice or the site default.
 const { isDark, toggle: toggleTheme } = useSiteColorMode()
 
@@ -1082,7 +1085,7 @@ const adminNavItems = computed((): NavItem[] => {
       { path: '/admin/ai-ops', label: t('aiOps.title'), icon: SmartOpsIcon, noticeId: NEW_FEATURE_NOTICES.aiOpsCodex, featureFlag: () => authStore.isAdmin },
       { path: '/admin/usage-discount', label: t('usageDiscount.title'), icon: UsageDiscountIcon, noticeId: NEW_FEATURE_NOTICES.usageDiscountPreview, featureFlag: () => authStore.isAdmin && !authStore.isSimpleMode },
       { path: '/admin/load-balancer', label: t('loadBalancer.title'), icon: ServerIcon, noticeId: NEW_FEATURE_NOTICES.loadBalancer },
-      { path: '/admin/collaboration', label: t('companySites.adminTitle'), icon: UsersIcon, noticeId: NEW_FEATURE_NOTICES.companyCollaboration, featureFlag: () => !authStore.isSimpleMode },
+      { path: '/admin/collaboration', label: t('companySites.adminTitle'), icon: UsersIcon, noticeId: NEW_FEATURE_NOTICES.companyCollaboration, featureFlag: () => !authStore.isSimpleMode, badge: () => subsitePendingCount.value },
       { path: '/admin/oauth-apps', label: t('apps.title'), icon: KeyIcon, featureFlag: () => authStore.isAdmin },
       ...PAOFU_OPS_MENU_ITEMS.map((item, index) => ({
         path: item.path, label: t(item.label), section: t('supplierPortal.ops'), keywords: t('supplierPortal.ops'),
@@ -1287,6 +1290,9 @@ onMounted(() => {
   void refreshBatchImageAccess()
   if (isAdmin.value) {
     adminSettingsStore.fetch()
+    void apiClient.get<{ count: number }>('/admin/collaboration/pending-count')
+      .then(({ data }) => { subsitePendingCount.value = data.count })
+      .catch(() => { subsitePendingCount.value = 0 })
   }
   // Restore sidebar scroll position after route change re-mounts the component
   if (appStore.sidebarScrollTop > 0 && sidebarNavRef.value) {

@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick, reactive } from 'vue'
 import { createI18n } from 'vue-i18n'
@@ -13,6 +13,8 @@ import type { User } from '@/types'
 
 const authFixture = vi.hoisted(() => ({ store: null as any }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => authFixture.store }))
+const adminSubsiteApi = vi.hoisted(() => ({ get: vi.fn().mockResolvedValue({ data: { count: 0 } }) }))
+vi.mock('@/api/client', () => ({ apiClient: adminSubsiteApi }))
 
 const smartOpsPaths = ['/admin/lottery', '/admin/auto-config', '/admin/priority-scheduling',
   '/admin/qqbot/overview', '/admin/channel-config', '/admin/profit-operations', '/admin/account-quality', '/admin/controlled-experiments', '/admin/token-guard-v2', '/admin/pelican-tests', '/admin/group-cache-tests']
@@ -55,6 +57,21 @@ describe('SmartOpsNav', () => {
     const wrapper = await mountAt('/admin/lottery')
     expect(hrefs(wrapper)).toContain('/admin/lottery')
     expect(wrapper.find('[aria-current="page"]').text()).toBe('lottery.adminTitle')
+  })
+
+  it('shows a pending badge only when the lightweight count is nonzero', async () => {
+    adminSubsiteApi.get.mockResolvedValueOnce({ data: { count: 0 } })
+    const empty = await mountAt('/admin/account-quality')
+    await flushPromises()
+    expect(empty.find('[data-testid="subsite-pending-badge"]').exists()).toBe(false)
+    empty.unmount()
+
+    adminSubsiteApi.get.mockResolvedValueOnce({ data: { count: 4 } })
+    const pending = await mountAt('/admin/account-quality')
+    await flushPromises()
+    expect(pending.get('[data-testid="subsite-pending-badge"]').text()).toBe('4')
+    expect(adminSubsiteApi.get).toHaveBeenLastCalledWith('/admin/collaboration/pending-count')
+    pending.unmount()
   })
 
   it('keeps the current tab visible when the list changes on a narrow screen', async () => {

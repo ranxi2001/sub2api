@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
 import { nextTick, reactive } from 'vue'
 import { createPinia } from 'pinia'
 import AppSidebar from '../AppSidebar.vue'
@@ -23,6 +23,10 @@ const app = reactive({
   }
 })
 
+const pending = vi.hoisted(() => vi.fn().mockResolvedValue({ data: { count: 0 } }))
+vi.mock('@/api/client', async importOriginal => ({
+  ...await importOriginal<typeof import('@/api/client')>(), apiClient: { get: pending }
+}))
 vi.mock('@/stores/app', () => ({ useAppStore: () => app }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 vi.mock('@/stores', () => ({
@@ -66,6 +70,16 @@ describe('channel navigation', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it('shows the pending review count on the collaboration link', async () => {
+    auth.isSimpleMode = false
+    pending.mockResolvedValueOnce({ data: { count: 3 } })
+    const wrapper = mount(AppSidebar, { global: { plugins: [createPinia()], stubs: { AnnouncementBell: true, RouterLink: RouterLinkStub, FeatureSearch: true } } })
+    await flushPromises()
+    await wrapper.findAll("button").find(button => button.text().includes("accountOps.smartTitle"))!.trigger("click")
+    const link = wrapper.findAllComponents(RouterLinkStub).find(item => item.props('to') === '/admin/collaboration')
+    expect(link?.get('[data-testid="sidebar-nav-badge"]').text()).toBe('3')
   })
 
   it.each([true, false])('honors both public switches independently in simple mode (admin=%s)', async (isAdmin) => {

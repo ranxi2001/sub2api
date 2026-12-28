@@ -40,6 +40,11 @@
           <tbody>
             <tr v-for="group in groups" :key="group.group_id">
               <td>
+                <label class="text-xs text-muted" :for="`subsite-display-name-${group.group_id}`">{{ t('companySites.displayName') }}</label>
+                <div class="mt-1 flex items-center gap-2">
+                  <input :id="`subsite-display-name-${group.group_id}`" v-model="displayNames[group.group_id]" :disabled="locked" maxlength="100" class="input min-w-0" :placeholder="group.group_name" />
+                  <button type="button" class="btn btn-secondary" :disabled="locked || displayNames[group.group_id] === group.display_name" @click="saveDisplayName(group.group_id)">{{ t('common.save') }}</button>
+                </div>
                 <p class="font-medium text-highlighted">{{ group.display_name || group.group_name }}</p>
                 <p v-if="group.display_name && group.display_name !== group.group_name" class="text-xs text-muted">{{ group.group_name }}</p>
               </td>
@@ -86,6 +91,7 @@ import { extractTeamErrorMessage } from '@/utils/teamFormat'
 
 const { t } = useI18n()
 const groups = ref<SubsiteOwnerGroup[]>([])
+const displayNames = ref<Record<number, string>>({})
 const groupsError = ref('')
 const markup = ref<number | ''>('')
 const savedMarkup = ref(0)
@@ -102,10 +108,21 @@ async function loadGroups(id: number) {
   editing.value = null
   try {
     groups.value = await subsitesAPI.groups(id)
+    displayNames.value = Object.fromEntries(groups.value.map(group => [group.group_id, group.display_name || '']))
     groupsError.value = ''
   } catch (error) {
     groupsError.value = extractTeamErrorMessage(error, t('common.error'))
   }
+}
+
+function saveDisplayName(groupId: number) {
+  if (locked.value || !page.site) return
+  const siteId = page.site.id
+  const displayName = displayNames.value[groupId] || ''
+  action(async () => {
+    await subsitesAPI.saveDisplayName(siteId, groupId, displayName)
+    await loadGroups(siteId)
+  })
 }
 
 function toPercent(rate: number) {

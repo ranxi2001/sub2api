@@ -42,7 +42,7 @@ func TestSubsiteCatalogVisibilityBindingAndSalePriceAgree(t *testing.T) {
 	ctx := context.Background()
 	id := int64(9)
 	user := &User{ID: 1, SubsiteID: &id}
-	groups := &siteCatalogGroupRepo{visibilityGroupRepo{groups: []Group{{ID: 5, RateMultiplier: 1}, {ID: 6, RateMultiplier: 1}, {ID: 7, RateMultiplier: 1}}}}
+	groups := &siteCatalogGroupRepo{visibilityGroupRepo{groups: []Group{{ID: 5, Name: "Main", RateMultiplier: 1}, {ID: 6, RateMultiplier: 1}, {ID: 7, RateMultiplier: 1}}}}
 	groups.groups[0].SubsiteDistributable = true
 	groups.groups[1].SubsiteDistributable = true
 	sites := &siteCatalogRepo{status: "active", groups: []SubsiteGroup{
@@ -59,6 +59,12 @@ func TestSubsiteCatalogVisibilityBindingAndSalePriceAgree(t *testing.T) {
 	require.Equal(t, "Local", available[0].Name)
 	require.Equal(t, 1.1, available[0].RateMultiplier)
 	require.Equal(t, 1.0, groups.groups[0].RateMultiplier)
+	sites.groups[0].DisplayName = ""
+	available, err = svc.GetAvailableGroups(ctx, user.ID)
+	require.NoError(t, err)
+	require.Equal(t, "Main", available[0].Name)
+	require.Equal(t, 1.1, available[0].RateMultiplier)
+	sites.groups[0].DisplayName = "Local"
 	visible, restricted, err := svc.GetUserGroupVisibility(ctx, user.ID)
 	require.NoError(t, err)
 	require.True(t, restricted)
@@ -116,7 +122,11 @@ func TestSubsitePlazaUsesLocalPublicAndPersonalPrices(t *testing.T) {
 		}
 		groups = append(groups, g)
 		if id != 9 {
-			repo.groups = append(repo.groups, SubsiteGroup{GroupID: id, Enabled: id != 8, DisplayName: "Local", PricingGroup: group, MarkupOverride: new(0.5)})
+			alias := "Local"
+			if id == 8 {
+				alias = ""
+			}
+			repo.groups = append(repo.groups, SubsiteGroup{GroupID: id, Enabled: id != 8, DisplayName: alias, PricingGroup: group, MarkupOverride: new(0.5)})
 		}
 	}
 	svc := &APIKeyService{userRepo: &visibilityUserRepo{user: user}, subsites: NewSubsiteService(repo, settings)}
@@ -130,6 +140,7 @@ func TestSubsitePlazaUsesLocalPublicAndPersonalPrices(t *testing.T) {
 	require.Equal(t, "Info", desc)
 	require.Equal(t, "Standard", groups[0].I18n["en"].Name)
 	require.Equal(t, 0.08, groups[0].RateMultiplier)
+	require.Equal(t, "Main", groups[0].Name)
 	user.AllowedGroups = []int64{6}
 	visible, rates, err = svc.SubsitePlaza(ctx, 1, groups)
 	require.NoError(t, err)
