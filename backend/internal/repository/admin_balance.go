@@ -3,8 +3,8 @@ package repository
 import (
 	"context"
 
-	"github.com/Wei-Shaw/sub2api/internal/service/adminbalance"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/service/adminbalance"
 )
 
 func (r *userRepository) LockAdminBalance(ctx context.Context, uid int64) error {
