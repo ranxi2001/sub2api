@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -219,8 +220,33 @@ func TestUsageDiscountPreviewUsageCostAndCurve(t *testing.T) {
 	require.Equal(t, .1632, *read()[0].Groups[1].Rate)
 
 	// Only a published revision changes billing. The scheduled refresh must be idempotent.
-	_, err = db.Exec(`UPDATE usage_logs SET created_at=now()-interval '24 hours' WHERE user_id=$1`, whale.ID)
+	today := timezone.StartOfDayInUserLocation(time.Now(), "Asia/Shanghai")
+	yesterday := today.AddDate(0, 0, -1)
+	_, err = db.Exec(`UPDATE usage_logs SET created_at=$1 WHERE user_id=$2`, yesterday, whale.ID)
 	require.NoError(t, err)
+	for _, fixture := range []*service.User{
+		{Email: uuid.NewString() + "@example.com", Role: service.RoleAdmin},
+		{Email: uuid.NewString() + "@example.com", Status: service.StatusDisabled},
+	} {
+		user := mustCreateUser(t, client, fixture)
+		key := mustCreateApiKey(t, client, &service.APIKey{UserID: user.ID, Key: uuid.NewString(), Name: "fixture"})
+		_, err = db.Exec(`INSERT INTO usage_logs(user_id,api_key_id,account_id,group_id,request_id,model,actual_cost,created_at) VALUES($1,$2,$3,$4,$5,'fixture',10,$6)`, user.ID, key.ID, account2.ID, group2.ID, uuid.NewString(), yesterday)
+		require.NoError(t, err)
+	}
+	in.TopN = 1
+	data, err := repo.ReadDiscountPreview(ctx, yesterday, today, in)
+	require.NoError(t, err)
+	var preview struct{ Rows []previewRank }
+	require.NoError(t, json.Unmarshal(data, &preview))
+	require.Len(t, preview.Rows, 1)
+	winner := preview.Rows[0]
+	require.Equal(t, whale.ID, winner.UserID)
+	require.Equal(t, 1, winner.Rank)
+	require.Len(t, winner.Groups, 3)
+	require.Equal(t, group2.ID, winner.Groups[1].GroupID)
+	require.NotNil(t, winner.Groups[1].Rate)
+	require.Equal(t, .1632, *winner.Groups[1].Rate)
+
 	updated.UsageDiscountPreviewInput = in
 	approved, err := repo.SaveDiscountDraft(ctx, updated)
 	require.NoError(t, err)
