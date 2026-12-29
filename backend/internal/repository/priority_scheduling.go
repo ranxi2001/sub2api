@@ -25,7 +25,11 @@ func (r *usageLogRepository) ReadPrioritySchedulingSignals(ctx context.Context, 
 		accountSQL, modelSQL = accountDecisionSQL, modelDecisionSQL
 	}
 	if query.PerModel {
-		performance, err = readModelPerformanceWithSQL(ctx, r.sql, query.AccountIDs, query.Model, query.ErrorWindowMinutes, query.UsageUntil, modelSQL)
+		if query.AnalysisOnly {
+			performance, err = readModelPerformanceWithSQL(ctx, r.sql, query.AccountIDs, query.Model, query.ErrorWindowMinutes, query.UsageUntil, modelSQL)
+		} else {
+			performance, err = readModelPerformance(ctx, r.sql, query.AccountIDs, query.Model, query.ErrorWindowMinutes, query.UsageUntil)
+		}
 	} else {
 		performance, err = readAccountPerformanceWithSQL(ctx, r.sql, query.AccountIDs, query.UsageUntil, accountSQL)
 	}
