@@ -3,10 +3,12 @@ package qqbot
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -15,6 +17,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/lib/pq"
 )
 
 const announcementEvent = "MANUAL_ANNOUNCEMENT"
@@ -27,12 +31,13 @@ var (
 )
 
 type AnnouncementRequest struct {
-	AppID      string   `json:"app_id"`
-	Sandbox    bool     `json:"sandbox"`
-	Groups     []string `json:"groups"`
-	Text       string   `json:"text"`
-	MentionAll bool     `json:"mention_all"`
-	RequestID  string   `json:"request_id"`
+	AppID            string   `json:"app_id"`
+	Sandbox          bool     `json:"sandbox"`
+	Groups           []string `json:"groups"`
+	Text             string   `json:"text"`
+	MentionAll       bool     `json:"mention_all"`
+	MentionMemberIDs []string `json:"mention_member_ids,omitempty"`
+	RequestID        string   `json:"request_id"`
 }
 
 type AnnouncementJob struct {
@@ -67,6 +72,22 @@ func normalizeAnnouncement(req AnnouncementRequest) (AnnouncementRequest, error)
 	if len(req.Groups) < 1 || len(req.Groups) > 100 {
 		return invalid("请明确选择 1～100 个接收公告的群")
 	}
+	if len(req.MentionMemberIDs) > 10 {
+		return invalid("公告最多可提及 10 名成员")
+	}
+	if req.MentionAll && len(req.MentionMemberIDs) > 0 {
+		return invalid("不能同时提及所有人和指定成员")
+	}
+	var members []string
+	for _, id := range req.MentionMemberIDs {
+		if id == "" || len(id) > 128 || strings.ContainsFunc(id, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+			return invalid("提及成员 OpenID 无效")
+		}
+		if !slices.Contains(members, id) {
+			members = append(members, id)
+		}
+	}
+	req.MentionMemberIDs = members
 	req.Groups = slices.Clone(req.Groups)
 	for _, group := range req.Groups {
 		if group == "" || len(group) > 128 || strings.ContainsFunc(group, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
@@ -152,6 +173,10 @@ func (s *Service) SendAnnouncement(ctx context.Context, req AnnouncementRequest)
 		out.Duplicate = true
 		return out, tx.Commit()
 	}
+	// Replays must still resolve after archive retention removes the evidence.
+	if err := req.checkAnnouncementMembers(ctx, tx); err != nil {
+		return out, err
+	}
 	for i, group := range req.Groups {
 		job := AnnouncementJob{ID: randomID(), GroupID: group}
 		_, err = tx.ExecContext(ctx, `INSERT INTO qq_bot_jobs(id,app_id,event_key,event_type,group_id,payload,kind) VALUES($1,$2,$3,$4,$5,$6,'announcement')`, job.ID, c.AppID, fmt.Sprintf("%s%03d", batchKey, i), announcementEvent, group, string(raw))
@@ -162,6 +187,30 @@ func (s *Service) SendAnnouncement(ctx context.Context, req AnnouncementRequest)
 	}
 	return out, tx.Commit()
 }
+
+func (req AnnouncementRequest) checkAnnouncementMembers(ctx context.Context, tx *sql.Tx) error {
+	if len(req.MentionMemberIDs) == 0 {
+		return nil
+	}
+	var group, member string
+	err := tx.QueryRowContext(ctx, `SELECT g.id,m.id
+ FROM unnest($2::text[]) WITH ORDINALITY AS g(id,pos)
+ CROSS JOIN unnest($3::text[]) WITH ORDINALITY AS m(id,pos)
+ WHERE NOT EXISTS (SELECT 1 FROM qq_bot_group_message_archive a
+ WHERE a.app_id=$1 AND a.group_openid=g.id AND a.member_openid=m.id)
+ ORDER BY g.pos,m.pos LIMIT 1`, req.AppID, pq.Array(req.Groups), pq.Array(req.MentionMemberIDs)).Scan(&group, &member)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("%w：群 %s 的归档中未找到成员 %s", ErrAnnouncementInvalid, group, member)
+}
+
+// Keep only the mention list until the normal 24-hour payload cleanup.
+const finishedJobPayload = `CASE WHEN kind='announcement' AND payload ? 'mention_member_ids'
+ THEN jsonb_build_object('mention_member_ids',payload->'mention_member_ids') ELSE '{}'::jsonb END`
 
 func (s *Service) deliverAnnouncement(parent context.Context, c Config, j Job) {
 	if !c.Enabled || c.AppID != j.AppID || !c.allows(j.GroupID) || c.groupPolicy(j.GroupID).DisableNotifications {
@@ -185,6 +234,12 @@ func (s *Service) deliverAnnouncement(parent context.Context, c Config, j Job) {
 	text := req.Text
 	if req.MentionAll {
 		text = "<qqbot-at-everyone />\n" + text
+	} else if len(req.MentionMemberIDs) > 0 {
+		var prefix strings.Builder
+		for _, id := range req.MentionMemberIDs {
+			_, _ = prefix.WriteString(`<qqbot-at-user id="` + html.EscapeString(id) + `" />` + "\n")
+		}
+		text = prefix.String() + text
 	}
 	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
 	defer cancel()

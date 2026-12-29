@@ -368,7 +368,7 @@ func (s *Service) claimJob(ctx context.Context) (Job, error) {
 
 func failDisabledJobs(ctx context.Context, tx *sql.Tx) ([]Job, error) {
 	rows, err := tx.QueryContext(ctx, `WITH finished AS (
- UPDATE qq_bot_jobs SET status='failed',error=$1,finished_at=NOW(),payload='{}' WHERE status='queued'
+ UPDATE qq_bot_jobs SET status='failed',error=$1,finished_at=NOW(),payload=`+finishedJobPayload+` WHERE status='queued'
  RETURNING id,app_id,event_type,group_id,member_id
 ) SELECT id,app_id,event_type,group_id,member_id FROM finished
  WHERE event_type IN ('GROUP_JOIN_REQUEST','GROUP_MEMBER_ADD','GROUP_MEMBER_REMOVE')`, ErrDisabled.Error())
