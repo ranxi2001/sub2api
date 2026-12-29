@@ -3346,17 +3346,17 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithImage(
 			return resultWithUsage(), failover
 		}
 		if errors.Is(err, errOpenAISSEIdle) || errors.Is(err, errOpenAISSEFirstOutput) {
-			// The request was already sent. Silence, even before visible output,
-			// does not authorize replay, account cooldown or a fabricated success.
 			stopKeepalive()
 			if !clientDisconnected {
 				_, writeErr := fmt.Fprint(w, buildOpenAIResponseFailedSSE(responseID, originalModel, createdAtTracker.Value(), nil, "Upstream stream timed out"))
 				if writeErr == nil {
-					if err := FlushGatewayResponse(w); err != nil {
+					if flushErr := FlushGatewayResponse(w); flushErr != nil {
 						clientDisconnected = true
+					} else if errors.Is(err, errOpenAISSEIdle) && !semanticOutputSeen && imageBillingModel == "" && !mediaStreamHasUsage(usage) {
+						documentScanner.Close() // Settle the HTTP phase guard before attributing the stall.
+						s.observeOpenAIPassthroughIdle(ctx, c, account, mappedModel, resp)
 					}
-					// The timeout event is the terminal response. Tell the
-					// handler not to append a second failure event.
+					// The timeout is terminal. Never replay or append another error.
 					MarkResponseCommitted(c)
 					failureDelivered = true
 				}

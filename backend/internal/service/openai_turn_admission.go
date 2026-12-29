@@ -24,9 +24,10 @@ type OpenAITurnAdmissionReader interface {
 // OpenAITurnAdmissionError is a local, PRE-SEND rejection, not an upstream
 // failure. In particular it must not update account/proxy health or cooldown.
 type OpenAITurnAdmissionError struct {
-	Reason             string
-	cause              error
-	initialHTTPForward bool
+	Reason                 string
+	cause                  error
+	initialHTTPForward     bool
+	transientModelCooldown bool
 }
 
 func (e *OpenAITurnAdmissionError) Error() string { return "request admission denied: " + e.Reason }
@@ -76,7 +77,8 @@ func (s *OpenAIGatewayService) invalidateOpenAIWSTurnStateAfterAdmissionFailure(
 	err error,
 ) {
 	var denied *OpenAITurnAdmissionError
-	if !errors.As(err, &denied) || denied == nil || denied.Reason == "latest_state_unavailable" || errors.Is(err, ErrPriorityLatencyUnavailable) {
+	if !errors.As(err, &denied) || denied == nil || denied.transientModelCooldown ||
+		denied.Reason == "latest_state_unavailable" || errors.Is(err, ErrPriorityLatencyUnavailable) {
 		return
 	}
 
@@ -497,7 +499,9 @@ func (s *OpenAIGatewayService) admitOpenAITurnWithGroup(
 		return nil, denyOpenAITurn(reason)
 	}
 	if s.getOpenAIAccountModelTransientState().isBlocked(latest.ID, openAIAccountModelTransientModel(outboundModel), time.Now()) {
-		return nil, denyOpenAITurn("model_runtime_blocked")
+		// A temporary model backoff prevents a send, but does not revoke the
+		// owner of an established WS continuation. Other quality gates still do.
+		return nil, &OpenAITurnAdmissionError{Reason: "model_runtime_blocked", transientModelCooldown: true}
 	}
 	if latest.IsOpenAI() && (latest.isRateLimitActiveForKey(outboundModel) ||
 		(openAIImageGenerationRateLimitApplies(ctx, outboundModel, outboundModel) &&
