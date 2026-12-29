@@ -88,7 +88,7 @@ func searchEvidence(raw []byte) string {
 			if part.Type != "output_text" {
 				continue
 			}
-			text.WriteString(part.Text + "\n")
+			_, _ = text.WriteString(part.Text + "\n")
 			for _, a := range part.Annotations {
 				if a.Type != "url_citation" || seen[a.URL] || sources.Len()+len(a.URL)+len(a.Title)+2 > 4096 {
 					continue
@@ -98,7 +98,7 @@ func searchEvidence(raw []byte) string {
 					continue
 				}
 				seen[a.URL] = true
-				sources.WriteString(a.Title + " " + a.URL + "\n")
+				_, _ = sources.WriteString(a.Title + " " + a.URL + "\n")
 			}
 		}
 	}

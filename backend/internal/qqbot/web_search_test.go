@@ -44,9 +44,9 @@ func TestNativeWebSearch(t *testing.T) {
 					<-r.Context().Done()
 				case "empty":
 					ioWrite := []byte(`{"output":[]}`)
-					w.Write(ioWrite)
+					_, _ = w.Write(ioWrite)
 				default:
-					w.Write([]byte(searchSample))
+					_, _ = w.Write([]byte(searchSample))
 				}
 			}))
 			defer srv.Close()
