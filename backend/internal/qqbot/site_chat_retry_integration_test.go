@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -237,6 +239,61 @@ func TestQQSiteChatDeliveryFailureDoesNotRegenerateOrRetrySend(t *testing.T) {
 			h.s.runOne(context.Background())
 			require.EqualValues(t, 1, h.calls.Load())
 			require.EqualValues(t, 1, h.deliveries.Load())
+			h.requireSingleQuota(t)
+		})
+	}
+}
+
+func TestQQSiteChatTransportWindow(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		timeouts int32
+		attempts int
+		status   string
+	}{
+		{"slow", 0, 1, "completed"}, {"recover", 1, 2, "completed"}, {"exhaust", 3, 3, "failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const answer = "长回复已完成。"
+			h := newSiteChatRetryHarness(t, "chat_completions", http.StatusOK, func(w http.ResponseWriter, r *http.Request, n int32) {
+				if n <= tc.timeouts {
+					_, _ = io.Copy(io.Discard, r.Body)
+					<-r.Context().Done()
+					return
+				}
+				if tc.timeouts == 0 {
+					select {
+					case <-time.After(51 * time.Second):
+					case <-r.Context().Done():
+						return
+					}
+				}
+				_, _ = w.Write(textToolTestJSON(t, "chat_completions", answer))
+			})
+			if tc.timeouts > 0 {
+				tr := &http.Transport{ResponseHeaderTimeout: 200 * time.Millisecond}
+				t.Cleanup(tr.CloseIdleConnections)
+				h.s.http.Transport = matureFixtureTransport{base: tr}
+			}
+			h.enqueue(t, "请给出完整的代码")
+			h.s.runOne(context.Background())
+			j, execution := h.result(t)
+			require.Equal(t, tc.status, j.Status)
+			require.EqualValues(t, tc.attempts, h.calls.Load())
+			require.EqualValues(t, 1, h.deliveries.Load())
+			require.Equal(t, tc.attempts, execution.Attempts)
+			require.Equal(t, tc.attempts-1, execution.Retries)
+			require.Equal(t, tc.timeouts == 0, execution.UsageComplete)
+			if tc.timeouts > 0 {
+				require.Equal(t, "response_timeout", execution.LastErrorCode)
+			}
+			if tc.status == "completed" {
+				require.Equal(t, answer, h.sentText())
+				require.EqualValues(t, 11, j.InputTokens)
+				require.EqualValues(t, 7, j.OutputTokens)
+			} else {
+				require.Contains(t, h.sentText(), "回复生成失败，请稍后重试")
+			}
 			h.requireSingleQuota(t)
 		})
 	}

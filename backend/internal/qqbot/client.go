@@ -85,11 +85,12 @@ func noRedirect(_ *http.Request, _ []*http.Request) error { return http.ErrUseLa
 // Preserve retry evidence without exposing upstream bodies, URLs or credentials.
 // Callers decide whether their operation is safe to retry.
 type requestFailure struct {
-	NotSubmitted bool
-	StatusCode   int
-	RetryAfter   string
-	cause        error
-	message      string
+	NotSubmitted  bool
+	beforeHeaders bool
+	StatusCode    int
+	RetryAfter    string
+	cause         error
+	message       string
 }
 
 func (e *requestFailure) Error() string { return e.message }
@@ -124,7 +125,7 @@ func (s *Service) requestBody(ctx context.Context, method, endpoint, key string,
 		// Only a failed dial before any connection was obtained is safe to replay.
 		var op *net.OpError
 		unsubmitted := !connected.Load() && errors.As(err, &op) && op.Op == "dial"
-		return nil, "", &requestFailure{NotSubmitted: unsubmitted, cause: err, message: "服务连接失败或超时，请查看调用记录"}
+		return nil, "", &requestFailure{NotSubmitted: unsubmitted, beforeHeaders: resp == nil, cause: err, message: "服务连接失败或超时，请查看调用记录"}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
