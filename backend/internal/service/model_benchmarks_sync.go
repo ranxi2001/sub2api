@@ -448,3 +448,38 @@ func (s *PricingService) commitBenchmarkSync(ctx context.Context, store benchmar
 	s.facts.bench.snapshotHash = hash
 	return nil
 }
+
+type catalogHeaderReader interface {
+	FetchCatalogJSONWithHeaders(ctx context.Context, rawURL string, headers map[string]string) ([]byte, error)
+}
+
+func (s *PricingService) fetchBenchmarkBody(ctx context.Context, rawURL string, headers map[string]string) ([]byte, error) {
+	if s.remoteClient == nil {
+		return nil, fmt.Errorf("benchmark HTTP client unavailable")
+	}
+	if hr, ok := s.remoteClient.(catalogHeaderReader); ok {
+		return hr.FetchCatalogJSONWithHeaders(ctx, rawURL, headers)
+	}
+	if len(headers) > 0 {
+		return nil, fmt.Errorf("benchmark HTTP client does not support authentication headers")
+	}
+	if cr, ok := s.remoteClient.(catalogReader); ok {
+		return cr.FetchCatalogJSON(ctx, rawURL)
+	}
+	return nil, fmt.Errorf("benchmark HTTP client unavailable")
+}
+
+func collectUniqueBenchmarkModels(b modelBenchmarks) []benchmarkModel {
+	seen := make(map[string]bool, len(b.models))
+	out := make([]benchmarkModel, 0, len(b.models))
+	for _, m := range b.models {
+		if m != nil && !seen[m.ID] {
+			seen[m.ID] = true
+			out = append(out, *m)
+		}
+	}
+	slices.SortFunc(out, func(a, b benchmarkModel) int { return strings.Compare(a.ID, b.ID) })
+	return out
+}
+
+func uniqueBenchmarkCount(b modelBenchmarks) int { return len(collectUniqueBenchmarkModels(b)) }

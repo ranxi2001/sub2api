@@ -15,26 +15,6 @@ import (
 
 const maxBenchmarkPages = 20
 
-type catalogHeaderReader interface {
-	FetchCatalogJSONWithHeaders(ctx context.Context, rawURL string, headers map[string]string) ([]byte, error)
-}
-
-func (s *PricingService) fetchBenchmarkBody(ctx context.Context, rawURL string, headers map[string]string) ([]byte, error) {
-	if s.remoteClient == nil {
-		return nil, fmt.Errorf("benchmark HTTP client unavailable")
-	}
-	if hr, ok := s.remoteClient.(catalogHeaderReader); ok {
-		return hr.FetchCatalogJSONWithHeaders(ctx, rawURL, headers)
-	}
-	if len(headers) > 0 {
-		return nil, fmt.Errorf("benchmark HTTP client does not support authentication headers")
-	}
-	if cr, ok := s.remoteClient.(catalogReader); ok {
-		return cr.FetchCatalogJSON(ctx, rawURL)
-	}
-	return nil, fmt.Errorf("benchmark HTTP client unavailable")
-}
-
 func (s *PricingService) fetchRemoteBenchmarks(ctx context.Context, kind, u, apiKey string, now time.Time) (modelBenchmarks, []byte, error) {
 	if kind == BenchmarkSourceCustomJSON {
 		var headers map[string]string
@@ -106,6 +86,10 @@ type aaModelRow struct {
 		MedianTPS *float64 `json:"median_output_tokens_per_second"`
 		OutputTPS *float64 `json:"output_speed_tokens_per_second"`
 	} `json:"performance"`
+	PerformanceV3 struct {
+		MedianTPS *float64 `json:"median_output_tokens_per_second"`
+		MeanTPS   *float64 `json:"mean_output_tokens_per_second"`
+	} `json:"performance_v3"`
 	MedianOutputTPS *float64 `json:"median_output_tokens_per_second"`
 }
 
@@ -195,7 +179,8 @@ type kbModelEntry struct {
 		Agentic      *float64 `json:"aa_agentic_index"`
 	} `json:"quality"`
 	Speed struct {
-		MedianTPS *float64 `json:"median_tps"`
+		MedianTPS     *float64 `json:"median_tps"`
+		MedianTokensS *float64 `json:"median_tokens_per_s"`
 	} `json:"speed"`
 }
 
@@ -230,14 +215,20 @@ func firstValidScore(vals ...*float64) *float64 {
 	return nil
 }
 
+func hasQualityScore(s ModelScore) bool {
+	return s.Intelligence != nil || s.Coding != nil || s.Agentic != nil
+}
+
 func hasAnyScore(s ModelScore) bool {
-	return s.Intelligence != nil || s.Coding != nil || s.Agentic != nil || s.TokensPerSecond != nil
+	return hasQualityScore(s) || s.TokensPerSecond != nil
 }
 
 func parseNewAPIModelKB(body []byte, now time.Time) (modelBenchmarks, []byte, error) {
 	var file struct {
+		Updated   string         `json:"updated"`
 		UpdatedAt string         `json:"updated_at"`
 		Version   string         `json:"index_version"`
+		AAVersion string         `json:"aa_intelligence_index_version"`
 		Models    []kbModelEntry `json:"models"`
 	}
 	if err := json.Unmarshal(body, &file); err != nil {
@@ -269,7 +260,7 @@ func parseNewAPIModelKB(body []byte, now time.Time) (modelBenchmarks, []byte, er
 			Intelligence:    firstValidScore(m.Quality.Intelligence),
 			Coding:          firstValidScore(m.Quality.Coding),
 			Agentic:         firstValidScore(m.Quality.Agentic),
-			TokensPerSecond: firstValidScore(m.Speed.MedianTPS),
+			TokensPerSecond: firstValidScore(m.Speed.MedianTPS, m.Speed.MedianTokensS),
 		}
 		vendor, ctxTokens := strings.TrimSpace(m.Creator), m.ContextTokens
 		if vendor == "OpenAI" && (ctxTokens == 272_000 || ctxTokens == 922_000) {
@@ -299,11 +290,12 @@ func parseNewAPIModelKB(body []byte, now time.Time) (modelBenchmarks, []byte, er
 		return modelBenchmarks{}, nil, fmt.Errorf("no usable benchmark models in newapi-model-kb JSON")
 	}
 	updated := now.Format("2006-01-02")
-	if rawDate := strings.TrimSpace(file.UpdatedAt); len(rawDate) >= 10 {
+	if rawDate := firstBenchmarkText(strings.TrimSpace(file.UpdatedAt), strings.TrimSpace(file.Updated)); len(rawDate) >= 10 {
 		updated = rawDate[:10]
 	}
 	return buildNormalizedBenchmarkPayload(ModelScoreSource{
-		Name: "Artificial Analysis", URL: "https://artificialanalysis.ai", Version: firstBenchmarkText(strings.TrimSpace(file.Version), "4.3"), Updated: updated,
+		Name: "Artificial Analysis", URL: "https://artificialanalysis.ai",
+		Version: firstBenchmarkText(strings.TrimSpace(file.Version), strings.TrimSpace(file.AAVersion), "4.3"), Updated: updated,
 	}, models)
 }
 
@@ -348,7 +340,7 @@ func extractAAScore(row aaModelRow, effort string) ModelScore {
 		Intelligence:    firstValidScore(row.Evaluations.Intelligence, row.Indices.Intelligence),
 		Coding:          firstValidScore(row.Evaluations.Coding, row.Indices.Coding),
 		Agentic:         firstValidScore(row.Evaluations.Agentic, row.Indices.Agentic),
-		TokensPerSecond: firstValidScore(row.Performance.MedianTPS, row.Performance.OutputTPS, row.MedianOutputTPS),
+		TokensPerSecond: firstValidScore(row.Performance.MedianTPS, row.Performance.OutputTPS, row.PerformanceV3.MedianTPS, row.PerformanceV3.MeanTPS, row.MedianOutputTPS),
 	}
 }
 
@@ -462,10 +454,8 @@ func mergeSingleBenchmark(existing, next benchmarkModel) *benchmarkModel {
 	if next.ContextTokens > 0 {
 		existing.ContextTokens = next.ContextTokens
 	}
-	existing.Input = preferSlice(next.Input, existing.Input)
-	existing.Output = preferSlice(next.Output, existing.Output)
-	existing.Strengths = preferSlice(next.Strengths, existing.Strengths)
-	existing.Scores = preferSlice(next.Scores, existing.Scores)
+	existing.Input, existing.Output, existing.Strengths = preferSlice(next.Input, existing.Input), preferSlice(next.Output, existing.Output), preferSlice(next.Strengths, existing.Strengths)
+	existing.Scores = mergeBenchmarkScores(existing.Scores, next.Scores)
 	existing.OpenWeights = existing.OpenWeights || next.OpenWeights
 	for _, a := range next.Aliases {
 		if !slices.Contains(existing.Aliases, a) {
@@ -475,17 +465,28 @@ func mergeSingleBenchmark(existing, next benchmarkModel) *benchmarkModel {
 	return &existing
 }
 
-func collectUniqueBenchmarkModels(b modelBenchmarks) []benchmarkModel {
-	seen := make(map[string]bool, len(b.models))
-	out := make([]benchmarkModel, 0, len(b.models))
-	for _, m := range b.models {
-		if m != nil && !seen[m.ID] {
-			seen[m.ID] = true
-			out = append(out, *m)
+// mergeBenchmarkScores preserves bundled quality scores when a remote feed only
+// supplies throughput (e.g. AA v5.1 performance_v3 for older models with null evaluations).
+func mergeBenchmarkScores(existing, next []ModelScore) []ModelScore {
+	if len(next) == 0 {
+		return existing
+	}
+	if len(existing) == 0 || slices.ContainsFunc(next, hasQualityScore) {
+		return next
+	}
+	merged := slices.Clone(existing)
+	tpsByEffort := make(map[string]*float64, len(next))
+	for _, s := range next {
+		if s.TokensPerSecond != nil {
+			tpsByEffort[s.Effort] = s.TokensPerSecond
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-	return out
+	for i := range merged {
+		if tps := tpsByEffort[merged[i].Effort]; tps != nil {
+			merged[i].TokensPerSecond = tps
+		} else if len(merged) == 1 && len(next) == 1 && next[0].Effort == "" && next[0].TokensPerSecond != nil {
+			merged[0].TokensPerSecond = next[0].TokensPerSecond
+		}
+	}
+	return merged
 }
-
-func uniqueBenchmarkCount(b modelBenchmarks) int { return len(collectUniqueBenchmarkModels(b)) }
