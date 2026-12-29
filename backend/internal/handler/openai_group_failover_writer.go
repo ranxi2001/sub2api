@@ -14,7 +14,7 @@ import (
 // Policy/authentication failures and partial usage remain terminal even when
 // the administrator opts into replaying upstream/transport failures.
 func canOpenAIGroupForwardFailover(c *gin.Context, result *service.OpenAIForwardResult, err error, w *openAIGroupFailoverWriter) bool {
-	if result != nil || c.Request.Context().Err() != nil || (err == nil && !w.held) || service.InflightReservationFromContext(c.Request.Context()).Uncertain() || service.TeamRequestFromContext(c.Request.Context()).Uncertain() {
+	if result != nil || c.Request.Context().Err() != nil || service.IsTerminalOpenAIHTTPPhaseError(err) || (err == nil && !w.held) || service.InflightReservationFromContext(c.Request.Context()).Uncertain() || service.TeamRequestFromContext(c.Request.Context()).Uncertain() {
 		return false
 	}
 	if service.IsUpstreamModerationDenied(err) || service.GetOpsCyberPolicy(c) != nil || service.GetOpsOpenAISafety(c) != nil || service.HasOpsClientBusinessLimited(c) || service.IsReasoningEffortPolicyDenied(err) || service.IsOpenAIRPMError(err) || errors.Is(err, service.ErrCodexTicketResponseRejected) || service.IsOpenAITurnAdmissionError(err) || service.OpenAIAgentRecoveryNoReplay(c.Request.Context()) {

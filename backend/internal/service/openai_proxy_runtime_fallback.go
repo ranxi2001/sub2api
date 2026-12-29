@@ -178,6 +178,12 @@ func (s *OpenAIGatewayService) doOpenAIProxyAttempt(req *http.Request, account *
 			return markOpenAIResponseEgress(resp, req, target.proxyID), err
 		}
 	}
+	req, groupGuard := guardGroupFailoverAttempt(req)
+	if groupGuard != nil && groupGuard.ctx.Err() != nil {
+		resp, err = groupGuard.finish(nil, context.Cause(groupGuard.ctx))
+		APIKeyGroupFailoverFromContext(req.Context()).observeUpstreamResult(req.Context(), resp, err)
+		return resp, err
+	}
 	resp, err = sendWithFailover(req, account, func(attempt *http.Request) (*http.Response, error) {
 		// Compress last: the failover rules read the body.
 		if err := applyCodexRequestCompression(attempt, account); err != nil {
@@ -185,6 +191,7 @@ func (s *OpenAIGatewayService) doOpenAIProxyAttempt(req *http.Request, account *
 		}
 		return s.httpUpstream.Do(attempt, target.url, account.ID, account.Concurrency)
 	})
+	resp, err = groupGuard.finish(resp, err)
 	APIKeyGroupFailoverFromContext(req.Context()).observeUpstreamResult(req.Context(), resp, err)
 	if options, ok := pelicanTestOptionsFromContext(req.Context()); ok && options.nativeOAuthTransport != nil && !IsAstraSourceAcquisition(req.Context()) {
 		// Fail-open ticket admission may still send natively. Check the final

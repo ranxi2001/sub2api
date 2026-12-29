@@ -3,24 +3,36 @@ package server
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"strings"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/google/uuid"
 )
 
 // Outside Gin: each attempt uses the SAME engine and all authentication/policy
 // middleware, with a fresh context. No context-key copy or status-based replay.
-func groupFailoverHandler(next http.Handler) http.Handler {
+func groupFailoverHandler(next http.Handler, configs ...*config.Config) http.Handler {
+	forwardTimeoutHeaders := len(configs) > 0 && configs[0] != nil && configs[0].Gateway.OpenAIPassthroughAllowTimeoutHeaders
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/v1/responses" || r.URL.RawQuery != "" || r.URL.RawPath != "" || (r.RequestURI != "" && r.RequestURI != "/v1/responses") || !service.SafeGroupFailoverHeaders(r.Header) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/responses" || r.URL.RawQuery != "" || r.URL.RawPath != "" || (r.RequestURI != "" && r.RequestURI != "/v1/responses") || !service.SafeGroupFailoverHeaders(r.Header, forwardTimeoutHeaders) {
 			next.ServeHTTP(w, r)
 			return
 		}
 		state := service.NewAPIKeyGroupFailover()
+		defer state.Close()
 		ctx := service.WithAPIKeyGroupFailover(r.Context(), state)
+		// Each Gin attempt has its own request ID; preserve one logical client
+		// correlation ID for Ops and usage records across all selected groups.
+		if id, _ := ctx.Value(ctxkey.ClientRequestID).(string); strings.TrimSpace(id) == "" {
+			ctx = context.WithValue(ctx, ctxkey.ClientRequestID, uuid.NewString())
+		}
 		request := r.Clone(ctx)
 		for {
 			attempt := &groupFailoverWriter{ResponseWriter: w, state: state, headers: w.Header().Clone()}

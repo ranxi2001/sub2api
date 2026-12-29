@@ -53,6 +53,7 @@ func (a *openAICompactSSEKeepaliveAccounting) load() int {
 type openAICompactSSEKeepalive struct {
 	mu      sync.Mutex
 	writer  gin.ResponseWriter
+	group   *APIKeyGroupFailover
 	started bool
 	stopped bool
 	// Pause heartbeats while test streams mutate response headers.
@@ -93,6 +94,9 @@ func startOpenAISSEKeepalive(c *gin.Context, interval time.Duration) func() {
 		writer:     originalWriter,
 		accounting: openAICompactSSEKeepaliveAccountingFor(c),
 		stop:       make(chan struct{}),
+	}
+	if c.Request != nil {
+		k.group = APIKeyGroupFailoverFromContext(c.Request.Context())
 	}
 	c.Set(openAICompactSSEKeepaliveKey, k)
 	wrappedWriter := &openAICompactKeepaliveWriter{ResponseWriter: originalWriter, k: k}
@@ -137,7 +141,7 @@ func (k *openAICompactSSEKeepalive) beat() bool {
 	if k.stopped {
 		return false
 	}
-	if k.paused {
+	if k.paused || !k.group.BeginHeartbeat() {
 		return true
 	}
 	if !k.started {

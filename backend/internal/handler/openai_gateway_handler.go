@@ -994,6 +994,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		apiKey.Group != nil && apiKey.Group.Platform == service.PlatformOpenAI &&
 		!compositePoolAttemptPolicyApplies(c, apiKey) && service.SafeGroupFailoverBody(body) &&
 		!service.IsExplicitImageGenerationIntentValidated("/v1/responses", reqModel, body)
+	if prepareGroupFailover {
+		groupFailover.StartResponseWindow(c.Request.Context(), service.APIKeyGroupFailoverResponseWindow)
+	}
 	if !prepareGroupFailover {
 		groupFailover.Close()
 		if decision := h.checkSecurityAudit(c, reqLog, apiKey, subject, service.ContentModerationProtocolOpenAIResponses, reqModel, body); decision != nil && !decision.AllowNextStage {
@@ -1895,6 +1898,14 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 				submitResponsesUsage(result)
 				return
 			}
+			if result != nil && groupErrorWriter != nil {
+				// Collected usage must settle even when the stream never became visible.
+				submitResponsesUsage(result)
+				if !openAIForwardErrorAlreadyCommunicated(c, writerSizeBeforeForward, err) {
+					h.ensureForwardErrorResponse(c, streamStarted)
+				}
+				return
+			}
 			if result != nil && result.ImageCount > 0 {
 				reqLog.Warn("openai.forward_partial_error_with_image_result",
 					zap.Int64("account_id", account.ID),
@@ -1977,7 +1988,8 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 						h.handleFailoverExhausted(c, failoverErr, streamStarted)
 						return
 					}
-					if openAIFirstOutputFailoverExhausted(h.cfg, failoverErr, &firstOutputTimeoutSwitchCount) {
+					if groupFailover.GroupRetryDue() || openAIFirstOutputFailoverExhausted(h.cfg, failoverErr, &firstOutputTimeoutSwitchCount) {
+						certifyGroupExhausted()
 						h.handleFailoverExhausted(c, failoverErr, streamStarted)
 						return
 					}
@@ -3795,6 +3807,12 @@ func (h *OpenAIGatewayHandler) acquireOpenAIAccountSlot(
 		streamStarted,
 	)
 	if err != nil {
+		groupFailover := service.APIKeyGroupFailoverFromContext(c.Request.Context())
+		var capacityErr *ConcurrencyError
+		if errors.As(err, &capacityErr) && capacityErr.IsTimeout && groupFailover.GroupRetryDue() && groupFailover.CapacityMiss(c.Request.Context()) {
+			reqLog.Info("openai.group_failover_queue_timeout", zap.Int64("account_id", account.ID))
+			return nil, openAISlotAcquireFailed
+		}
 		reqLog.Warn("openai.account_slot_acquire_failed", zap.Int64("account_id", account.ID), zap.Error(err))
 		status, errType, code, message := concurrencyErrorResponse(err, "account")
 		writeError(status, errType, code, message)

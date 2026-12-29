@@ -109,9 +109,16 @@ func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL 
 			return nil, err
 		}
 		observeAttempt := s.observePriorityAttempt(request, account)
+		request, groupGuard := guardGroupFailoverAttempt(request)
+		if groupGuard != nil && groupGuard.ctx.Err() != nil {
+			resp, err := groupGuard.finish(nil, context.Cause(groupGuard.ctx))
+			APIKeyGroupFailoverFromContext(request.Context()).observeUpstreamResult(request.Context(), resp, err)
+			return resp, err
+		}
 		resp, err := sendWithFailover(request, account, func(req *http.Request) (*http.Response, error) {
 			return s.httpUpstream.Do(req, proxyURL, account.ID, account.Concurrency)
 		})
+		resp, err = groupGuard.finish(resp, err)
 		APIKeyGroupFailoverFromContext(request.Context()).observeUpstreamResult(request.Context(), resp, err)
 		observeAttempt(resp, err)
 		if err == nil && resp != nil && resp.StatusCode == http.StatusUnauthorized && s.excelOAuthReauth != nil {
