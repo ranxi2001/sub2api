@@ -64,6 +64,26 @@ describe('upstream HTTP response evidence', () => {
 
 describe('performance distributions', () => {
  it.each([
+  ['ttft', {avg_ttft_ms:13220, p25_ttft_ms:3430}, '13.22s / 3.43s', 'amber', 'emerald'],
+  ['cache', {avg_cache_percent:52, cache_p95_percent:98.9}, '52.0% / 98.9%', 'amber', 'emerald'],
+  ['ttft', {avg_ttft_ms:4000, p25_ttft_ms:2000}, '4.00s / 2.00s', 'emerald', 'emerald'],
+  ['cache', {avg_cache_percent:90, cache_p95_percent:99}, '90.0% / 99.0%', 'emerald', 'emerald'],
+  ['ttft', {avg_ttft_ms:4000, p25_ttft_ms:null}, '4.00s / —', 'emerald', 'gray'],
+  ['cache', {avg_cache_percent:90, cache_p95_percent:null}, '90.0% / —', 'emerald', 'gray'],
+ ] as const)('colors %s values independently for %j', (key, metrics, text, avg, percentile) => {
+  const w = render({ ...metrics, cache_samples: 3 })
+  const pair = w.get(`[data-metric="${key}"] > span:last-child`)
+  expect(pair.text()).toBe(text)
+  const parts = pair.findAll('span')
+  expect(parts.map(part => part.text())).toEqual(text.split(' '))
+  for (const [i, color] of [avg, 'gray', percentile].entries()) {
+   expect(parts[i].classes()).toEqual(expect.arrayContaining([
+    `text-${color}-${color === 'gray' ? 500 : 600}`, `dark:text-${color}-400`,
+   ]))
+  }
+  w.unmount()
+ })
+ it.each([
   [{avg_cache_percent:54.5, cache_p95_percent:98.8}, '54.5% / 98.8%'],
   [{avg_cache_percent:54.5}, '54.5% / —'],
   [{cache_p95_percent:0}, '— / 0.0%'],
