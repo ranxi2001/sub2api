@@ -8,6 +8,7 @@ import (
 func (h *ChannelHandler) startMatureProviderRefresh() {
 	ctx, cancel := context.WithCancel(context.Background())
 	h.providerCancel = cancel
+	h.startReconciliation(ctx)
 	h.providerWG.Add(1)
 	go func() {
 		defer h.providerWG.Done()
