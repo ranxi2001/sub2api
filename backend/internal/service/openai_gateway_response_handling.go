@@ -608,6 +608,9 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 		if errors.Is(scanErr, errOpenAISSEPanic) {
 			return resultWithUsage(), errOpenAISSEPanic, true
 		}
+		if failover := groupFailoverSilentStreamError(c, scanErr, usage, responsesSemanticOutputSeen); failover != nil {
+			return resultWithUsage(), failover, true
+		}
 		// 客户端断开/取消请求时，上游读取往往会返回 context canceled。
 		// /v1/responses 的 SSE 事件必须符合 OpenAI 协议；这里不注入自定义 error event，避免下游 SDK 解析失败。
 		if errors.Is(scanErr, context.Canceled) || errors.Is(scanErr, context.DeadlineExceeded) {
@@ -660,11 +663,12 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	// SSE events, while the attempt's lifecycle events and account headers stay
 	// private until semantic output. The bytes do not count as client output.
 	keepaliveEventDirect := false
+	keepaliveEventSuppressed := false
 	forwardsKeepaliveDirect := func(eventType string) bool {
 		return eventType == "keepalive" && stageFirstOutput && !firstOutputStage.closed && !failureDelivered && !suppressCurrentEvent
 	}
 	writeKeepaliveDirect := func(value string) {
-		if clientDisconnected {
+		if clientDisconnected || keepaliveEventSuppressed {
 			return
 		}
 		n, err := w.Write([]byte(value))
@@ -687,6 +691,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			suppressCurrentEvent = codexFailureTerminal && (eventType == "error" || (sawBareError && !sawResponseFailed &&
 				eventType != "response.failed" && eventType != "response.completed" && eventType != "response.done"))
 			if forwardsKeepaliveDirect(eventType) {
+				keepaliveEventSuppressed = !APIKeyGroupFailoverFromContext(ctx).BeginHeartbeat()
 				keepaliveEventDirect = true
 				eventInProgress = true
 				writeKeepaliveDirect(line + "\n")
@@ -699,6 +704,9 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			eventType := effectiveOpenAISSEEventType(dataBytes, pendingSSEEventType)
 			regionalMeterObserveUsage(ctx, dataBytes, eventType)
 			if keepaliveEventDirect || forwardsKeepaliveDirect(eventType) {
+				if !keepaliveEventDirect {
+					keepaliveEventSuppressed = !APIKeyGroupFailoverFromContext(ctx).BeginHeartbeat()
+				}
 				keepaliveEventDirect = true
 				eventInProgress = true
 				writeKeepaliveDirect(line + "\n")
@@ -782,6 +790,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				// 再打 cyber 标记，否则 mark 记到的是解析前的 0，导致流式 cyber 按 0 token 计费
 				// 而漏记真实用量。对齐 WS V2 / Chat 流式路径（均先解析 usage 再 Mark）。
 				s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
+				APIKeyGroupFailoverFromContext(ctx).observeProgress(usage, false)
 				if hit, code, msg := detectOpenAICyberPolicy(dataBytes); hit {
 					cyberHit = true
 					MarkOpsCyberPolicy(c, CyberPolicyMark{
@@ -981,6 +990,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			}
 			if err := observeOpenAIAgentRecoveryOutput(c, dataBytes, true); err != nil {
 				s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
+				APIKeyGroupFailoverFromContext(ctx).observeProgress(usage, false)
 				streamEarlyErr = err
 				return
 			}
@@ -1032,6 +1042,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				}
 				if startsClientOutput && !openAIStreamEventTypeIsTerminal(eventType) {
 					responsesSemanticOutputSeen = true
+					APIKeyGroupFailoverFromContext(ctx).observeProgress(usage, true)
 				}
 			}
 			// OpenAI Responses streams that terminate with a
@@ -1081,6 +1092,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				stopFirstOutputTimer()
 			}
 			s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
+			APIKeyGroupFailoverFromContext(ctx).observeProgress(usage, false)
 			return
 		}
 
@@ -1092,7 +1104,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				keepaliveEventDirect = false
 				eventInProgress = false
 				writeKeepaliveDirect("\n")
-				if !clientDisconnected {
+				if !clientDisconnected && !keepaliveEventSuppressed {
 					if err := FlushGatewayResponse(w); err != nil {
 						clientDisconnected = true
 						return
@@ -1410,7 +1422,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			)
 
 		case <-keepaliveCh:
-			if clientDisconnected || failureDelivered {
+			if clientDisconnected || failureDelivered || !APIKeyGroupFailoverFromContext(c.Request.Context()).BeginHeartbeat() {
 				continue
 			}
 			if eventInProgress {

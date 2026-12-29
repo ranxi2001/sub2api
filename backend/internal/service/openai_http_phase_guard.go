@@ -20,7 +20,7 @@ type openAIHTTPBudgetKey struct{}
 const openAIHTTPBudgetGinKey = "openai_http_phase_budget"
 
 // This state belongs to the inbound request, not to a selected account. All
-// Forward calls on the same Gin context therefore consume the same deadlines.
+// Forward calls, including fresh Gin contexts for another group, share deadlines.
 type openAIHTTPBudget struct {
 	mu             sync.Mutex
 	started        time.Time
@@ -31,13 +31,18 @@ type openAIHTTPBudget struct {
 }
 
 func (s *OpenAIGatewayService) withOpenAIHTTPBudget(ctx context.Context, c *gin.Context) context.Context {
-	if budget, ok := ctx.Value(openAIHTTPBudgetKey{}).(*openAIHTTPBudget); ok && budget != nil {
-		return ctx
-	}
-	var budget *openAIHTTPBudget
-	if c != nil {
+	budget, _ := ctx.Value(openAIHTTPBudgetKey{}).(*openAIHTTPBudget)
+	if budget == nil && c != nil {
 		if value, ok := c.Get(openAIHTTPBudgetGinKey); ok {
 			budget, _ = value.(*openAIHTTPBudget)
+		}
+	}
+	group := APIKeyGroupFailoverFromContext(ctx)
+	if group != nil {
+		group.mu.Lock()
+		defer group.mu.Unlock()
+		if group.httpBudget != nil {
+			budget = group.httpBudget
 		}
 	}
 	if budget == nil {
@@ -45,9 +50,12 @@ func (s *OpenAIGatewayService) withOpenAIHTTPBudget(ctx context.Context, c *gin.
 		if s != nil && s.cfg != nil {
 			budget.preOutputLimit = time.Duration(s.cfg.Gateway.OpenAIPreOutputBudgetSeconds) * time.Second
 		}
-		if c != nil {
-			c.Set(openAIHTTPBudgetGinKey, budget)
-		}
+	}
+	if group != nil {
+		group.httpBudget = budget
+	}
+	if c != nil {
+		c.Set(openAIHTTPBudgetGinKey, budget)
 	}
 	return context.WithValue(ctx, openAIHTTPBudgetKey{}, budget)
 }
@@ -297,6 +305,13 @@ func openAIHTTPPhaseError(resp *http.Response) error {
 		return err
 	}
 	return nil
+}
+
+// IsTerminalOpenAIHTTPPhaseError distinguishes hard request budgets from the
+// explicitly replayable response-header timeout, even behind held writers.
+func IsTerminalOpenAIHTTPPhaseError(err error) bool {
+	var phase *openAIHTTPPhaseTimeout
+	return errors.As(err, &phase) && phase.phase != "response_header_timeout"
 }
 
 // Upload/pre-output deadlines never authorize replay. A response-header timeout

@@ -2005,7 +2005,10 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			}
 			streamResult, err := s.handleStreamingResponseWithReasoning(streamCtx, resp, c, account, startTime, originalModel, upstreamModel, reasoningEffortValue)
 			if phaseErr := openAIHTTPPhaseError(resp); phaseErr != nil {
-				return nil, handleOpenAIHTTPPhaseError(c, account, phaseErr)
+				err = handleOpenAIHTTPPhaseError(c, account, phaseErr)
+				if !APIKeyGroupFailoverFromContext(ctx).hasResponseWindow() {
+					return nil, err
+				}
 			}
 
 			var agentRecoveryErr *OpenAIAgentRecoveryError
@@ -2015,6 +2018,20 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				err = nil
 			}
 			if err != nil {
+				if APIKeyGroupFailoverFromContext(ctx).hasResponseWindow() && streamResult != nil && mediaStreamHasUsage(streamResult.usage) {
+					return &OpenAIForwardResult{
+						RequestID: resp.Header.Get("x-request-id"), ResponseID: streamResult.responseID,
+						Usage: *streamResult.usage, Model: originalModel, BillingModel: billingModel,
+						UpstreamModel: upstreamModel, Stream: true, Duration: time.Since(startTime),
+						FirstTokenMs: streamResult.firstTokenMs, ClientDisconnect: streamResult.clientDisconnect,
+						UpstreamHeaders: resp.Header, ImageCount: streamResult.imageCount,
+						ImageOutputSizes: streamResult.imageOutputSizes, ReasoningEffort: reasoningEffort,
+						UpstreamResponseModel:         observedUpstreamResponseModel(c),
+						UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
+						UpstreamResponseServiceTier:   observedUpstreamResponseServiceTier(c),
+						ServiceTier:                   resolvedOpenAIUpstreamServiceTier(c, serviceTier), streamReadIncomplete: true,
+					}, err
+				}
 				var encryptedSignal *openAIEncryptedContentRecoverySignal
 				if errors.As(err, &encryptedSignal) {
 					markInvalidEncryptedContentLineage("http", body, encryptedSignal.payload)
