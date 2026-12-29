@@ -97,7 +97,7 @@ func TestOpenAIPreserveReasoningIDWebSocket(t *testing.T) {
 	defer server.Close()
 	const frame = `{"type":"response.create","model":"gpt-5.1","store":false,"input":[{"type":"reasoning","id":"rs_previous","encrypted_content":"opaque","summary":[]},{"type":"input_text","text":"next"}]}`
 	client := dialPassthroughLifecycleClientWithPayload(t, server, frame)
-	defer client.CloseNow()
+	defer func() { _ = client.CloseNow() }()
 	for i := 0; i < 2; i++ {
 		if i > 0 {
 			require.NoError(t, client.Write(t.Context(), websocket.MessageText, []byte(frame)))
@@ -174,7 +174,7 @@ func TestOpenAIPreserveReasoningIDWSIngress(t *testing.T) {
 			server, done := startPassthroughLifecycleServer(t, t.Context(), svc, account, &OpenAIWSIngressHooks{ForceHTTPBridge: mode == "http_bridge"})
 			defer server.Close()
 			client := dialPassthroughLifecycleClientWithPayload(t, server, frame)
-			defer client.CloseNow()
+			defer func() { _ = client.CloseNow() }()
 			event, err := readPassthroughLifecycleFrame(t, client, 3*time.Second)
 			require.NoError(t, err)
 			require.Equal(t, "response.completed", gjson.GetBytes(event, "type").String())
