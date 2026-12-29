@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/migrations"
 	"github.com/stretchr/testify/require"
 )
 
@@ -296,4 +298,76 @@ func TestAnnouncementsRecheckPolicyAfterTokenRefresh(t *testing.T) {
 			require.Equal(t, "cancelled", status)
 		})
 	}
+}
+
+func TestAnnouncementsMemberMentions(t *testing.T) {
+	db := testDB(t)
+	bot := savedBot(t, db)
+	ctx := t.Context()
+	migration, err := migrations.FS.ReadFile("469_qq_bot_group_messages.sql")
+	require.NoError(t, err)
+	_, err = db.Exec(string(migration))
+	require.NoError(t, err)
+	seed := func(app, group, member string) {
+		t.Helper()
+		_, err := db.Exec(`INSERT INTO qq_bot_group_message_archive(app_id,group_openid,message_id,member_openid,member_nickname,content_text,mentions_bot,event_time) VALUES($1,$2,$3,$3,'','',false,NOW())`, app, group, member)
+		require.NoError(t, err)
+	}
+	seed("app", "group", "member-1")
+	seed("app", "group", "member-2")
+	seed("app", "other-group", "member-2")
+	seed("other-app", "other-group", "member-1")
+	req := testAnnouncementRequest()
+	req.Text = strings.Repeat("中", 1600)
+	req.Groups = []string{"group", "other-group"}
+	req.MentionMemberIDs = []string{"member-2", "member-1", "member-2"}
+	_, err = bot.SendAnnouncement(ctx, req)
+	require.ErrorIs(t, err, ErrAnnouncementInvalid)
+	require.ErrorContains(t, err, "other-group")
+	require.ErrorContains(t, err, "member-1")
+	var count int
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM qq_bot_jobs`).Scan(&count))
+	require.Zero(t, count)
+	seed("app", "other-group", "member-1")
+	out, err := bot.SendAnnouncement(ctx, req)
+	require.NoError(t, err)
+	require.Len(t, out.Jobs, 2)
+	for _, job := range out.Jobs {
+		var members string
+		require.NoError(t, db.QueryRow(`SELECT payload->'mention_member_ids' FROM qq_bot_jobs WHERE id=$1`, job.ID).Scan(&members))
+		require.JSONEq(t, `["member-2","member-1"]`, members)
+	}
+	_, err = db.Exec(`DELETE FROM qq_bot_group_message_archive`)
+	require.NoError(t, err)
+	req.MentionMemberIDs = []string{"member-2", "member-1"}
+	replay, err := bot.SendAnnouncement(ctx, req)
+	require.NoError(t, err)
+	require.True(t, replay.Duplicate)
+	req.MentionMemberIDs = []string{"member-1", "member-2"}
+	_, err = bot.SendAnnouncement(ctx, req)
+	require.ErrorIs(t, err, ErrAnnouncementConflict)
+
+	sent := make(chan string, 1)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/token" {
+			_, _ = w.Write([]byte(`{"access_token":"test","expires_in":7200}`))
+			return
+		}
+		var body struct{ Markdown struct{ Content string } }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		sent <- body.Markdown.Content
+		_, _ = w.Write([]byte(`{"id":"sent"}`))
+	}))
+	defer upstream.Close()
+	bot.qqURL, bot.tokenURL = upstream.URL, upstream.URL+"/token"
+	bot.runOne(ctx)
+	require.Len(t, sent, 1)
+	require.Equal(t, `<qqbot-at-user id="member-2" />
+<qqbot-at-user id="member-1" />
+`+req.Text, <-sent)
+	var payload string
+	require.NoError(t, db.QueryRow(`SELECT payload FROM qq_bot_jobs WHERE status='completed'`).Scan(&payload))
+	require.JSONEq(t, `{"mention_member_ids":["member-2","member-1"]}`, payload)
 }
