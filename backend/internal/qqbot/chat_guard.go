@@ -38,43 +38,42 @@ func dedupeChatSentences(text string) string {
 	if structuredChatReply.MatchString(text) {
 		return text
 	}
-	var out strings.Builder
-	var previous string
-	// Keep byte offsets into the original so whitespace and punctuation on
-	// untouched sentences never need to be reconstructed.
-	start, copied := 0, 0
-	consume := func(end int) {
-		raw := text[start:end]
-		sentence := strings.TrimSpace(raw)
-		if sentence == "" {
-			return
-		}
-		if previous == sentence {
-			_, _ = out.WriteString(text[copied:start])
-			copied = end
-		} else {
-			previous = sentence
-		}
-		start = end
+
+	sentences := splitChatSentences(text)
+	if len(sentences) == 0 {
+		return text
 	}
-	// A run like “？！” belongs to one sentence. Split only when the
-	// next rune is known, so emphatic punctuation stays byte-for-byte intact.
-	punctuated := false
-	for i, r := range text {
-		switch r {
-		case '。', '！', '？', '；':
-			punctuated = true
+
+	dropped := make([]bool, len(sentences))
+	for i := 1; i < len(sentences); i++ {
+		if sentences[i-1].text == sentences[i].text {
+			dropped[i] = true
+		}
+	}
+	for i := 0; i < len(sentences); i++ {
+		blockLength := repeatedChatBlockLength(sentences, i)
+		if blockLength < 2 {
 			continue
-		case '\n', '\r':
-			consume(i)
-		default:
-			if punctuated {
-				consume(i)
-			}
 		}
-		punctuated = false
+		for j := i + blockLength; j < len(sentences); j++ {
+			if sentences[j].text != sentences[i+(j-i)%blockLength].text {
+				break
+			}
+			dropped[j] = true
+		}
 	}
-	consume(len(text))
+
+	var out strings.Builder
+	copied := 0
+	for i, sentence := range sentences {
+		if !dropped[i] {
+			continue
+		}
+		if copied < sentence.start {
+			_, _ = out.WriteString(text[copied:sentence.start])
+		}
+		copied = sentence.end
+	}
 	if copied == 0 {
 		return text
 	}
@@ -84,4 +83,52 @@ func dedupeChatSentences(text string) string {
 		return text
 	}
 	return result
+}
+
+type chatSentence struct {
+	start int
+	end   int
+	text  string
+}
+
+func splitChatSentences(text string) []chatSentence {
+	var sentences []chatSentence
+	start := 0
+	appendSentence := func(end int) {
+		sentence := strings.TrimSpace(text[start:end])
+		if sentence != "" {
+			sentences = append(sentences, chatSentence{start: start, end: end, text: sentence})
+		}
+		start = end
+	}
+
+	punctuated := false
+	for i, r := range text {
+		switch r {
+		case '。', '！', '？', '；':
+			punctuated = true
+			continue
+		case '\n', '\r':
+			appendSentence(i)
+		default:
+			if punctuated {
+				appendSentence(i)
+			}
+		}
+		punctuated = false
+	}
+	appendSentence(len(text))
+	return sentences
+}
+
+func repeatedChatBlockLength(sentences []chatSentence, start int) int {
+	for repeatStart := start + 1; repeatStart+1 < len(sentences); repeatStart++ {
+		blockLength := repeatStart - start
+		if sentences[start].text != sentences[repeatStart].text ||
+			sentences[start+1].text != sentences[repeatStart+1].text {
+			continue
+		}
+		return blockLength
+	}
+	return 0
 }
