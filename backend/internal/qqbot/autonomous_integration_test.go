@@ -787,7 +787,7 @@ func TestAutonomousImageIdentityAndNestedCaption(t *testing.T) {
 	require.Contains(t, h.request.Load().(string), "看看")
 }
 
-func TestAutonomousImageDownloadFailureStaysSilentAndReservesOnce(t *testing.T) {
+func TestAutonomousImageDownloadFailureUsesPlaceholderAndReservesOnce(t *testing.T) {
 	h := newAutoHarness(t)
 	h.c.Autonomous.SamplePercent = 100
 	h.save(t)
@@ -803,10 +803,10 @@ func TestAutonomousImageDownloadFailureStaysSilentAndReservesOnce(t *testing.T) 
 	require.NoError(t, h.s.Enqueue(context.Background(), h.c, p))
 	h.run()
 	require.Equal(t, 1, downloads)
-	require.Zero(t, h.calls.Load())
-	require.Zero(t, h.sends.Load())
+	require.EqualValues(t, 1, h.calls.Load())
+	require.Contains(t, h.request.Load().(string), missingImage)
 	j := h.job(t, e.ID)
-	require.Equal(t, "image_error", j.DecisionReason)
+	require.NotEqual(t, "image_error", j.DecisionReason)
 	require.NotContains(t, j.Error, "private signed URL")
 	var calls int
 	require.NoError(t, h.db.QueryRow(`SELECT count FROM qq_bot_daily_usage WHERE scope='all' AND kind='chat'`).Scan(&calls))

@@ -5,6 +5,7 @@ package qqbot
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"github.com/Wei-Shaw/sub2api/migrations"
 	"github.com/stretchr/testify/require"
 	"strings"
@@ -15,6 +16,7 @@ import (
 func TestGroupMessageArchive(t *testing.T) {
 	db := testDB(t)
 	s := New(db, nil, false, nil)
+	s.imageDownload = func(context.Context, string) ([]byte, error) { return nil, errors.New("offline") }
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	sql, err := migrations.FS.ReadFile("469_qq_bot_group_messages.sql")

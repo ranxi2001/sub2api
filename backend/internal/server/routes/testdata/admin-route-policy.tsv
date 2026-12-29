@@ -629,6 +629,7 @@ GET	/api/v1/admin/qqbot/lottery/draws	read	admin	none	false	true	-
 GET	/api/v1/admin/qqbot/lottery/users/:user_id	read	admin	none	false	true	-
 GET	/api/v1/admin/qqbot/members	read	admin	none	false	true	-
 GET	/api/v1/admin/qqbot/messages	read	admin	none	false	true	-
+GET	/api/v1/admin/qqbot/messages/image	read	admin	none	false	true	-
 GET	/api/v1/admin/qqbot/moderation-records	read	admin	none	false	true	-
 GET	/api/v1/admin/qqbot/overview	read	admin	none	false	true	-
 GET	/api/v1/admin/qqbot/rankings	read	admin	none	false	true	-

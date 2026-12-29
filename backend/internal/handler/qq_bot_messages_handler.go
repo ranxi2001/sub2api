@@ -4,6 +4,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/qqbot"
 	"github.com/gin-gonic/gin"
+	"net/http"
 	"strconv"
 	"time"
 	"unicode/utf8"
@@ -42,4 +43,23 @@ func (h *QQBotHandler) ListGroupMessages(c *gin.Context) {
 	}
 	c.Header("Cache-Control", "no-store")
 	response.Success(c, out)
+}
+
+func (h *QQBotHandler) ArchiveImage(c *gin.Context) {
+	if !requireQQBotAdmin(c) {
+		return
+	}
+	group, message, ref := c.Query("group_openid"), c.Query("message_id"), c.Query("stored_ref")
+	if group == "" || len(group) > 128 || message == "" || len(message) > 1024 || ref == "" || len(ref) > 256 {
+		response.BadRequest(c, "图片引用无效")
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
+	c.Header("X-Content-Type-Options", "nosniff")
+	data, err := h.bot.ArchiveImage(c.Request.Context(), group, message, ref)
+	if err != nil {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	c.Data(http.StatusOK, http.DetectContentType(data), data)
 }

@@ -26,6 +26,7 @@ func registerQQBotAdminRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		bot.GET("/overview", h.QQBot.Overview)
 		bot.GET("/jobs", h.QQBot.ListJobs)
 		bot.GET("/messages", h.QQBot.ListGroupMessages)
+		bot.GET("/messages/image", h.QQBot.ArchiveImage)
 		bot.GET("/moderation-records", h.QQBot.ListModerationRecords)
 		bot.GET("/diagnosis", h.QQBot.Diagnose)
 		bot.GET("/commands", h.QQBot.Commands)
