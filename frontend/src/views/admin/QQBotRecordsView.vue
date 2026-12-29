@@ -1,26 +1,19 @@
 <template>
   <AppLayout>
-    <QQCommunityNav />
-    <div class="mx-auto max-w-7xl space-y-6">
+    <QQBotWorkspaceLayout :selected-child="recordMode === 'activities' ? activeTab : recordMode" @select="selectWorkspaceTab($event)">
+
+    <div class="space-y-6">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div><h2 class="text-xl font-semibold">{{ t('qqbot.workspace.records') }}</h2><p class="mt-2 text-sm text-gray-500">{{ t('qqbot.recordsHelp') }}</p></div>
-        <div class="flex gap-2"><button v-if="recordMode !== 'activities'" class="btn btn-secondary" :disabled="appLoading" data-testid="qq-records-refresh-app" @click="loadApp">{{ t('common.refresh') }}</button><RouterLink class="btn btn-secondary" :to="{ path: '/admin/qqbot/activities', query: { tab: activeTab } }">{{ t('qqbot.activitiesTitle') }}</RouterLink></div>
+        <div class="flex gap-2"><span class="sr-only">{{ t('qqbot.recordsTitle') }}</span><button v-if="recordMode !== 'activities'" class="btn btn-secondary" :disabled="appLoading" data-testid="qq-records-refresh-app" @click="loadApp">{{ t('common.refresh') }}</button><RouterLink class="btn btn-secondary" :to="{ path: '/admin/qqbot/activities', query: { tab: activeTab } }">{{ t('qqbot.activitiesTitle') }}</RouterLink></div>
       </div>
-      <div class="flex flex-wrap gap-2"><RouterLink v-for="mode in recordModes" :key="mode" :to="{ query: { tab: mode } }" class="btn" :class="recordMode === mode ? 'btn-primary' : 'btn-secondary'">{{ t(`qqbot.workspace.${mode}`) }}</RouterLink></div>
       <p v-if="appError && recordMode !== 'activities'" role="alert" class="text-red-600">{{ appError }}</p>
       <QQBotDiagnostics v-if="recordMode === 'diagnostics'" />
       <QQBotConfigHistory v-else-if="recordMode === 'history'" />
       <QQJobRecords v-else-if="recordMode === 'tasks' || recordMode === 'notifications'" :notifications="recordMode === 'notifications'" :app-id="appId" />
       <QQModerationRecords v-else-if="recordMode === 'moderation'" :app-id="appId" />
       <template v-else>
-      <nav role="tablist" :aria-label="t('qqbot.recordsTitle')" class="flex gap-1 rounded-xl border border-gray-200 bg-gray-50 p-1 dark:border-dark-700 dark:bg-dark-800">
-        <button v-for="tab in tabs" :id="`records-tab-${tab.key}`" :key="tab.key" type="button" role="tab"
-          :aria-selected="activeTab === tab.key" :aria-controls="`records-panel-${tab.key}`" :tabindex="activeTab === tab.key ? 0 : -1"
-          class="min-h-[44px] min-w-0 flex-1 rounded-lg px-2 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
-          :class="activeTab === tab.key ? 'bg-white text-primary-700 shadow-sm dark:bg-dark-700 dark:text-primary-300' : 'text-gray-600 hover:bg-white/60 dark:text-gray-300 dark:hover:bg-dark-700/60'"
-          @click="selectTab(tab.key)" @keydown="handleKeydown($event, tab.key)">{{ t(tab.label) }}</button>
-      </nav>
-      <section :id="`records-panel-${activeTab}`" role="tabpanel" :aria-labelledby="`records-tab-${activeTab}`" :aria-busy="state.loading" class="card space-y-4 p-4 sm:p-6">
+      <section :id="`records-panel-${activeTab}`" role="tabpanel" :aria-label="t('qqbot.recordsTitle')" :aria-busy="state.loading" class="card space-y-4 p-4 sm:p-6">
         <p v-if="activeTab === 'invite'" class="text-sm text-gray-500">{{ t('qqbot.inviteRecordsHelp') }}</p>
         <form class="flex flex-wrap gap-3" @submit.prevent="searchRecords">
           <input v-model="state.search" class="input min-w-0 flex-1" :aria-label="t('qqbot.recordSearch')" :placeholder="t('qqbot.recordSearch')" maxlength="254" />
@@ -97,12 +90,13 @@
       </section>
       </template>
     </div>
+    </QQBotWorkspaceLayout>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
-import QQCommunityNav from '@/components/admin/qqbot/QQCommunityNav.vue'
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import QQBotWorkspaceLayout from '@/components/admin/qqbot/QQBotWorkspaceLayout.vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -116,7 +110,6 @@ import { qqbotAPI, type QQActivityKind, type QQActivityRecord, type QQActivityRe
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const recordModes = ['diagnostics', 'history', 'tasks', 'notifications', 'moderation', 'activities'] as const
 const recordMode = computed(() => ['diagnostics', 'history', 'tasks', 'notifications', 'moderation'].includes(String(route.query.tab || 'tasks')) ? String(route.query.tab || 'tasks') : 'activities')
 const appId = ref(''), appLoading = ref(false), appError = ref('')
 let appRequest = 0
@@ -160,22 +153,8 @@ function searchRecords() {
   state.value.appliedSearch = state.value.search.trim()
   void load(activeTab.value, 1)
 }
-async function selectTab(tab: QQActivityKind) { if (activeTab.value !== tab) await router.push({ query: { ...route.query, tab } }) }
-async function handleKeydown(event: KeyboardEvent, tab: QQActivityKind) {
-  const index = tabs.findIndex(item => item.key === tab)
-  let next: number
-  switch (event.key) {
-    case 'ArrowRight': next = (index + 1) % tabs.length; break
-    case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break
-    case 'Home': next = 0; break
-    case 'End': next = tabs.length - 1; break
-    default: return
-  }
-  event.preventDefault()
-  const target = tabs[next]!
-  await selectTab(target.key)
-  await nextTick()
-  document.getElementById(`records-tab-${target.key}`)?.focus()
+function selectWorkspaceTab(key: string) {
+  if (['diagnostics', 'history', 'tasks', 'notifications', 'moderation', 'checkin', 'lottery', 'invite'].includes(key)) void router.push({ query: { ...route.query, tab: key } })
 }
 watch([activeTab, recordMode], ([tab, mode]) => { if (mode === 'activities' && !states[tab].loaded) void load(tab, 1) }, { immediate: true })
 </script>
