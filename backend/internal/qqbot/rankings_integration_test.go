@@ -3,10 +3,12 @@
 package qqbot
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"image/png"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -309,13 +311,18 @@ func TestRankingCommandSendsBothBoardsWithoutBindingOrModelCalls(t *testing.T) {
 		s.runOne(ctx)
 	}
 	recorder.mu.Lock()
+	require.Equal(t, 2, recorder.uploads)
+	require.Len(t, recorder.cards, 2)
+	for _, card := range recorder.cards {
+		_, err := png.Decode(bytes.NewReader(card))
+		require.NoError(t, err)
+	}
 	require.Len(t, recorder.replies, 2)
+	require.Zero(t, recorder.modelCalls)
 	for _, reply := range recorder.replies {
-		require.Contains(t, reply.text(), "**Token 消耗榜**")
-		require.Contains(t, reply.text(), "**消费金额榜**")
-		require.NotContains(t, reply.text(), bindFirst)
-		require.Equal(t, 2, strings.Count(reply.text(), `1. 123\*\*\*\*89@qq.com`))
-		require.Equal(t, 2, strings.Count(reply.text(), `2. sec\*\*\*\*on@example.com`))
+		require.Equal(t, 7, reply.MsgType)
+		require.NotNil(t, reply.Media)
+		require.Equal(t, "ranking-card", reply.Media.FileInfo)
 		require.NotContains(t, reply.text(), "123456789")
 		require.NotContains(t, reply.text(), "second_person")
 	}
@@ -325,4 +332,40 @@ func TestRankingCommandSendsBothBoardsWithoutBindingOrModelCalls(t *testing.T) {
 	require.Zero(t, count)
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM qq_bot_reward_codes`).Scan(&count))
 	require.Zero(t, count)
+}
+
+func TestRankingCommandFallsBackToMaskedTextWhenCardUploadFails(t *testing.T) {
+	ctx := context.Background()
+	db := testDB(t)
+	s := savedBot(t, db)
+	insightsUsageTable(t, db)
+	bot, err := s.Config(ctx)
+	require.NoError(t, err)
+	uid := user(t, db)
+	_, err = db.Exec(`UPDATE users SET email=$2 WHERE id=$1`, uid, "123456789@qq.com")
+	require.NoError(t, err)
+	rankingUsage(t, db, uid, 100, "2", beijingDayStart(time.Now()))
+	recorder := mockHelpInteractions(t, s, false)
+	recorder.failUploads = true
+	for i, command := range []string{"/今日排行榜", "/今日排行版"} {
+		id := fmt.Sprintf("ranking-fallback-%d", i)
+		event := Event{ID: id, GroupID: "group", Content: command}
+		event.Author.MemberID = "unbound-viewer"
+		raw, err := json.Marshal(event)
+		require.NoError(t, err)
+		require.NoError(t, s.Enqueue(ctx, bot, Payload{ID: id, Type: groupMessageCreate, Data: raw}))
+		s.runOne(ctx)
+	}
+	recorder.mu.Lock()
+	require.Equal(t, 2, recorder.uploads)
+	require.Len(t, recorder.replies, 2)
+	require.Zero(t, recorder.modelCalls)
+	for _, reply := range recorder.replies {
+		require.Equal(t, 2, reply.MsgType)
+		require.Contains(t, reply.text(), "**Token 消耗榜**")
+		require.Contains(t, reply.text(), "**消费金额榜**")
+		require.Equal(t, 2, strings.Count(reply.text(), "123**89@qq.com"))
+		require.NotContains(t, reply.text(), "123456789")
+	}
+	recorder.mu.Unlock()
 }
