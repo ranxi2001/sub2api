@@ -74,13 +74,20 @@ func (t *guardedBotTransport) RoundTrip(r *http.Request) (*http.Response, error)
 	return t.public.RoundTrip(r)
 }
 
-// Only server wiring supplies this origin; it is never derived from a user
-// supplied URL. The transport additionally verifies a managed key on each call.
-func (s *Service) SetManagedSiteOrigin(base string) {
+// Only server wiring supplies this origin and serverHost, derived from the
+// configured bind address. Neither value comes from user input. The transport
+// additionally verifies a managed key on every request.
+func (s *Service) SetManagedSiteOrigin(base, serverHost string) {
+	s.managedSiteBase = ""
 	u, err := url.Parse(base)
-	if err == nil && u.Scheme == "http" && u.Hostname() == "127.0.0.1" && u.User == nil {
-		s.managedSiteBase = u.Scheme + "://" + u.Host
+	if err != nil || u.Scheme != "http" || u.User != nil || u.Hostname() == "" {
+		return
 	}
+	host := u.Hostname()
+	if host != "127.0.0.1" && host != "::1" && (serverHost == "" || !strings.EqualFold(host, serverHost)) {
+		return
+	}
+	s.managedSiteBase = u.Scheme + "://" + u.Host
 }
 
 func (t *guardedBotTransport) CloseIdleConnections() {
