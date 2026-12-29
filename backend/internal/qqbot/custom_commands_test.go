@@ -147,7 +147,6 @@ func TestCustomCommandRepliesAndMessageFiltering(t *testing.T) {
 	c = expectRepairDelivery(t, s, c, 1)
 	require.NoError(t, s.message(context.Background(), c, &j, Event{Content: "/帮助"}))
 	help := strings.Join(replies[before:], "")
-	require.Contains(t, help, "- **a**：自定义回复")
-	require.Contains(t, help, "- **长回复**：自定义回复")
-	require.NotContains(t, help, "**停用**")
+	require.Contains(t, help, "**自定义指令**：a / 长回复 / 代码")
+	require.NotContains(t, help, "停用")
 }
