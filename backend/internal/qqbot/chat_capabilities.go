@@ -37,13 +37,19 @@ const chatCapabilitiesInstructions = `以下 JSON 是后端根据本轮机器人
 func withChatCapabilities(messages []Message, c Config, j Job) []Message {
 	items := helpItems(c)
 	commands := make([]chatCommandCapability, 0, len(items)+1)
-	commands = append(commands, chatCommandCapability{Command: "帮助", Description: "查看完整真实功能清单", Status: chatCommandStatus(c, j, "help")})
+	if !c.groupPolicy(j.GroupID).DisableHelp {
+		commands = append(commands, chatCommandCapability{Command: "帮助", Description: "查看完整真实功能清单", Status: chatCommandStatus(c, j, "help")})
+	}
 	for _, item := range items {
 		usage := item.command
 		if item.usage != "" {
 			usage = item.usage
 		}
 		commands = append(commands, chatCommandCapability{Command: usage, Description: item.description, Status: chatCommandStatus(c, j, item.action)})
+	}
+	instructions := chatCapabilitiesInstructions
+	if c.groupPolicy(j.GroupID).DisableHelp {
+		instructions = "本群已关闭完整帮助菜单。用户用自然语言询问功能或指令时，只用一句话引导其直接 @我 说问题就行，不复述指令清单。\n" + instructions
 	}
 	raw, _ := json.Marshal(commands)
 	boundary := 0
@@ -52,7 +58,7 @@ func withChatCapabilities(messages []Message, c Config, j Job) []Message {
 	}
 	result := make([]Message, 0, len(messages)+1)
 	result = append(result, messages[:boundary]...)
-	result = append(result, Message{Role: "system", Content: chatCapabilitiesInstructions + string(raw)})
+	result = append(result, Message{Role: "system", Content: instructions + string(raw)})
 	return append(result, messages[boundary:]...)
 }
 

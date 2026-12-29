@@ -277,6 +277,7 @@ export default { qqbot: {
   "disable_images": "Allow images",
   "disable_activities": "Allow activity rewards",
   "disable_notifications": "Allow notifications",
+  "disable_help": "Disable help menu",
   "chat_daily_limit": "Group daily chat quota",
   "image_daily_limit": "Group daily image quota",
   "inherit": "Inherit global cap",
