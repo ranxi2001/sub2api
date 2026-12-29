@@ -2,9 +2,11 @@ import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { reactive } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
+import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import zh from '@/i18n/locales/zh'
 import { defaultModerationConfig, type QQGroupAdmin, type QQMemberOption } from '@/api/qqbot'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import QQBotGroupAdminSettings from '../QQBotGroupAdminSettings.vue'
 import QQBotModerationSettings from '../QQBotModerationSettings.vue'
 import QQJobRecords from '../QQJobRecords.vue'
@@ -12,9 +14,10 @@ import QQModerationRecords from '../QQModerationRecords.vue'
 import QQBotOverviewView from '@/views/admin/QQBotOverviewView.vue'
 import QQBotRecordsView from '@/views/admin/QQBotRecordsView.vue'
 
-const api = vi.hoisted(() => ({ members: vi.fn(), jobs: vi.fn(), moderationRecords: vi.fn(), config: vi.fn(), runtime: vi.fn(), overview: vi.fn(), diagnose: vi.fn() }))
+const api = vi.hoisted(() => ({ members: vi.fn(), jobs: vi.fn(), moderationRecords: vi.fn(), config: vi.fn(), runtime: vi.fn(), overview: vi.fn(), diagnose: vi.fn(), posterPreview: vi.fn() }))
 vi.mock('@/components/admin/qqbot/QQBotWorkspaceLayout.vue', () => ({ default: { template: '<div><slot /></div>' } }))
 vi.mock('@/api/qqbot', async original => ({ ...await original<typeof import('@/api/qqbot')>(), qqbotAPI: api }))
+vi.mock('@/api/client', () => ({ apiClient: { post: api.posterPreview } }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 const members: QQMemberOption[] = [
   { group_id: 'first', member_id: 'first-member', nickname: 'Alice', email: 'alice@example.com', message_preview: '确认身份 4826', last_seen_at: '2026-10-24T01:00:00Z', group_label: 'First group' },
@@ -85,6 +88,34 @@ describe('QQ member selection entry points', () => {
     await wrapper.setProps({ appId: 'replacement-app' }); await flushPromises()
     expect(config.exemptions[0]).toEqual({ group_id: 'second', member_id: '', nickname: '' })
     expect(config.enabled).toBe(true)
+  })
+
+  it('announces advertising moderation beside the QQ configuration entry', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const { default: QQBotWorkspaceLayout } = await vi.importActual<typeof import('../QQBotWorkspaceLayout.vue')>('@/components/admin/qqbot/QQBotWorkspaceLayout.vue')
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/qqbot/:section', component: { template: '<div />' } }] })
+    await router.push('/admin/qqbot/overview')
+    await router.isReady()
+    const wrapper = mount(QQBotWorkspaceLayout, { global: { plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh } }), pinia, router], stubs: { NewFeatureBadge: { props: ['noticeId'], template: '<button :data-notice-id="noticeId" />' } } } })
+    wrappers.push(wrapper)
+    const configLink = wrapper.findAll('a').find(item => item.text().includes(zh.qqbot.basicConfig))
+    expect(configLink?.element.parentElement?.querySelector(`[data-notice-id="${NEW_FEATURE_NOTICES.qqAdvertisingModeration}"]`)).not.toBeNull()
+  })
+
+  it('adds a backend-computed poster fingerprint to the moderation draft', async () => {
+    const config = reactive({ ...defaultModerationConfig(), enabled: true, groups: ['first'] })
+    api.posterPreview.mockResolvedValue({ data: { hash: '0123456789abcdef' } })
+    const wrapper = mount(QQBotModerationSettings, { props: { modelValue: config, groups: ['first'], appId: 'app', runtime: null, disabled: false }, global: global() })
+    wrappers.push(wrapper); await flushPromises()
+    const file = new File(['poster'], 'poster.png', { type: 'image/png' })
+    const input = wrapper.get('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+    await input.trigger('change'); await flushPromises()
+    expect(api.posterPreview).toHaveBeenCalledWith('/admin/qqbot/moderation/poster-fingerprint', expect.any(FormData))
+    await wrapper.get('[data-testid="moderation-ad-settings"] input[placeholder]').setValue('Competitor poster')
+    await wrapper.get('[data-testid="moderation-ad-settings"] button').trigger('click')
+    expect(config.ad.fingerprints[0]).toMatchObject({ hash: '0123456789abcdef', note: 'Competitor poster' })
   })
 
   it('keeps a manually entered whitelist label without persisting the temporary message preview', async () => {

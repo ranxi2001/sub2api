@@ -21,6 +21,7 @@ func registerQQBotAdminRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		bot.POST("/announcements", h.QQBot.SendAnnouncement)
 		bot.GET("/members", h.QQBot.ListMembers)
 		bot.PUT("/config/:section", h.QQBot.SaveConfigSection)
+		bot.POST("/moderation/poster-fingerprint", h.QQBot.PreviewAdPoster)
 		bot.GET("/config-history", h.QQBot.ConfigHistory)
 		bot.GET("/overview", h.QQBot.Overview)
 		bot.GET("/jobs", h.QQBot.ListJobs)

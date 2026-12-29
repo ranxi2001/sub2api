@@ -87,3 +87,22 @@ func TestQQBotSaveConflictsReturn409WithoutWriting(t *testing.T) {
 		}
 	}
 }
+
+func TestQQBotPosterFingerprintPreviewIsAdminOnly(t *testing.T) {
+	for _, tc := range []struct {
+		role   string
+		status int
+	}{{"", http.StatusForbidden}, {"user", http.StatusForbidden}, {"admin", http.StatusBadRequest}} {
+		db, mock, err := sqlmock.New()
+		require.NoError(t, err)
+		h := NewQQBotHandler(qqbot.New(db, qqTestEncryptor{}, true, nil))
+		r := gin.New()
+		r.Use(func(c *gin.Context) { c.Set(string(middleware.ContextKeyUserRole), tc.role); c.Next() })
+		r.POST("/poster", h.PreviewAdPoster)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/poster", strings.NewReader("")))
+		require.Equal(t, tc.status, w.Code)
+		require.NoError(t, mock.ExpectationsWereMet())
+		_ = db.Close()
+	}
+}
