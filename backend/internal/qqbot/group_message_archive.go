@@ -160,7 +160,7 @@ AND ($4='' OR strpos(lower(content_text),lower($4))>0) AND ($5::timestamptz IS N
 	if err != nil {
 		return out, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var m ArchivedMessage
 		if err = rows.Scan(&m.App, &m.Group, &m.Message, &m.Member, &m.Nickname, &m.Text, &m.Attachments, &m.Mention, &m.EventTime, &m.Created, &m.Recalled); err != nil {
