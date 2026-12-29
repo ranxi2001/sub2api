@@ -821,6 +821,7 @@ export interface SystemSettings extends Partial<LiandongSettings & LiandongCrede
   claude_code_client_version_synced: string;
   claude_code_version_auto_sync_enabled: boolean;
   // codex_cli_only 加固
+  retry_mode: "off" | "safe" | "full";
   min_codex_version: string;
   max_codex_version: string;
   codex_cli_only_blacklist: string;
@@ -1231,6 +1232,7 @@ export interface UpdateSettingsRequest extends Partial<LiandongSettings>, Liando
   claude_code_client_version?: string;
   claude_code_version_auto_sync_enabled?: boolean;
   // codex_cli_only 加固
+  retry_mode?: "off" | "safe" | "full";
   min_codex_version?: string;
   max_codex_version?: string;
   codex_cli_only_blacklist?: string;

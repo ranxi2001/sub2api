@@ -270,6 +270,7 @@ type SystemSettings struct {
 	ClaudeCodeVersionAutoSyncEnabled        bool     `json:"claude_code_version_auto_sync_enabled"`
 
 	// codex_cli_only 加固
+	RetryMode                            string `json:"retry_mode"`
 	MinCodexVersion                      string `json:"min_codex_version"`
 	MaxCodexVersion                      string `json:"max_codex_version"`
 	CodexCLIOnlyBlacklist                string `json:"codex_cli_only_blacklist"`

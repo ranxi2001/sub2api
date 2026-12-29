@@ -87,6 +87,9 @@ type failoverSettingRepo struct {
 }
 
 func (r failoverSettingRepo) GetValue(_ context.Context, key string) (string, error) {
+	if key == service.SettingKeyRetryMode {
+		return service.RetryModeFull, nil
+	}
 	if key == service.SettingKeyRequestFailoverSettings && r.value != "" {
 		return r.value, nil
 	}

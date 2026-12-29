@@ -302,6 +302,14 @@ func (s *FailoverState) HandleFailoverError(
 	// 同账号重试不算切换账号，粘性会话仅在实际切换时强制缓存计费。
 	retryCount := s.SameAccountRetryCount[accountID]
 	sameAccountRetry := requestSameAccountRetryAllowed(ctx, failoverErr, retryCount, retryLimit)
+	// Profit vetoes precede dispatch and reselect via RecordProfitVeto even in off mode.
+	mode := service.RetryModeSafe
+	if source, ok := gatewayService.(interface{ GatewayRetryMode(context.Context) string }); ok {
+		mode = source.GatewayRetryMode(ctx)
+	}
+	if !failoverErr.AllowsAutomaticRetry(mode, sameAccountRetry, retryCount) {
+		return FailoverExhausted
+	}
 	if !sameAccountRetry && failoverErr.SameAccountRetryOnly() {
 		return FailoverExhausted
 	}

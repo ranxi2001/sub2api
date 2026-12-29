@@ -395,7 +395,7 @@ func TestCompositePoolMessagesMultiProtocolAccountUsesGenericForward(t *testing.
 // 委派链返回 UpstreamFailoverError：走既有 failover 语义换号重选，改用 anthropic
 // 原生账号的 generic Forward 完成请求。
 func TestCompositePoolMessagesDelegationFailoverSwitchesAccount(t *testing.T) {
-	h := newCompositePoolMessagesHarness(t, []*service.Account{
+	h := newFullRetryHarness(t, []*service.Account{
 		poolKimiAccount(41301, 41011, 0),
 		poolAnthropicAccount(41302, 41011, 5),
 	})

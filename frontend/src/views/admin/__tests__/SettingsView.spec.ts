@@ -553,6 +553,7 @@ const baseSettingsResponse = {
   min_claude_code_version: "",
   max_claude_code_version: "",
   allow_ungrouped_key_scheduling: false,
+  retry_mode: "safe",
   openai_ttft_mode: "semantic",
   enable_fingerprint_unification: true,
   enable_metadata_passthrough: false,
@@ -1275,8 +1276,8 @@ describe("admin SettingsView payment visible method controls", () => {
     await tabBadge("gateway").trigger("click");
     await flushPromises();
 
-    // Each of the nine gateway notices occupies its own place in tab flow.
-    for (let remaining = 8; remaining > 0; remaining--) {
+    // Each of the ten gateway notices occupies its own place in tab flow.
+    for (let remaining = 9; remaining > 0; remaining--) {
       expect(tabBadge("gateway").exists()).toBe(true);
       await tabBadge("gateway").trigger("click");
       await flushPromises();
@@ -3681,6 +3682,19 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(updateSettings.mock.calls.at(-1)?.[0]).toMatchObject({
       openai_preserve_reasoning_id: !enabled,
     });
+  });
+
+  it("loads and saves global gateway retries", async () => {
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, retry_mode: "full" });
+    const wrapper = mountView();
+    await flushPromises();
+    await openGatewayTab(wrapper);
+    const select = wrapper.get("#gateway-retry-mode");
+    expect((select.element as HTMLSelectElement).value).toBe("full");
+    await select.setValue("off");
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings.mock.calls.at(-1)?.[0]).toMatchObject({ retry_mode: "off" });
   });
 
   it("loads and saves the OpenAI Responses first-token metric mode", async () => {

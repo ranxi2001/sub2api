@@ -53,6 +53,7 @@ func (s *GeminiMessagesCompatService) handleUpstreamTransportError(ctx context.C
 	}
 
 	return &UpstreamFailoverError{
+		Reason:       transportExecutionReason(err),
 		StatusCode:   http.StatusBadGateway,
 		ResponseBody: geminiTransportFailoverBody,
 	}

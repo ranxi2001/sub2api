@@ -333,7 +333,7 @@ func TestCompositePoolCNReasoningFailoverIsolation(t *testing.T) {
 								account.AccountGroups = []service.AccountGroup{{AccountID: id, GroupID: 41011}}
 								return account
 							}
-							h := newCompositePoolMessagesHarness(t, []*service.Account{makeAccount(first, 45101, 0), makeAccount(second, 45102, 5)})
+							h := newFullRetryHarness(t, []*service.Account{makeAccount(first, 45101, 0), makeAccount(second, 45102, 5)})
 							h.group.AllowMessagesDispatch = true
 							h.group.MaxReasoningEffort = "high"
 							h.group.ReasoningEffortMappings = []service.ReasoningEffortMapping{
@@ -510,7 +510,7 @@ func TestCompositePoolResponsesCNFailoverToNativeGeminiKeepsPolicyLocal(t *testi
 		"base_url":      "https://generativelanguage.googleapis.com",
 		"model_mapping": map[string]any{"my-model": "gemini-4-hydrogen"},
 	}
-	h := newCompositePoolMessagesHarness(t, []*service.Account{cnAccount, geminiAccount})
+	h := newFullRetryHarness(t, []*service.Account{cnAccount, geminiAccount})
 	h.group.MaxReasoningEffort, h.group.MaxReasoningEffortOverLimit = "high", "deny"
 	h.group.ReasoningEffortMappings = []service.ReasoningEffortMapping{
 		{From: "low", To: "high", MatchType: "exact", Model: "my-model"},

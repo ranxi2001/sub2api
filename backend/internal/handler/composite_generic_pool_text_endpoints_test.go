@@ -183,7 +183,7 @@ func TestCompositePoolResponsesAnthropicAccountUsesGenericConversion(t *testing.
 // Responses 委派链返回 failover 错误：走既有 failover 语义换号重选，改用
 // anthropic 原生账号的 generic 转换链完成请求。
 func TestCompositePoolResponsesDelegationFailoverSwitchesAccount(t *testing.T) {
-	h := newCompositePoolMessagesHarness(t, []*service.Account{
+	h := newFullRetryHarness(t, []*service.Account{
 		poolKimiAccount(42301, 41011, 0),
 		poolAnthropicAccount(42302, 41011, 5),
 	})
@@ -324,7 +324,7 @@ func TestCompositePoolChatCompletionsAnthropicAccountUsesGenericConversion(t *te
 // CC 委派链返回 failover 错误：走既有 failover 语义换号重选，改用 anthropic
 // 原生账号的 generic 转换链完成请求。
 func TestCompositePoolChatCompletionsDelegationFailoverSwitchesAccount(t *testing.T) {
-	h := newCompositePoolMessagesHarness(t, []*service.Account{
+	h := newFullRetryHarness(t, []*service.Account{
 		poolKimiAccount(42601, 41011, 0),
 		poolAnthropicAccount(42602, 41011, 5),
 	})

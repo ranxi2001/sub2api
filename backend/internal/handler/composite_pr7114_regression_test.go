@@ -224,7 +224,7 @@ func TestClaudeCodeOnlyFallback_ExplicitCompositeRouteSecondAttemptFailoverSucce
 	rateLimitSvc := service.NewRateLimitService(nil, nil, cfg, nil, nil)
 	gwSvc := service.NewGatewayService(
 		nil, groupRepo, usageRepo, nil, nil, nil, nil, nil, cfg, snap, nil, bs, rateLimitSvc, nil, nil,
-		gwUpstream, nil, nil, nil, nil, nil, nil, nil, nil, nil, compositeResolver, nil, nil,
+		gwUpstream, nil, nil, nil, nil, nil, service.NewSettingService(failoverSettingRepo{}, cfg), nil, nil, nil, compositeResolver, nil, nil,
 	)
 	billingCache := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
 	t.Cleanup(billingCache.Stop)

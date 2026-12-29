@@ -64,7 +64,9 @@ func (s *GatewayService) handleUpstreamTransportError(ctx context.Context, c *gi
 	scheduleOllamaCloudUsageActivity(s.deferredService, account)
 
 	if poolModeTreatsTransportErrorAs503(account) {
-		return poolModeTransportFailoverError(account, classifyUpstreamTransportError(err) != upstreamTransportTransient, safeErr)
+		failure := poolModeTransportFailoverError(account, classifyUpstreamTransportError(err) != upstreamTransportTransient, safeErr)
+		failure.Reason = transportExecutionReason(err)
+		return failure
 	}
 
 	if cooldown := classifyUpstreamTransportError(err).cooldown(); cooldown > 0 {
@@ -72,6 +74,7 @@ func (s *GatewayService) handleUpstreamTransportError(ctx context.Context, c *gi
 	}
 
 	return &UpstreamFailoverError{
+		Reason:       transportExecutionReason(err),
 		StatusCode:   http.StatusBadGateway,
 		ResponseBody: gatewayTransportFailoverBody,
 	}
