@@ -183,7 +183,7 @@ func (s *Service) moderateAdvertisement(ctx context.Context, snapshot Config, e 
 			}
 		}
 	}
-	if textHit == "" && imageReason == "" && !(cfg.NewMemberEnabled && len(images) > 0 && isNew && cfg.TextEnabled) {
+	if textHit == "" && imageReason == "" && (!cfg.NewMemberEnabled || len(images) == 0 || !isNew || !cfg.TextEnabled) {
 		return false, false, nil
 	}
 
