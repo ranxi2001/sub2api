@@ -184,3 +184,37 @@ func TestSiteChatNeverReplaysSubmittedSSEErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestSiteChatAttemptDeadlineDependsOnResponsePhase(t *testing.T) {
+	for _, partial := range []bool{false, true} {
+		t.Run(boolText(partial), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				if partial {
+					w.Header().Set("Content-Type", "text/event-stream")
+					_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n")
+					if flusher, ok := w.(http.Flusher); ok {
+						flusher.Flush()
+					}
+				}
+				<-r.Context().Done()
+			}))
+			defer server.Close()
+			c := DefaultConfig()
+			c.BaseURL = server.URL
+			s := newMatureFixtureService(nil, nil, false, nil)
+			jobCtx, cancel := jobContext(context.Background(), Job{CreatedAt: time.Now(), EventType: groupAtMessageCreate})
+			defer cancel()
+			turn, err := retryChatTurn(jobCtx, func(ctx context.Context) (chatTurnResult, error) {
+				return s.siteChatTurnOnce(ctx, c, []Message{{Role: "user", Content: "你好"}})
+			}, fastChatRetryPolicy())
+			require.Error(t, err)
+			require.Empty(t, turn.Text)
+			want := ChatExecution{Attempts: 3, Retries: 2, LastErrorCode: "response_timeout"}
+			if partial {
+				want = ChatExecution{Attempts: 1, LastErrorCode: "uncertain"}
+			}
+			require.Equal(t, want, turn.ChatExecution)
+		})
+	}
+}
