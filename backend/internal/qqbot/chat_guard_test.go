@@ -58,6 +58,9 @@ func TestChatSentenceRuns(t *testing.T) {
 	for _, tc := range []struct{ name, input, want string }{
 		{"triple", "甲。甲。甲。", "甲。"},
 		{"double", "你好！你好！", "你好！"},
+		{"block", "甲。乙。丙。甲。乙。丙。", "甲。乙。丙。"},
+		{"partial block tail", "甲。乙。丙。甲。乙。", "甲。乙。丙。"},
+		{"alternating block", "甲。乙。甲。乙。", "甲。乙。"},
 		{"question", "在哪？ 在哪？乙。", "在哪？乙。"},
 		{"semicolon", "甲；甲； 乙；乙；", "甲； 乙；"},
 		{"line breaks", "甲\n甲\n乙\n乙\n", "甲\n乙\n"},
@@ -65,6 +68,8 @@ func TestChatSentenceRuns(t *testing.T) {
 		{"punctuation run", "真的？！真的？！", "真的？！"},
 		{"whole reply", "只有一句\n只有一句", "只有一句"},
 		{"HTML breaks", "你好<br>你好", "你好"},
+		{"repeated phrase in separate paragraphs", "甲。相同短句。乙。\n丙。相同短句。丁。", "甲。相同短句。乙。\n丙。相同短句。丁。"},
+		{"production sample", "今天站务正常。请查看公告和置顶消息。还有问题可以问群主。今天站务正常。请查看公告和置顶消息。还有问题可以问群主。今天站务正常。请查看公告和置顶消息。", "今天站务正常。请查看公告和置顶消息。还有问题可以问群主。"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, kind := range []string{"chat", "ambient_chat"} {
