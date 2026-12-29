@@ -61,7 +61,7 @@ export function defaultHealthNotificationConfig(): QQHealthNotificationConfig {
 }
 export interface QQGroupPolicy {
   disable_autonomous?: boolean; disable_moderation?: boolean; group_id: string; label: string; disable_chat: boolean; disable_images: boolean
-  disable_activities: boolean; disable_notifications: boolean; chat_daily_limit: number | null; image_daily_limit: number | null
+  disable_activities: boolean; disable_notifications: boolean; disable_help?: boolean; chat_daily_limit: number | null; image_daily_limit: number | null
 }
 export interface QQBotConfig {
   setup_warning?: string

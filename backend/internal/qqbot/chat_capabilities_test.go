@@ -76,3 +76,21 @@ func TestChatCapabilitiesReportsKnownFeatureRestrictions(t *testing.T) {
 	c.Enabled = false
 	require.Equal(t, "机器人已停用", chatCommandStatus(c, j, "help"))
 }
+
+func TestChatCapabilitiesOmitsHelpWhenGroupDisablesIt(t *testing.T) {
+	c := DefaultConfig()
+	c.Enabled, c.AllowedGroups = true, []string{"group"}
+	c.GroupPolicies = []GroupPolicy{{GroupID: "group", DisableHelp: true}}
+	result := withChatCapabilities([]Message{{Role: "user", Content: "有哪些指令"}}, c, Job{GroupID: "group"})
+	content := result[0].Content
+	require.Contains(t, content, "只用一句话引导其直接 @我 说问题就行")
+	jsonStart := strings.LastIndex(content, "真实指令清单 JSON：") + len("真实指令清单 JSON：")
+	var commands []chatCommandCapability
+	require.NoError(t, json.Unmarshal([]byte(content[jsonStart:]), &commands))
+	for _, command := range commands {
+		require.NotEqual(t, "帮助", command.Command)
+	}
+	c.GroupPolicies = nil
+	result = withChatCapabilities([]Message{{Role: "user", Content: "有哪些指令"}}, c, Job{GroupID: "group"})
+	require.Contains(t, result[0].Content, `"command":"帮助"`)
+}

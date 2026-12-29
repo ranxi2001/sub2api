@@ -17,3 +17,16 @@ func TestArchiveSettings(t *testing.T) {
 	require.True(t, out.ArchiveEnabled)
 	require.Zero(t, out.ArchiveRetentionDays)
 }
+
+func TestGroupPolicyHelpSettingSurvivesSectionMerge(t *testing.T) {
+	old := DefaultConfig()
+	draft := DefaultConfig()
+	draft.GroupPolicies = []GroupPolicy{{GroupID: "group", DisableHelp: true}}
+	merged, err := mergeConfigSection(old, draft, "groups")
+	require.NoError(t, err)
+	require.True(t, merged.groupPolicy("group").DisableHelp)
+	require.False(t, DefaultConfig().groupPolicy("group").DisableHelp)
+	raw, err := json.Marshal(merged.GroupPolicies)
+	require.NoError(t, err)
+	require.Contains(t, string(raw), `"disable_help":true`)
+}

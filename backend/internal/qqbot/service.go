@@ -522,7 +522,15 @@ func (s *Service) message(ctx context.Context, c Config, j *Job, e Event) error 
 		cmd = naturalAccountCommand(e.Content)
 	}
 	if strings.TrimSpace(mentionPrefix.ReplaceAllString(strings.TrimSpace(e.Content), "")) == "" && !hasImages && parts == "" && e.referenceID() == "" {
+		if c.groupPolicy(j.GroupID).DisableHelp {
+			j.Status = "skipped"
+			return nil
+		}
 		cmd = "帮助"
+	}
+	if cmd == "帮助" && c.groupPolicy(j.GroupID).DisableHelp {
+		j.Status = "skipped"
+		return nil
 	}
 	if arg != "" {
 		switch cmd {

@@ -277,6 +277,7 @@ export default { qqbot: {
   "disable_images": "允许图片",
   "disable_activities": "允许活动奖励",
   "disable_notifications": "允许通知",
+  "disable_help": "关闭帮助菜单",
   "chat_daily_limit": "群每日聊天次数",
   "image_daily_limit": "群每日图片次数",
   "inherit": "继承全局上限",
