@@ -231,6 +231,7 @@ export const NEW_FEATURE_NOTICES = {
   openaiAutoResetWindows: 'openai-auto-reset-windows-v1',
   providerSharedConcurrency: 'provider-shared-concurrency-v1',
   globalPriceCatalog: 'global-model-price-catalog-v1',
+  benchmarkSync: 'model-benchmarks-sync-v1',
   catalogProfiles: 'catalog-model-profiles-tariffs-v1',
   priceRules: 'catalog-price-rules-v1',
   customUpstream: 'custom-upstream-interfaces-rewrites-v1',

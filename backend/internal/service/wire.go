@@ -54,6 +54,9 @@ func ProvidePricingService(cfg *config.Config, remoteClient PricingRemoteClient,
 	if err := svc.refreshPriceCatalog(context.Background()); err != nil {
 		return nil, err
 	}
+	if err := svc.refreshBenchmarks(context.Background()); err != nil {
+		println("[Service] Warning: Benchmark snapshot load failed:", err.Error())
+	}
 	if err := svc.Initialize(); err != nil {
 		// Pricing service initialization failure should not block startup, use fallback prices
 		println("[Service] Warning: Pricing service initialization failed:", err.Error())

@@ -246,7 +246,7 @@ func (s *ModelPlazaService) VisibleFacts(names []string, scores bool) (map[strin
 			facts.Scores = nil
 		}
 		if len(facts.Scores) > 0 && source == nil {
-			value := loadModelBenchmarks().source
+			value := s.pricingService.BenchmarkSource()
 			source = &value
 		}
 		if !facts.empty() {

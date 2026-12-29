@@ -1232,6 +1232,9 @@ func registerChannelRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	catalog.POST("/quote", h.Admin.Channel.QuotePriceCatalog)
 	catalog.POST("/preview", h.Admin.Channel.CheckPriceCatalog)
 	catalog.POST("/apply", h.Admin.Channel.ApplyPriceCatalog)
+	catalog.GET("/benchmarks", h.Admin.Channel.BenchmarksStatus)
+	catalog.PUT("/benchmarks", h.Admin.Channel.ConfigureBenchmarks)
+	catalog.POST("/benchmarks/sync", h.Admin.Channel.SyncBenchmarks)
 	upstream := h.Admin.CustomUpstream
 	admin.GET("/request-rewrites", upstream.RequestRewrites)
 	admin.PUT("/request-rewrites", upstream.SaveRequestRewrites)

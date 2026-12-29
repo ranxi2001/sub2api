@@ -35,7 +35,7 @@
 
 1. 管理员在价卡里填写的模型参数。
 2. 价格文件（在线同步的文件优先，其次是程序自带的文件）。
-3. 程序自带的评测资料 `benchmarks.json`。
+3. 评测资料（后台在线同步快照优先，叠加在程序自带的 `benchmarks.json` 之上）。
 
 只按对外的模型 ID 查找。映射到的上游模型不会出现在页面或接口里，因此自定义名称的模型需要手动填写参数。
 
@@ -50,6 +50,24 @@
 模型参数只影响展示，不会改变计费、上下文限制或模型权限。
 
 ## 更新评测资料
+
+### 后台在线拉取与定时检测（推荐）
+
+在 `/admin/price-catalog` 页面顶部的「第三方评测资料」卡片中，管理员可以配置评测来源并手动点击「立即获取更新」，或开启定时自动检查（60 分钟至 30 天）：
+
+- **Artificial Analysis API（免费档 / Pro）**：填写官网申请的 API Key，通过 `x-api-key` 分页拉取最新模型智力、编码、Agent 指数和输出速度。
+- **newapi-model-kb / 自定义 HTTPS JSON**：支持 `benchmarks.json`、`newapi-model-kb` 的 `models.json` 或 Artificial Analysis JSON 格式。自定义域名需在 `security.url_allowlist.pricing_hosts` 白名单中（`artificialanalysis.ai` 和 `raw.githubusercontent.com` 默认放行）。
+- **叠加与回退**：同步快照保存在系统设置 `model_benchmarks_snapshot` 中并叠加在内置 `benchmarks.json` 之上（新模型新增、已有模型更新分数并保留内置上下文/模态信息），多节点约 30 秒自动热加载；随时可在配置弹窗点「恢复内置评测」清回内置数据。
+
+对应管理接口（均为管理员权限，配置保存和同步均带 `revision` 并发校验，接口响应永不返回原始 API Key）：
+
+| 接口 | 用途 |
+| --- | --- |
+| `GET /api/v1/admin/price-catalog/benchmarks` | 查看当前生效评测版本、来源配置与同步状态 |
+| `PUT /api/v1/admin/price-catalog/benchmarks` | 保存评测来源、密钥、自动检查周期或恢复内置数据 |
+| `POST /api/v1/admin/price-catalog/benchmarks/sync` | 立即拉取并热更新评测快照 |
+
+### 离线重建内置文件
 
 ```bash
 cd backend/internal/service/modelfacts
