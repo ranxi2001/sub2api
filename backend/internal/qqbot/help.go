@@ -105,7 +105,7 @@ func helpActionCommand(c Config, action string) (string, bool) {
 
 func helpText(c Config) string {
 	var text strings.Builder
-	text.WriteString("📖 **指令帮助**")
+	_, _ = text.WriteString("📖 **指令帮助**")
 	customHeading := false
 	for _, item := range helpItems(c) {
 		section, usage := item.section, item.command
@@ -123,13 +123,13 @@ func helpText(c Config) string {
 			usage = replyPlainLabel(usage)
 		}
 		if section != "" {
-			text.WriteString("\n**" + section + "**：")
+			_, _ = text.WriteString("\n**" + section + "**：")
 		} else {
-			text.WriteString(" / ")
+			_, _ = text.WriteString(" / ")
 		}
-		text.WriteString(usage)
+		_, _ = text.WriteString(usage)
 	}
-	text.WriteString("\n聊天请 @机器人 + 问题")
+	_, _ = text.WriteString("\n聊天请 @机器人 + 问题")
 	return text.String()
 }
 

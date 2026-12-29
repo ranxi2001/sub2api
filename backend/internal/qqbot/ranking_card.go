@@ -72,7 +72,7 @@ func (b rankingSnapshot) render() ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		defer face.Close()
+		defer func() { _ = face.Close() }()
 		faces[size] = face
 	}
 	const width = 1120

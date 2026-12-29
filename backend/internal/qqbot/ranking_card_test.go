@@ -74,7 +74,7 @@ func TestRankingDelivery(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/token":
-					w.Write([]byte(`{"access_token":"test-only","expires_in":7200}`))
+					_, _ = w.Write([]byte(`{"access_token":"test-only","expires_in":7200}`))
 				case "/v2/groups/group/files":
 					var upload struct {
 						Data []byte `json:"file_data"`
@@ -89,7 +89,7 @@ func TestRankingDelivery(t *testing.T) {
 						w.WriteHeader(502)
 						return
 					}
-					w.Write([]byte(`{"file_info":"card"}`))
+					_, _ = w.Write([]byte(`{"file_info":"card"}`))
 				case "/v2/groups/group/messages":
 					var body struct {
 						Type     int `json:"msg_type"`
@@ -112,7 +112,7 @@ func TestRankingDelivery(t *testing.T) {
 					} else if body.Type != 2 || tc.want == "" || !strings.Contains(body.Markdown.Content, "1. `"+tc.want+"`") || strings.ContainsAny(body.Markdown.Content, `\`) {
 						t.Errorf("unexpected fallback %q", body.Markdown.Content)
 					}
-					w.Write([]byte(`{"id":"sent"}`))
+					_, _ = w.Write([]byte(`{"id":"sent"}`))
 				default:
 					t.Error(r.URL.Path)
 				}
