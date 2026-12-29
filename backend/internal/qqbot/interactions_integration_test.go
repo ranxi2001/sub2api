@@ -16,9 +16,13 @@ import (
 )
 
 type helpInteractionRecorder struct {
-	mu      sync.Mutex
-	codes   []int
-	replies []qqTestReply
+	mu          sync.Mutex
+	codes       []int
+	replies     []qqTestReply
+	uploads     int
+	cards       [][]byte
+	failUploads bool
+	modelCalls  int
 }
 
 func mockHelpInteractions(t *testing.T, s *Service, ackFails bool) *helpInteractionRecorder {
@@ -47,6 +51,21 @@ func mockHelpInteractions(t *testing.T, s *Service, ackFails bool) *helpInteract
 				return
 			}
 			_, _ = w.Write([]byte(`{}`))
+		case r.URL.Path == "/v2/groups/group/files":
+			recorder.uploads++
+			var upload struct {
+				Data []byte `json:"file_data"`
+			}
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&upload))
+			recorder.cards = append(recorder.cards, upload.Data)
+			if recorder.failUploads {
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
+			_, _ = w.Write([]byte(`{"file_info":"ranking-card"}`))
+		case r.URL.Path == "/v1/chat/completions" || r.URL.Path == "/v1/responses":
+			recorder.modelCalls++
+			w.WriteHeader(http.StatusInternalServerError)
 		case r.URL.Path == "/v2/groups/group/messages":
 			recorder.replies = append(recorder.replies, readQQTestReply(t, r))
 			_, _ = w.Write([]byte(`{}`))

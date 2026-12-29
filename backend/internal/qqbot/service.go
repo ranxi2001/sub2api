@@ -634,10 +634,11 @@ func (s *Service) message(ctx context.Context, c Config, j *Job, e Event) error 
 			text = "用法：今日排行榜"
 			break
 		}
-		var err error
-		text, err = s.todayRankings(ctx, c, time.Now())
+		board, err := s.todayRankings(ctx, c, time.Now())
 		if err != nil {
 			text = "排行榜查询失败，请稍后重试。"
+		} else {
+			return s.sendRanking(ctx, c, *j, seq, board)
 		}
 	case "渠道状态":
 		return s.sendChannelStatus(ctx, c, *j, arg)

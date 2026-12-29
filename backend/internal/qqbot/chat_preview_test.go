@@ -38,10 +38,10 @@ func TestChatPreviewHelpKeepsOptionalArgumentsAndExcludesRetiredCommands(t *test
 		{Command: "/faq_test", Enabled: true},
 	}
 	help := helpText(c)
-	require.Contains(t, help, "**抽奖 [次数]**：")
+	require.Contains(t, help, "抽奖 [次数] / ")
 	require.NotContains(t, help, `\[次数\]`)
 	require.NotContains(t, help, "举报垃圾信息")
-	require.Contains(t, help, `**faq\_test**：自定义回复`, "operator-defined command labels remain escaped")
+	require.Contains(t, help, `**自定义指令**：faq\_test`, "operator-defined command labels remain escaped")
 }
 
 func TestCommandInventoryExcludesRetiredCustomCommands(t *testing.T) {

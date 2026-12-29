@@ -3,10 +3,12 @@
 package qqbot
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"image/png"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -69,7 +71,8 @@ func TestTodayRankingsAllAccountsPrivateTopTen(t *testing.T) {
 	require.Len(t, entries, 20)
 	require.Equal(t, rankingEntry{Kind: "amount", Rank: 1, UserID: users[0], Email: "private-0@example.com"}, entries[0])
 	require.Equal(t, rankingEntry{Kind: "tokens", Rank: 1, UserID: users[11], Email: "private-11@example.com"}, entries[10])
-	text, err := s.todayRankings(ctx, c, now)
+	board, err := s.todayRankings(ctx, c, now)
+	text := board.text()
 	require.NoError(t, err)
 	require.Contains(t, text, "**Token 消耗榜**")
 	require.Contains(t, text, "**消费金额榜**")
@@ -82,21 +85,21 @@ func TestTodayRankingsAllAccountsPrivateTopTen(t *testing.T) {
 	require.Equal(t, 20, strings.Count(text, "@example.com"))
 	for _, line := range strings.Split(text, "\n") {
 		if strings.Contains(line, "@example.com") {
-			require.Regexp(t, `^(?:[1-9]|10)\. pri(?:\\\*){4}(?:-[0-9]|1[01])@example\.com$`, line)
+			require.Regexp(t, "^([1-9]|10)[.] `pri[*]{2}(-[0-9]|1[01])@example[.]com`$", line)
 		}
 	}
-	require.Contains(t, text, `1. pri\*\*\*\*11@example.com`)
-	require.Contains(t, text, `1. pri\*\*\*\*-0@example.com`)
+	require.Contains(t, text, "1. `pri**11@example.com`")
+	require.Contains(t, text, "1. `pri**-0@example.com`")
 	empty, err := s.todayRankings(ctx, c, start)
 	require.NoError(t, err)
-	require.Equal(t, 2, strings.Count(empty, "暂无上榜账号"))
+	require.Equal(t, 2, strings.Count(empty.text(), "暂无上榜账号"))
 	cfg := defaultRankingConfig()
 	cfg.Enabled = false
 	_, err = s.saveRankingConfigAt(ctx, cfg, now)
 	require.NoError(t, err)
-	text, err = s.todayRankings(ctx, c, now)
+	board, err = s.todayRankings(ctx, c, now)
 	require.NoError(t, err)
-	require.Equal(t, "今日排行榜暂未开启。", text)
+	require.Equal(t, "今日排行榜暂未开启。", board.text())
 }
 
 func TestRankingSettlementCreatesUnboundEntitlementsAndDeduplicates(t *testing.T) {
@@ -308,13 +311,18 @@ func TestRankingCommandSendsBothBoardsWithoutBindingOrModelCalls(t *testing.T) {
 		s.runOne(ctx)
 	}
 	recorder.mu.Lock()
+	require.Equal(t, 2, recorder.uploads)
+	require.Len(t, recorder.cards, 2)
+	for _, card := range recorder.cards {
+		_, err := png.Decode(bytes.NewReader(card))
+		require.NoError(t, err)
+	}
 	require.Len(t, recorder.replies, 2)
+	require.Zero(t, recorder.modelCalls)
 	for _, reply := range recorder.replies {
-		require.Contains(t, reply.text(), "**Token 消耗榜**")
-		require.Contains(t, reply.text(), "**消费金额榜**")
-		require.NotContains(t, reply.text(), bindFirst)
-		require.Equal(t, 2, strings.Count(reply.text(), `1. 123\*\*\*\*89@qq.com`))
-		require.Equal(t, 2, strings.Count(reply.text(), `2. sec\*\*\*\*on@example.com`))
+		require.Equal(t, 7, reply.MsgType)
+		require.NotNil(t, reply.Media)
+		require.Equal(t, "ranking-card", reply.Media.FileInfo)
 		require.NotContains(t, reply.text(), "123456789")
 		require.NotContains(t, reply.text(), "second_person")
 	}
@@ -324,4 +332,40 @@ func TestRankingCommandSendsBothBoardsWithoutBindingOrModelCalls(t *testing.T) {
 	require.Zero(t, count)
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM qq_bot_reward_codes`).Scan(&count))
 	require.Zero(t, count)
+}
+
+func TestRankingCommandFallsBackToMaskedTextWhenCardUploadFails(t *testing.T) {
+	ctx := context.Background()
+	db := testDB(t)
+	s := savedBot(t, db)
+	insightsUsageTable(t, db)
+	bot, err := s.Config(ctx)
+	require.NoError(t, err)
+	uid := user(t, db)
+	_, err = db.Exec(`UPDATE users SET email=$2 WHERE id=$1`, uid, "123456789@qq.com")
+	require.NoError(t, err)
+	rankingUsage(t, db, uid, 100, "2", beijingDayStart(time.Now()))
+	recorder := mockHelpInteractions(t, s, false)
+	recorder.failUploads = true
+	for i, command := range []string{"/今日排行榜", "/今日排行版"} {
+		id := fmt.Sprintf("ranking-fallback-%d", i)
+		event := Event{ID: id, GroupID: "group", Content: command}
+		event.Author.MemberID = "unbound-viewer"
+		raw, err := json.Marshal(event)
+		require.NoError(t, err)
+		require.NoError(t, s.Enqueue(ctx, bot, Payload{ID: id, Type: groupMessageCreate, Data: raw}))
+		s.runOne(ctx)
+	}
+	recorder.mu.Lock()
+	require.Equal(t, 2, recorder.uploads)
+	require.Len(t, recorder.replies, 2)
+	require.Zero(t, recorder.modelCalls)
+	for _, reply := range recorder.replies {
+		require.Equal(t, 2, reply.MsgType)
+		require.Contains(t, reply.text(), "**Token 消耗榜**")
+		require.Contains(t, reply.text(), "**消费金额榜**")
+		require.Equal(t, 2, strings.Count(reply.text(), "123**89@qq.com"))
+		require.NotContains(t, reply.text(), "123456789")
+	}
+	recorder.mu.Unlock()
 }
