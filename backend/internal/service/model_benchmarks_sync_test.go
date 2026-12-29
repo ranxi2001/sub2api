@@ -294,3 +294,113 @@ func TestBenchmarkSyncExternalFormatsAndFailurePreservation(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, svc.syncBenchmarksIfDue(ctx, now.Add(48*time.Hour)))
 }
+
+func TestBenchmarkSyncAAv2PerformanceV3AndSpeedOnlyOverlay(t *testing.T) {
+	ctx := context.Background()
+	store := newMemBenchmarkStore()
+	remote := &stubBenchmarkRemoteClient{
+		bodies: map[string][]byte{
+			defaultArtificialAnalysisURL: []byte(`{
+				"intelligence_index_version": 5.1,
+				"pagination": {"page": 1, "has_more": false},
+				"data": [
+					{
+						"slug": "claude-opus-5-6",
+						"name": "Claude Opus 5.6 (Max, Default Fallback)",
+						"model_creator": {"name": "Anthropic"},
+						"evaluations": {
+							"artificial_analysis_intelligence_index": 65,
+							"artificial_analysis_coding_index": null,
+							"artificial_analysis_agentic_index": null
+						},
+						"performance": {"median_output_tokens_per_second": null},
+						"performance_v3": {"mean_output_tokens_per_second": 123.4}
+					},
+					{
+						"slug": "claude-fable-5",
+						"name": "Claude Fable 5 (Max, Opus 4.8 Fallback)",
+						"model_creator": {"name": "Anthropic"},
+						"evaluations": {
+							"artificial_analysis_intelligence_index": null,
+							"artificial_analysis_coding_index": null,
+							"artificial_analysis_agentic_index": null
+						},
+						"performance": {"median_output_tokens_per_second": null},
+						"performance_v3": {"mean_output_tokens_per_second": 82}
+					}
+				]
+			}`),
+		},
+	}
+	svc := newTestBenchmarkService(store, remote)
+	_, err := svc.ConfigureBenchmarks(ctx, BenchmarkConfigureInput{
+		Revision: 0, SourceKind: BenchmarkSourceArtificialAnalysis, APIKey: "aa-v51-token",
+	})
+	require.NoError(t, err)
+
+	st, err := svc.SyncBenchmarks(ctx, 1)
+	require.NoError(t, err)
+	require.Equal(t, "5.1", st.ActiveSource.Version)
+
+	// AA v5.1 new model reads TPS from performance_v3.mean_output_tokens_per_second.
+	opus56 := svc.ModelFacts("claude-opus-5-6")
+	require.Len(t, opus56.Scores, 1)
+	require.Equal(t, "max", opus56.Scores[0].Effort)
+	require.NotNil(t, opus56.Scores[0].Intelligence)
+	require.Equal(t, 65.0, *opus56.Scores[0].Intelligence)
+	require.NotNil(t, opus56.Scores[0].TokensPerSecond)
+	require.Equal(t, 123.4, *opus56.Scores[0].TokensPerSecond)
+
+	// Bundled model with speed-only AA v5.1 row preserves bundled quality scores and refreshes TPS.
+	fable := svc.ModelFacts("claude-fable-5")
+	require.Len(t, fable.Scores, 1)
+	require.Equal(t, "max", fable.Scores[0].Effort)
+	require.NotNil(t, fable.Scores[0].Intelligence)
+	require.Equal(t, 49.6, *fable.Scores[0].Intelligence)
+	require.NotNil(t, fable.Scores[0].Coding)
+	require.Equal(t, 76.5, *fable.Scores[0].Coding)
+	require.NotNil(t, fable.Scores[0].Agentic)
+	require.Equal(t, 50.7, *fable.Scores[0].Agentic)
+	require.NotNil(t, fable.Scores[0].TokensPerSecond)
+	require.Equal(t, 82.0, *fable.Scores[0].TokensPerSecond)
+}
+
+func TestBenchmarkSyncNewAPIModelKBSchemaV2(t *testing.T) {
+	ctx := context.Background()
+	store := newMemBenchmarkStore()
+	kbURL := defaultNewAPIModelKBURL
+	remote := &stubBenchmarkRemoteClient{
+		bodies: map[string][]byte{
+			kbURL: []byte(`{
+				"schema_version": 2,
+				"updated": "2026-10-20",
+				"aa_intelligence_index_version": "4.3",
+				"models": [
+					{
+						"id": "claude-fable-5",
+						"name": "Claude Fable 5 (Max, Opus 4.8 Fallback)",
+						"creator": "Anthropic",
+						"context_tokens": 1000000,
+						"modalities": {"in": ["text", "image"], "out": ["text"]},
+						"quality": {"aa_intelligence_index": 49.6, "aa_coding_index": 76.5, "aa_agentic_index": 50.7},
+						"speed": {"median_tokens_per_s": 65.7}
+					}
+				]
+			}`),
+		},
+	}
+	svc := newTestBenchmarkService(store, remote)
+	st, err := svc.ConfigureBenchmarks(ctx, BenchmarkConfigureInput{
+		Revision: 0, SourceKind: BenchmarkSourceCustomJSON, URL: kbURL,
+	})
+	require.NoError(t, err)
+	st, err = svc.SyncBenchmarks(ctx, st.Revision)
+	require.NoError(t, err)
+	require.Equal(t, "4.3", st.ActiveSource.Version)
+	require.Equal(t, "2026-10-20", st.ActiveSource.Updated)
+
+	fable := svc.ModelFacts("claude-fable-5")
+	require.Len(t, fable.Scores, 1)
+	require.NotNil(t, fable.Scores[0].TokensPerSecond)
+	require.Equal(t, 65.7, *fable.Scores[0].TokensPerSecond)
+}
