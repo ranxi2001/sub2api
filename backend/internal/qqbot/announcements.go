@@ -237,7 +237,7 @@ func (s *Service) deliverAnnouncement(parent context.Context, c Config, j Job) {
 	} else if len(req.MentionMemberIDs) > 0 {
 		var prefix strings.Builder
 		for _, id := range req.MentionMemberIDs {
-			prefix.WriteString(`<qqbot-at-user id="` + html.EscapeString(id) + `" />` + "\n")
+			_, _ = prefix.WriteString(`<qqbot-at-user id="` + html.EscapeString(id) + `" />` + "\n")
 		}
 		text = prefix.String() + text
 	}
