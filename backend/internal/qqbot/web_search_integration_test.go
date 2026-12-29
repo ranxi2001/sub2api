@@ -88,7 +88,7 @@ func TestWebSearchJob(t *testing.T) {
 			_, err = s.SaveConfig(ctx, c)
 			require.NoError(t, err)
 			s.qqURL, s.tokenURL = server.URL, server.URL+"/token"
-			enqueueSharedTestEvent(t, s, c, sharedTestEvent("current", "group", "member", "gpt-5.6-sol 什么时候下架的？"), groupAtMessageCreate)
+			enqueueSharedTestEvent(t, s, c, sharedTestEvent("current", "group", "member", "云帆模型的历史版本有哪些？"), groupAtMessageCreate)
 			s.runOne(ctx)
 			var status, text string
 			var in, out int
