@@ -136,6 +136,7 @@ func TestImagesGenerateThenReuseSavedBytesForDelivery(t *testing.T) {
 	j := Job{TransientReply: true, EventType: groupMessageCreate, GroupID: "group", MemberID: "member", MessageID: "msg", CreatedAt: time.Now()}
 	c = expectRepairDelivery(t, s, c, 4)
 	require.NoError(t, s.send(context.Background(), c, j, "", img, 2))
+	j.Kind = "chat" // Media takes precedence even for a chat job.
 	require.NoError(t, s.send(context.Background(), c, j, "", img, 3))
 	require.Equal(t, 1, generates)
 	require.Equal(t, 2, uploads)
