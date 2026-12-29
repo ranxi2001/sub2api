@@ -614,10 +614,14 @@ func (s *Service) sendFormatted(ctx context.Context, c Config, j Job, text strin
 }
 
 func (s *Service) sendFormattedWithKeyboard(ctx context.Context, c Config, j Job, text string, img []byte, seq int, keyboard *messageKeyboard) error {
-	if blocked, err := s.moderationBlocked(ctx, c, j.GroupID, j.MessageID); err != nil {
-		return err
-	} else if blocked {
-		return errors.New("防刷屏已拦截原消息，取消机器人回复")
+	if !j.ModerationNotice {
+		blocked, err := s.moderationBlocked(ctx, c, j.GroupID, j.MessageID)
+		if err != nil {
+			return err
+		}
+		if blocked {
+			return errors.New("防刷屏已拦截原消息，取消机器人回复")
+		}
 	}
 	// Only passive replies: no accidental proactive notification or expired retry.
 	if j.MessageID == "" || time.Since(j.CreatedAt) >= passiveReplyWindow {
@@ -709,7 +713,7 @@ func (s *Service) authorizedQQDelivery(parent context.Context, previous Config, 
 	if err != nil {
 		return nil, err
 	}
-	if !current.Enabled || !current.allows(j.GroupID) || (j.AppID != "" && current.AppID != j.AppID) || deliveryAuthorization(current) != deliveryAuthorization(previous) {
+	if !current.Enabled || !current.allows(j.GroupID) || (j.AppID != "" && current.AppID != j.AppID) || deliveryAuthorization(current) != deliveryAuthorization(previous) || (j.ModerationNotice && (!current.moderates(j.GroupID) || current.moderationExempt(j.GroupID, j.MemberID) || !current.Moderation.Ad.Enabled || moderationPolicy(current) != moderationPolicy(previous))) {
 		return nil, ErrDisabled
 	}
 	if j.EventType == priceNotificationEvent || j.EventType == healthNotificationEvent || j.EventType == rankingNotificationEvent {

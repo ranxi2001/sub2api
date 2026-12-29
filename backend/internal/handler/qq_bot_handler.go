@@ -68,6 +68,30 @@ func (h *QQBotHandler) Webhook(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"op": 12})
 }
+func (h *QQBotHandler) PreviewAdPoster(c *gin.Context) {
+	if !requireQQBotAdmin(c) {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 11<<20)
+	file, _, err := c.Request.FormFile("file")
+	if err != nil {
+		response.BadRequest(c, "图片读取失败")
+		return
+	}
+	defer func() { _ = file.Close() }()
+	data, err := io.ReadAll(io.LimitReader(file, (10<<20)+1))
+	if err != nil || len(data) > 10<<20 {
+		response.BadRequest(c, "图片不能超过 10 MB")
+		return
+	}
+	hash, err := h.bot.PreviewPoster(data)
+	if err != nil {
+		response.BadRequest(c, "仅支持有效的 JPEG、PNG 或 GIF 图片")
+		return
+	}
+	response.Success(c, gin.H{"hash": hash})
+}
+
 func (h *QQBotHandler) GetConfig(c *gin.Context) {
 	if !requireQQBotAdmin(c) {
 		return

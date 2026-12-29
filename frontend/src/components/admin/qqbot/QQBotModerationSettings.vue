@@ -40,6 +40,36 @@
           <button type="button" class="btn btn-secondary" :aria-label="t('qqbot.moderation.removeExemption', { index: index + 1 })" @click="value.exemptions.splice(index, 1)">{{ t('common.delete') }}</button>
         </div>
       </fieldset>
+      <div class="space-y-3 rounded-lg border p-3 dark:border-dark-700" data-testid="moderation-ad-settings">
+        <h3 class="font-medium">{{ t('qqbot.moderation.ad.title') }}</h3>
+        <label class="flex items-center gap-2"><input v-model="value.ad.enabled" type="checkbox" data-testid="ad-enabled" />{{ t('qqbot.moderation.ad.enabled') }}</label>
+        <fieldset :disabled="!moderationEnabled || !value.ad.enabled" class="space-y-3">
+          <label class="flex items-center gap-2"><input v-model="value.ad.text_enabled" type="checkbox" />{{ t('qqbot.moderation.ad.textEnabled') }}</label>
+          <label class="flex items-center gap-2"><input v-model="value.ad.price_enabled" type="checkbox" />{{ t('qqbot.moderation.ad.priceEnabled') }}</label>
+          <label class="flex items-center gap-2"><input v-model="value.ad.link_enabled" type="checkbox" />{{ t('qqbot.moderation.ad.linkEnabled') }}</label>
+          <label class="flex items-center gap-2"><input v-model="value.ad.contact_enabled" type="checkbox" />{{ t('qqbot.moderation.ad.contactEnabled') }}</label>
+          <label class="flex items-center gap-2"><input v-model="value.ad.fingerprint_enabled" type="checkbox" />{{ t('qqbot.moderation.ad.fingerprintEnabled') }}</label>
+          <label class="flex items-center gap-2"><input v-model="value.ad.new_member_enabled" type="checkbox" />{{ t('qqbot.moderation.ad.newMemberEnabled') }}</label>
+          <label class="flex items-center gap-2"><input v-model="value.ad.strict_new_member_images" type="checkbox" />{{ t('qqbot.moderation.ad.strict') }}</label>
+          <label class="flex items-center gap-2"><input v-model="value.ad.notify" type="checkbox" />{{ t('qqbot.moderation.ad.notify') }}</label>
+          <label class="space-y-1">{{ t('qqbot.moderation.ad.noticeLanguage') }}<select v-model="value.ad.notification_locale" class="input"><option value="zh">{{ t('qqbot.moderation.ad.noticeChinese') }}</option><option value="en">{{ t('qqbot.moderation.ad.noticeEnglish') }}</option></select></label>
+          <div class="grid gap-3 md:grid-cols-3">
+            <label class="space-y-1">{{ t('qqbot.moderation.ad.threshold') }}<input v-model.number="value.ad.threshold" type="number" min="1" max="20" class="input" /></label>
+            <label class="space-y-1">{{ t('qqbot.moderation.ad.distance') }}<input v-model.number="value.ad.fingerprint_distance" type="number" min="0" max="16" class="input" /></label>
+            <label class="space-y-1">{{ t('qqbot.moderation.ad.windowMinutes') }}<input v-model.number="value.ad.new_member_minutes" type="number" min="1" max="1440" class="input" /></label>
+            <label class="space-y-1">{{ t('qqbot.moderation.ad.windowMessages') }}<input v-model.number="value.ad.new_member_messages" type="number" min="0" max="100" class="input" /></label>
+          </div>
+          <label class="block space-y-1">{{ t('qqbot.moderation.ad.keywords') }}<textarea v-model="keywordDraft" class="input min-h-20" @blur="saveKeywords" /></label>
+          <div class="space-y-2">
+            <label class="block space-y-1">{{ t('qqbot.moderation.ad.upload') }}<input type="file" accept="image/jpeg,image/png,image/gif" @change="previewPoster" /></label>
+            <p v-if="posterHash" class="break-all text-xs">{{ posterHash }}</p>
+            <div v-if="posterHash" class="flex gap-2"><input v-model.trim="posterNote" class="input" :placeholder="t('qqbot.moderation.ad.note')" /><button type="button" class="btn btn-secondary" @click="addPoster">{{ t('common.add') }}</button></div>
+            <div v-for="(poster, index) in value.ad.fingerprints" :key="poster.hash" class="flex items-center justify-between gap-2 border-t pt-2 text-xs">
+              <span class="min-w-0 break-all">{{ poster.note || poster.hash }} · {{ poster.hash }}</span><button type="button" class="btn btn-secondary" @click="value.ad.fingerprints.splice(index, 1)">{{ t('common.delete') }}</button>
+            </div>
+          </div>
+        </fieldset>
+      </div>
     </fieldset>
     <div class="space-y-3 border-t pt-4 dark:border-dark-700">
       <h3 class="font-medium">{{ t('qqbot.moderation.records') }}</h3>
@@ -49,7 +79,8 @@
         <p class="break-all">{{ t('qqbot.groupAdmins.group') }}: {{ record.group_id }}</p>
         <p class="break-all">{{ t('qqbot.groupAdmins.member') }}: {{ record.member_id }}</p>
         <p>{{ new Date(record.created_at).toLocaleString() }} · {{ label('reasons', record.reason) }}</p>
-        <p>{{ t('qqbot.moderation.muteResult', { minutes: record.mute_seconds / 60, status: label('statuses', record.mute_status) }) }}</p>
+        <p v-if="record.reason === 'new_member_image' && record.mute_seconds === 0">{{ t('qqbot.moderation.ad.recallOnly') }}</p>
+        <p v-else>{{ t('qqbot.moderation.muteResult', { minutes: record.mute_seconds / 60, status: label('statuses', record.mute_status) }) }}</p>
         <p>{{ t('qqbot.moderation.recallResult', { succeeded: record.recall_succeeded, total: record.recall_total, pending: record.pending }) }}</p>
         <p v-if="record.error" class="break-words text-red-600 dark:text-red-400">{{ record.error }}</p>
       </article>
@@ -58,13 +89,28 @@
 </template>
 
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, watch, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { QQModerationConfig, QQBotRuntime, QQMemberOption } from '@/api/qqbot'
+import { apiClient } from '@/api/client'
 import QQMemberPicker from './QQMemberPicker.vue'
 const value = defineModel<QQModerationConfig>({ required: true })
 const props = defineProps<{ groups: string[]; groupLabels?: Record<string, string>; appId?: string; runtime: QQBotRuntime | null; disabled: boolean }>()
 const { t, te } = useI18n()
+const keywordDraft = ref('')
+const posterHash = ref('')
+const posterNote = ref('')
+watch(() => value.value.ad.keywords, words => { keywordDraft.value = words.join('\n') }, { immediate: true, deep: true })
+function saveKeywords() { value.value.ad.keywords = [...new Set(keywordDraft.value.split(/[\n,，]/).map(word => word.trim()).filter(Boolean))] }
+async function previewPoster(event: Event) {
+  const file = (event.target as HTMLInputElement).files?.[0]
+  posterHash.value = ''
+  if (!file) return
+  const body = new FormData(); body.append('file', file)
+  const { data } = await apiClient.post<{ hash: string }>('/admin/qqbot/moderation/poster-fingerprint', body)
+  posterHash.value = data.hash
+}
+function addPoster() { if (!posterHash.value) return; value.value.ad.fingerprints.push({ hash: posterHash.value, note: posterNote.value.trim(), created_at: new Date().toISOString() }); posterHash.value = ''; posterNote.value = '' }
 const allGroups = computed(() => [...new Set([...props.groups, ...value.value.groups])])
 const effectiveGroups = computed(() => value.value.inherit_groups ? props.groups : value.value.groups)
 const moderationEnabled = computed(() => value.value.enabled)

@@ -26,6 +26,7 @@ type moderationHarness struct {
 	mu      sync.Mutex
 	mutes   []time.Time
 	recalls []string
+	notices []string
 	fail    atomic.Bool
 }
 
@@ -60,6 +61,16 @@ func newModerationHarness(t *testing.T) *moderationHarness {
 				w.WriteHeader(403)
 				fmt.Fprint(w, `{"code":40062003}`)
 			}
+		case strings.HasSuffix(r.URL.Path, "/messages") && r.Method == http.MethodPost:
+			var body struct {
+				Markdown struct {
+					Content string `json:"content"`
+				} `json:"markdown"`
+			}
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			h.mu.Lock()
+			h.notices = append(h.notices, body.Markdown.Content)
+			h.mu.Unlock()
 		case strings.Contains(r.URL.Path, "/messages/"):
 			require.Equal(t, http.MethodDelete, r.Method)
 			h.mu.Lock()

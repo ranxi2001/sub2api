@@ -15,18 +15,25 @@ export function defaultSiteKnowledgeConfig(): QQSiteKnowledgeConfig {
   return { enabled: false, content: '' }
 }
 export interface QQGroupAdmin { app_id: string; group_id: string; member_id: string; nickname: string }
+export interface QQPosterFingerprint { hash: string; note: string; created_at: string }
+export interface QQAdModerationConfig {
+  enabled: boolean; text_enabled: boolean; price_enabled: boolean; link_enabled: boolean; contact_enabled: boolean; fingerprint_enabled: boolean; new_member_enabled: boolean
+  strict_new_member_images: boolean; notify: boolean; notification_locale: 'zh' | 'en'; threshold: number; keywords: string[]
+  fingerprints: QQPosterFingerprint[]; fingerprint_distance: number; new_member_minutes: number; new_member_messages: number
+}
 export interface QQModerationConfig {
   inherit_groups?: boolean; enabled: boolean; groups: string[]; repeat_window_seconds: number; repeat_count: number
   burst_window_seconds: number; burst_count: number; mute_minutes: number
   repeat_offense_minutes: number; escalated_mute_minutes: number
   report_enabled: boolean; report_mute_minutes: number
   exemptions: { group_id: string; member_id: string; nickname?: string }[]
+  ad: QQAdModerationConfig
 }
 export function defaultModerationConfig(): QQModerationConfig {
   return { enabled: false, groups: [], repeat_window_seconds: 15, repeat_count: 4,
     burst_window_seconds: 10, burst_count: 10, mute_minutes: 5,
     repeat_offense_minutes: 30, escalated_mute_minutes: 30,
-    report_enabled: false, report_mute_minutes: 5, exemptions: [] }
+    report_enabled: false, report_mute_minutes: 5, exemptions: [], ad: { enabled: false, text_enabled: true, price_enabled: true, link_enabled: true, contact_enabled: true, fingerprint_enabled: true, new_member_enabled: true, strict_new_member_images: false, notify: true, notification_locale: 'zh', threshold: 2, keywords: ["不降智", "原生", "官转", "批发", "渠道价", "速刷", "招代理", "开号", "货源"], fingerprints: [], fingerprint_distance: 6, new_member_minutes: 30, new_member_messages: 3 } }
 }
 export interface QQModerationRecord {
   id: string; group_id: string; member_id: string; reason: string; mute_seconds: number

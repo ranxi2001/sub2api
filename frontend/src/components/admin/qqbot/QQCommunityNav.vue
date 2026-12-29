@@ -4,6 +4,7 @@
     <div v-for="item in items" :key="item.path" class="flex items-center gap-1">
       <RouterLink :to="`/admin/qqbot/${item.path}`" class="btn btn-secondary" active-class="!border-primary-500 !text-primary-600">{{ t(item.label) }}</RouterLink>
       <NewFeatureBadge v-if="item.path === 'overview'" :notice-id="NEW_FEATURE_NOTICES.qqCommunity" :user-id="auth.user?.id" />
+      <NewFeatureBadge v-if="item.path === 'config'" :notice-id="NEW_FEATURE_NOTICES.qqAdvertisingModeration" :user-id="auth.user?.id" />
     </div>
     <div class="flex items-center gap-1"><RouterLink to="/admin/orders/coupons" class="btn btn-secondary">{{ t('coupon.adminTitle') }}</RouterLink><NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.qqRewardCoupons" :user-id="auth.user?.id" /></div>
   </nav>

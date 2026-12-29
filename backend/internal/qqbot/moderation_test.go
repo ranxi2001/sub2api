@@ -12,6 +12,13 @@ func TestModerationConfigCompatibilityAndValidation(t *testing.T) {
 	var c Config
 	require.NoError(t, json.Unmarshal([]byte(`{"app_id":"app","allowed_groups":["group"]}`), &c))
 	require.Equal(t, DefaultModerationConfig(), c.Moderation)
+	require.False(t, c.Moderation.Ad.Enabled, "legacy configs must not enable advertising enforcement")
+	require.Equal(t, 30, c.Moderation.Ad.NewMemberMinutes)
+	require.Equal(t, 3, c.Moderation.Ad.NewMemberMessages)
+	var explicitZero Config
+	require.NoError(t, json.Unmarshal([]byte(`{"moderation":{"ad":{"threshold":0,"fingerprint_distance":0,"new_member_minutes":0,"new_member_messages":0,"notify":false}}}`), &explicitZero))
+	require.Zero(t, explicitZero.Moderation.Ad.Threshold)
+	require.False(t, explicitZero.Moderation.Ad.Notify)
 	c = DefaultConfig()
 	c.AppID = "app"
 	c.AllowedGroups = []string{"group"}

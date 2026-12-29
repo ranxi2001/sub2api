@@ -130,6 +130,7 @@ export const NEW_FEATURE_NOTICES = {
   matureProviders: 'mature-provider-operations-initial-announcement',
   matureProviderImport: 'mature-provider-account-import-initial-announcement',
   qqCommunity: 'qq-community-operations-initial-announcement',
+  qqAdvertisingModeration: 'qq-advertising-moderation-20261229',
   qqRewardCoupons: 'qq-reward-coupons-initial-announcement',
   accountOpsMultipleEmails: 'account-ops-multiple-email-recipients',
   accountOpsProviderBalance: 'account-ops-provider-wallet-balance',
