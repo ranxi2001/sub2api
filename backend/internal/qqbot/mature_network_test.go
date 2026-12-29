@@ -67,7 +67,7 @@ func TestManagedSiteTransportUsesInternalEndpointOnlyForConfiguredKey(t *testing
 	managedOrigin := "http://10.0.0.8:" + port
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	raw := `{"ai_connection":"site","site_api_key_id":1,"site_owner_id":2,"api_key":"managed-key"}`
 	mock.ExpectQuery("SELECT value FROM settings").WithArgs(configKey).WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow(raw))
 	s := New(db, previewEncryptor{}, false, nil)
@@ -80,7 +80,7 @@ func TestManagedSiteTransportUsesInternalEndpointOnlyForConfiguredKey(t *testing
 	request.Header.Set("Authorization", "Bearer managed-key")
 	response, err := transport.RoundTrip(request)
 	require.NoError(t, err)
-	response.Body.Close()
+	_ = response.Body.Close()
 	require.Equal(t, int32(1), calls.Load())
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -88,7 +88,7 @@ func TestManagedSiteTransportUsesInternalEndpointOnlyForConfiguredKey(t *testing
 func TestManagedSiteTransportRejectsMismatchedKeyAndExternalDestinations(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	raw := `{"ai_connection":"site","site_api_key_id":1,"site_owner_id":2,"api_key":"managed-key"}`
 	mock.ExpectQuery("SELECT value FROM settings").WithArgs(configKey).WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow(raw))
 	s := New(db, previewEncryptor{}, false, nil)
