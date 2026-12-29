@@ -93,7 +93,7 @@ func TestQQBotInviteActivityUnavailableStates(t *testing.T) {
 	info, err := s.inviteInfo(ctx, c, job)
 	require.NoError(t, err)
 	require.Contains(t, info, "通过官方邀请")
-	require.Contains(t, info, "请先发送“绑定 邮箱或绑定码”绑定网站账号。")
+	require.Contains(t, info, bindFirst)
 	uid := user(t, db)
 	bind(t, db, uid, "member")
 	for _, state := range []string{"inactive", "deleted"} {
@@ -106,7 +106,7 @@ func TestQQBotInviteActivityUnavailableStates(t *testing.T) {
 		info, err = s.inviteInfo(ctx, c, job)
 		require.NoError(t, err)
 		require.Contains(t, info, "通过官方邀请")
-		require.Contains(t, info, "请先发送“绑定 邮箱或绑定码”绑定网站账号。")
+		require.Contains(t, info, bindFirst)
 	}
 	for _, disabled := range []Config{
 		{InviteEnabled: true, InviteReward: 0, InviteDailyLimit: 10},

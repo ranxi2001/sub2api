@@ -657,7 +657,7 @@ func (s *Service) message(ctx context.Context, c Config, j *Job, e Event) error 
 		return s.sendChannelStatus(ctx, c, *j, arg)
 	case "绑定":
 		if arg == "" {
-			text = "用法：绑定 邮箱或绑定码"
+			text = bindFirst
 			break
 		}
 		var bound bool
