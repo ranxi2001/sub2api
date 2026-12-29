@@ -73,6 +73,25 @@ func isOpenAIUpstreamStreamReadFailure(err error, contexts ...context.Context) b
 	return !errors.Is(err, bufio.ErrTooLong) && shouldClassifyOpenAIUpstreamStreamReadError(err, contexts...)
 }
 
+// Only the local read-idle deadline on an otherwise silent text stream is
+// evidence for future scheduling. A first-output budget can expire while the
+// upstream is still sending data. Neither deadline authorizes replay of this
+// submitted request, even if we never saw a token.
+func (s *OpenAIGatewayService) observeOpenAIPassthroughIdle(ctx context.Context, c *gin.Context, account *Account, model string, resp *http.Response) {
+	if account == nil || !account.IsOpenAIApiKey() || account.IsCopilotSDKEnabled() ||
+		GetOpenAIClientTransport(c) != OpenAIClientTransportHTTP || c.Request == nil ||
+		ctx.Err() != nil || c.Request.Context().Err() != nil || openAIHTTPPhaseError(resp) != nil ||
+		isControlledExperiment(ctx) || isOpenAIResponsesCompactPath(c) || isOpenAINativeCompactionV2(c) {
+		return
+	}
+	// Composite pools can resolve the platform/model after selection. Their
+	// candidate selector may not see a block keyed by the outbound model.
+	if account.gatewayProtocolSource != nil || openAICompositePoolActive(c.Request.Context()) {
+		return
+	}
+	s.recordOpenAIAccountModelTransientFailure(account, model, time.Now())
+}
+
 // recordOpenAIStreamReadErrorAfterOutput records an upstream read failure that
 // can no longer fail over. It is diagnostics-only and writes nothing downstream.
 func (s *OpenAIGatewayService) recordOpenAIStreamReadErrorAfterOutput(
