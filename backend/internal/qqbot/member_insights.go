@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const bindFirst = "请先发送“绑定 邮箱或绑定码”绑定网站账号。"
+const bindFirst = "请先绑定网站账号：打开 https://us.tosky.io/profile ，在「QQ 群账号绑定」处完成绑定。\n\n绑定后可在群里签到领取网站额度；群内 AI 由站长免费提供，不扣你的账户余额。"
 
 func formatUsageTokens(tokens int64) string {
 	switch {

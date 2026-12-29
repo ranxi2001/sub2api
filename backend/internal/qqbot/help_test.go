@@ -173,7 +173,7 @@ func TestInteractionReplyUsesEventIDAndClickingMember(t *testing.T) {
 		raw, err := json.Marshal(reply.Keyboard)
 		require.NoError(t, err)
 		require.NotContains(t, string(raw), `"enter":true`)
-		require.NotContains(t, string(raw), "邮箱或绑定码")
+		require.NotContains(t, string(raw), "绑定码")
 	}
 }
 
@@ -207,6 +207,15 @@ func TestHelpStopsAfterSendFailure(t *testing.T) {
 	c = expectRepairDelivery(t, s, c, 1)
 	require.Error(t, s.sendHelp(context.Background(), c, j, ""))
 	require.Equal(t, []int{1}, sequences, "a failed menu send must be returned to the caller")
+}
+
+func TestBindingWithoutArgumentShowsProfileGuidance(t *testing.T) {
+	s, replies := helpTestSender(t)
+	j := Job{TransientReply: true, EventType: groupMessageCreate, GroupID: "group", MemberID: "member", MessageID: "incoming", CreatedAt: time.Now()}
+	c := expectRepairDelivery(t, s, DefaultConfig(), 1)
+	require.NoError(t, s.message(context.Background(), c, &j, Event{Content: "/绑定"}))
+	require.Len(t, *replies, 1)
+	require.Contains(t, (*replies)[0].text(), "请先绑定网站账号：打开 https://us.tosky.io/profile ，在「QQ 群账号绑定」处完成绑定。\n\n绑定后可在群里签到领取网站额度；群内 AI 由站长免费提供，不扣你的账户余额。")
 }
 
 type bindingWithoutFrontend struct{ BindingEmailDelivery }
