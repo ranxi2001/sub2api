@@ -97,7 +97,7 @@ func (s *Service) historyImageFiles(ctx context.Context, c Config, group string,
 		if err != nil {
 			return
 		}
-		defer rows.Close()
+		defer func() { _ = rows.Close() }()
 		for rows.Next() {
 			var id string
 			var raw []byte

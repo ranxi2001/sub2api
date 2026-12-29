@@ -24,7 +24,7 @@ func archiveRoot(create bool) (*os.Root, error) {
 	}
 	dir = filepath.Join(dir, "qqbot-images")
 	if create {
-		if err := os.MkdirAll(dir, 0700); err != nil {
+		if err := os.MkdirAll(dir, 0700); err != nil { //nolint:gosec // G703: dir derives from the operator-configured DATA_DIR (same convention as internal/setup); all file access below is confined by os.Root.
 			return nil, err
 		}
 	}
@@ -76,7 +76,7 @@ func (s *Service) copyArchiveImages(ctx context.Context, t archiveTask, id int64
 				log.Print("qqbot archive storage unavailable")
 				return
 			}
-			defer root.Close()
+			defer func() { _ = root.Close() }()
 			if root.MkdirAll(dir, 0700) != nil {
 				log.Print("qqbot archive directory unavailable")
 				return
@@ -109,12 +109,12 @@ func readArchiveImage(ref string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	f, err := root.Open(ref)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	data, err := io.ReadAll(io.LimitReader(f, (10<<20)+1))
 	if err != nil {
 		return nil, err
@@ -162,7 +162,7 @@ func (s *Service) inputArchiveFiles(ctx context.Context, c Config, e Event) []ar
 	if err != nil {
 		return files
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var raw []byte
 		var more []archiveAttachment
@@ -200,7 +200,7 @@ ORDER BY event_time,id LIMIT 500 FOR UPDATE SKIP LOCKED) RETURNING id,group_open
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var dirs []string
 	t := archiveTask{App: c.AppID}
 	for rows.Next() {
@@ -220,7 +220,7 @@ ORDER BY event_time,id LIMIT 500 FOR UPDATE SKIP LOCKED) RETURNING id,group_open
 	if err != nil {
 		return err
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	for _, dir := range dirs {
 		if err = root.RemoveAll(dir); err != nil {
 			return err
