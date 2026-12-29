@@ -42,7 +42,7 @@ func TestSubsiteCatalogVisibilityBindingAndSalePriceAgree(t *testing.T) {
 	ctx := context.Background()
 	id := int64(9)
 	user := &User{ID: 1, SubsiteID: &id}
-	groups := &siteCatalogGroupRepo{visibilityGroupRepo{groups: []Group{{ID: 5, Name: "Main", RateMultiplier: 1}, {ID: 6, RateMultiplier: 1}, {ID: 7, RateMultiplier: 1}}}}
+	groups := &siteCatalogGroupRepo{visibilityGroupRepo{groups: []Group{{ID: 5, Name: "Main-1.08x", RateMultiplier: 1}, {ID: 6, RateMultiplier: 1}, {ID: 7, RateMultiplier: 1}}}}
 	groups.groups[0].SubsiteDistributable = true
 	groups.groups[1].SubsiteDistributable = true
 	sites := &siteCatalogRepo{status: "active", groups: []SubsiteGroup{
@@ -116,7 +116,7 @@ func TestSubsitePlazaUsesLocalPublicAndPersonalPrices(t *testing.T) {
 	repo := &siteCatalogRepo{status: "active", personal: new(0.1)}
 	var groups []PlazaGroup
 	for id := int64(5); id < 10; id++ {
-		g := PlazaGroup{ID: id, Name: "Main", SubscriptionType: SubscriptionTypeStandard, IsExclusive: id == 6, RateMultiplier: 0.08, I18n: GroupI18n{"en": {Name: "Standard", Description: "Info"}}}
+		g := PlazaGroup{ID: id, Name: "Main-2x", SubscriptionType: SubscriptionTypeStandard, IsExclusive: id == 6, RateMultiplier: 0.08, I18n: GroupI18n{"en": {Name: "Standard", Description: "Info"}}}
 		if id == 7 {
 			g.SubscriptionType = SubscriptionTypeSubscription
 		}
@@ -140,7 +140,7 @@ func TestSubsitePlazaUsesLocalPublicAndPersonalPrices(t *testing.T) {
 	require.Equal(t, "Info", desc)
 	require.Equal(t, "Standard", groups[0].I18n["en"].Name)
 	require.Equal(t, 0.08, groups[0].RateMultiplier)
-	require.Equal(t, "Main", groups[0].Name)
+	require.Equal(t, "Main-2x", groups[0].Name)
 	user.AllowedGroups = []int64{6}
 	visible, rates, err = svc.SubsitePlaza(ctx, 1, groups)
 	require.NoError(t, err)
@@ -158,4 +158,40 @@ func TestSubsitePlazaUsesLocalPublicAndPersonalPrices(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, visible)
 	require.NotNil(t, rates)
+}
+
+func TestSubsiteGroupDisplayName(t *testing.T) {
+	for _, tc := range []struct{ name, alias, want string }{
+		{"【常规-stand】混池-1.08x", "", "【常规-stand】混池"},
+		{"【SSS】PRO500-企业高级-0.17x", "  ", "【SSS】PRO500-企业高级"},
+		{"【大厂-stand】CCMAX-现签-0注入-可蒸馏-2.4x", "", "【大厂-stand】CCMAX-现签-0注入-可蒸馏"},
+		{"【S】PRO100-缓存99-0.11x", "", "【S】PRO100-缓存99"},
+		{"混池-1.3x-缓存99 2x - ", "", "混池-缓存99"},
+		{"Basic 0.098x Plus", "", "Basic Plus"},
+		{" PRO500-0注入-缓存99- ", "", " PRO500-0注入-缓存99- "},
+		{"2x", "", "2x"},
+		{"【-0.15x】 ", "", "【-0.15x】 "},
+		{"混池-1.08x", " 本地-2x ", "本地-2x"},
+	} {
+		name, translations := (SubsiteGroup{DisplayName: tc.alias}).displayName(tc.name, nil)
+		require.Equal(t, tc.want, name, tc.name)
+		require.Nil(t, translations)
+	}
+}
+
+func TestSubsiteGroupDisplayNameLocales(t *testing.T) {
+	shared := GroupI18n{
+		"en": {Name: "Standard 2x", Description: "Info 2x"},
+		"ja": {Name: "標準-0.15x-限定"},
+		"fr": {Name: "1.3x"},
+	}
+	name, local := (SubsiteGroup{}).displayName("Main", shared)
+	require.Equal(t, "Main", name)
+	require.Equal(t, GroupI18n{
+		"en": {Name: "Standard", Description: "Info 2x"},
+		"ja": {Name: "標準-限定"},
+		"fr": {Name: "1.3x"},
+	}, local)
+	require.Equal(t, "Standard 2x", shared["en"].Name)
+	require.Equal(t, "標準-0.15x-限定", shared["ja"].Name)
 }
