@@ -9,10 +9,10 @@ const NewAPIApplyUSDRateExtraKey = "new_api_apply_usd_rate"
 
 func NewAPIApplyUSDRate(a *Account) bool {
 	if a == nil {
-		return true
+		return false
 	}
-	enabled, ok := a.Extra[NewAPIApplyUSDRateExtraKey].(bool)
-	return !ok || enabled
+	enabled, _ := a.Extra[NewAPIApplyUSDRateExtraKey].(bool)
+	return enabled
 }
 
 // The existing platform catalog decides the fixed conversion. This is not

@@ -15,7 +15,7 @@ func TestProcurementSnapshotMixedTargetsThroughUsageWriters(t *testing.T) {
 	for _, writer := range []string{"gateway", "openai"} {
 		t.Run(writer, func(t *testing.T) {
 			a := &Account{ID: 3, Platform: PlatformGateway, Type: AccountTypeGateway,
-				Credentials: map[string]any{GatewayUpstreamKindCredentialKey: "new_api"}, Extra: map[string]any{UpstreamBillingProviderExtraKey: "new_api", AccountCostMultiplierExtraKey: 99.0}}
+				Credentials: map[string]any{GatewayUpstreamKindCredentialKey: "new_api"}, Extra: map[string]any{UpstreamBillingProviderExtraKey: "new_api", AccountCostMultiplierExtraKey: 99.0, NewAPIApplyUSDRateExtraKey: true}}
 			a.Extra[UpstreamBillingProbeExtraKey] = newAPISnapshot(a, NewAPIToken{Group: "fixed"}, &newAPIData{wallet: 12, ratios: map[string]float64{"fixed": .1}}, 30, time.Now())
 			var recorded []*UsageLog
 			for _, target := range []string{PlatformOpenAI, PlatformKimi} {

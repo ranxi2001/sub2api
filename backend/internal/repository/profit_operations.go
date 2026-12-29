@@ -187,7 +187,7 @@ func profitOAuthChannels(ctx context.Context, tx *sql.Tx, raw string) (map[int64
 }
 
 const profitOperationsCohort = `accounts_config AS (
- SELECT c.*, (a.extra->'new_api_apply_usd_rate') IS DISTINCT FROM 'false'::jsonb AS apply_usd_rate
+ SELECT c.*, (a.extra->'new_api_apply_usd_rate') IS NOT DISTINCT FROM 'true'::jsonb AS apply_usd_rate
  FROM jsonb_to_recordset($3::jsonb) AS c(id bigint,name text,key text,attribution text,updated_at timestamptz,deleted boolean,multiplier numeric,cost_basis text,schedulable boolean,concurrency integer,status text,url_key text,url_attribution text,url_channel_id bigint,url_origin_hash text,channel_id bigint,channel_name text,channel_code text,channel_remark text,channel_revision bigint,assignment text,oauth_channel_id bigint,account_type text)
  LEFT JOIN accounts a ON a.id=c.id
 ), cohort AS (

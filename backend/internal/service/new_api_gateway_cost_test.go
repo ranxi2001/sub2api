@@ -13,7 +13,7 @@ import (
 
 func TestNewAPIGatewayCostsFollowRequestTargetWithoutSharedWrites(t *testing.T) {
 	account := &Account{ID: 959, Type: AccountTypeGateway, Platform: PlatformOpenAI, Extra: map[string]any{
-		UpstreamBillingProviderExtraKey: "new_api", AccountCostMultiplierExtraKey: 99.0,
+		UpstreamBillingProviderExtraKey: "new_api", AccountCostMultiplierExtraKey: 99.0, NewAPIApplyUSDRateExtraKey: true,
 	}}
 	snapshot := newAPISnapshot(account, NewAPIToken{ID: 1, Group: "fixed"}, &newAPIData{wallet: 12, ratios: map[string]float64{"fixed": 0.1}}, 30, time.Now())
 	account.Extra[UpstreamBillingProbeExtraKey] = snapshot
