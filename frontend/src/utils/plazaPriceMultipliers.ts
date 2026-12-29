@@ -14,39 +14,29 @@ export interface PlazaPriceMultiplier {
   max: number
 }
 
-/** Compare the two unconverted base price schedules, before group/personal rates.
- * Split at BOTH schedules' boundaries: comparing tiers by array index can invent
- * a multiplier when one schedule has additional context tiers.
- */
+function baseTier(intervals?: UserPricingInterval[] | null) {
+  return intervals?.reduce<UserPricingInterval | undefined>((lowest, tier) =>
+    !lowest || tier.min_tokens < lowest.min_tokens ? tier : lowest, undefined)
+}
+
+/** Long-context adjustments do not count as model-specific base pricing. */
 export function plazaPriceMultipliers(model: PlazaModel): PlazaPriceMultiplier[] {
   const paid = model.pricing
   const reference = model.official_pricing
   if (!paid || !reference || (paid.billing_mode && paid.billing_mode !== 'token') ||
       model.long_context_basis === 'marginal') return []
 
-  const paidTiers = (paid.intervals ?? []).map(iv => resolveIntervalPrices(iv, paid))
-  const referenceTiers = reference.intervals ?? []
-  const boundaries = [...new Set([0, ...[...paidTiers, ...referenceTiers]
-    .flatMap(iv => [iv.min_tokens, iv.max_tokens])
-    .filter((n): n is number => n != null && Number.isFinite(n) && n >= 0)])].sort((a, b) => a - b)
-  const tierAt = (tiers: UserPricingInterval[], start: number) => tiers.find(iv =>
-    iv.min_tokens <= start && (iv.max_tokens == null || iv.max_tokens > start))
+  const tier = baseTier(paid.intervals)
+  const paidBase = tier ? resolveIntervalPrices(tier, paid) : paid
+  const referenceBase = baseTier(reference.intervals) ?? reference
 
   return priceFields.flatMap(field => {
-    const ratios: number[] = []
-    for (const start of boundaries) {
-      const paidTier = tierAt(paidTiers, start)
-      const referenceTier = tierAt(referenceTiers, start)
-      // A gap is not a free tier or evidence of a configured price.
-      if ((paidTiers.length && !paidTier) || (referenceTiers.length && !referenceTier)) continue
-      const actual = (paidTier ?? paid)[field]
-      const baseline = (referenceTier ?? reference)[field]
-      if (actual == null || baseline == null || !Number.isFinite(actual) ||
-          !Number.isFinite(baseline) || actual < 0 || baseline <= 0) continue
-      const ratio = actual / baseline
-      if (Number.isFinite(ratio)) ratios.push(ratio)
-    }
-    if (!ratios.length || ratios.every(r => Math.abs(r - 1) < 0.0001)) return []
-    return [{ field, min: Math.min(...ratios), max: Math.max(...ratios) }]
+    const actual = paidBase[field]
+    const baseline = referenceBase[field]
+    if (actual == null || baseline == null || !Number.isFinite(actual) ||
+        !Number.isFinite(baseline) || actual < 0 || baseline <= 0) return []
+    const ratio = actual / baseline
+    if (!Number.isFinite(ratio) || ratio === 1) return []
+    return [{ field, min: ratio, max: ratio }]
   })
 }
