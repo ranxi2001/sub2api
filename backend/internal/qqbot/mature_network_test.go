@@ -39,12 +39,12 @@ func TestManagedSiteOriginRequiresLoopbackOrWiredServerHost(t *testing.T) {
 		serverHost string
 		want       string
 	}{
-		{name: "wired IPv4", base: "http://10.253.235.3:8080", serverHost: "10.253.235.3", want: "http://10.253.235.3:8080"},
-		{name: "loopback compatibility", base: "http://127.0.0.1:8080", serverHost: "10.253.235.3", want: "http://127.0.0.1:8080"},
-		{name: "IPv6 loopback", base: "http://[::1]:8080", serverHost: "10.253.235.3", want: "http://[::1]:8080"},
-		{name: "unrelated host", base: "http://10.253.235.4:8080", serverHost: "10.253.235.3"},
-		{name: "userinfo", base: "http://user@10.253.235.3:8080", serverHost: "10.253.235.3"},
-		{name: "https", base: "https://10.253.235.3:8080", serverHost: "10.253.235.3"},
+		{name: "wired IPv4", base: "http://10.0.0.8:8080", serverHost: "10.0.0.8", want: "http://10.0.0.8:8080"},
+		{name: "loopback compatibility", base: "http://127.0.0.1:8080", serverHost: "10.0.0.8", want: "http://127.0.0.1:8080"},
+		{name: "IPv6 loopback", base: "http://[::1]:8080", serverHost: "10.0.0.8", want: "http://[::1]:8080"},
+		{name: "unrelated host", base: "http://10.0.0.9:8080", serverHost: "10.0.0.8"},
+		{name: "userinfo", base: "http://user@10.0.0.8:8080", serverHost: "10.0.0.8"},
+		{name: "https", base: "https://10.0.0.8:8080", serverHost: "10.0.0.8"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s := New(nil, nil, false, nil)
@@ -64,14 +64,14 @@ func TestManagedSiteTransportUsesInternalEndpointOnlyForConfiguredKey(t *testing
 
 	_, port, err := net.SplitHostPort(strings.TrimPrefix(upstream.URL, "http://"))
 	require.NoError(t, err)
-	managedOrigin := "http://10.253.235.3:" + port
+	managedOrigin := "http://10.0.0.8:" + port
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	defer db.Close()
 	raw := `{"ai_connection":"site","site_api_key_id":1,"site_owner_id":2,"api_key":"managed-key"}`
 	mock.ExpectQuery("SELECT value FROM settings").WithArgs(configKey).WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow(raw))
 	s := New(db, previewEncryptor{}, false, nil)
-	s.SetManagedSiteOrigin(managedOrigin, "10.253.235.3")
+	s.SetManagedSiteOrigin(managedOrigin, "10.0.0.8")
 	transport := &guardedBotTransport{s: s, internal: &http.Transport{DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, network, strings.TrimPrefix(upstream.URL, "http://"))
 	}}}
@@ -92,9 +92,9 @@ func TestManagedSiteTransportRejectsMismatchedKeyAndExternalDestinations(t *test
 	raw := `{"ai_connection":"site","site_api_key_id":1,"site_owner_id":2,"api_key":"managed-key"}`
 	mock.ExpectQuery("SELECT value FROM settings").WithArgs(configKey).WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow(raw))
 	s := New(db, previewEncryptor{}, false, nil)
-	s.SetManagedSiteOrigin("http://10.253.235.3:8080", "10.253.235.3")
+	s.SetManagedSiteOrigin("http://10.0.0.8:8080", "10.0.0.8")
 	transport := &guardedBotTransport{s: s, internal: &http.Transport{}, public: &http.Transport{DialContext: botPublicDial}}
-	req, err := http.NewRequest(http.MethodPost, "http://10.253.235.3:8080/v1/responses", nil)
+	req, err := http.NewRequest(http.MethodPost, "http://10.0.0.8:8080/v1/responses", nil)
 	require.NoError(t, err)
 	req.Header.Set("Authorization", "Bearer wrong-key")
 	_, err = transport.RoundTrip(req)

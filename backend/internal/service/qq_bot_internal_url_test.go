@@ -8,7 +8,7 @@ import (
 
 func TestQQBotInternalBaseURLUsesReachableListenerHost(t *testing.T) {
 	for _, tc := range []struct{ host, want string }{
-		{"10.253.235.3", "http://10.253.235.3:18082/v1"},
+		{"10.0.0.8", "http://10.0.0.8:18082/v1"},
 		{"::1", "http://[::1]:18082/v1"},
 		{"[::1]", "http://[::1]:18082/v1"},
 		{"0.0.0.0", "http://127.0.0.1:18082/v1"},
