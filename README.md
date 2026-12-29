@@ -13,7 +13,7 @@
 
 **tosky.io 维护的 Sub2API 独立分支**
 
-围绕智能运维、团队协作、用户体验、白标分站与多节点运行持续维护，按需同步上游并独立发布生产版本。
+围绕智能运维、团队协作、分站中心、供应商门户、QQ 机器人、用户体验与多节点运行持续维护，按需同步上游并独立发布生产版本。
 
 [平台](https://tosky.io/) · [使用文档](https://tosky.io/docs/) · [版本下载](https://github.com/ranxi2001/sub2api/releases) · [问题反馈](https://github.com/ranxi2001/sub2api/issues)
 
@@ -27,7 +27,7 @@
 
 ## 项目概述
 
-Sub2API 是一个 AI API 网关平台，统一管理上游账号、模型接入、API Key、请求调度和用量计费。本 fork 在网关能力之上，持续完善管理员日常运维、团队协作、客户自助服务和多站点运营。
+Sub2API 是一个 AI API 网关平台，统一管理上游账号、模型接入、API Key、请求调度和用量计费。本 fork 在网关能力之上，持续完善管理员日常运维、团队协作、分站运营、供应商自助供货、QQ 群运营和多站点运营。
 
 ## 本仓库的维护方向
 
@@ -37,8 +37,10 @@ Sub2API 是一个 AI API 网关平台，统一管理上游账号、模型接入�
 | --- | --- |
 | **智能运维** | 将账号质量检测、性能监控、模型隔离、失败处置与恢复记录集中到日常运维流程；AI 运维结合分组、模型、时间窗和错误证据提供诊断建议，支持受控审批、动作记录与应急备用策略。[质量运维](docs/account-quality-operations.md) · [性能监控](docs/account-performance-monitor.md) · [AI 运维](docs/ai-ops-codex.md) |
 | **团队协作** | 团队工作台提供成员与邀请、拥有者／管理员／成员权限、共享钱包、团队 API Key、成员配额上限、用量归因和账单，支持团队统一管理接入与消费。入口：用户侧「团队协作」，管理员「智能运维 → 团队分站」。 |
+| **分站中心** | 用户可开通自己的分站，维护品牌信息、绑定自定义域名并验证域名所有权。对平台授权的分组，可设置全局加价率、按单组覆盖并查看生效售价倍率。站长可管理客户与结算，通过分润钱包查看明细，并向本站用户发布分站公告。管理员在「智能运维 → 团队分站」统一授权与管理。入口：用户侧「分站中心」。 |
+| **供应商门户（跑付）** | 供应商受邀注册后，可在与管理端隔离的门户中添加、导入和启停本人账号，平台按规则自动分组。看板分为平台数据、账号用量和计费三部分，供应商还可管理个人资料与安全设置。平台按标准产品公示结算倍率，可按供应商或账号定制倍率覆盖公示值，供应商接受倍率后账号才可调度。 |
+| **QQ 机器人** | 为运营 QQ 群提供 AI 群聊、成员指令、广告与刷屏治理、群公告和消息归档。在管理后台「QQ 机器人」分区配置，通过 Webhook 回调接入。 |
 | **UI 与客户体验** | 持续整理客户工作台和管理后台的导航、表格、筛选与详情，完善接入向导、API Key 管理、模型广场、充值账单和自助排障；维护主题、深浅色、移动端布局、加载与失败重试状态。[接入教程](docs/新人入门-使用Sub2API.md) |
-| **白标分站** | 支持分站申请与审核、自有品牌与域名、域名所有权验证、渠道与进货／售价倍率、客户与收益账本；主站统一收款并登记差价结算。入口：用户侧「白标分站」，管理员「智能运维 → 团队分站」。域名验证后仍需配置解析与 HTTPS，登记结算不会自动打款。 |
 | **负载均衡与多节点运维** | 「智能运维 → 负载均衡」汇总本站节点版本、资源、在途请求、网络与数据库／Redis 状态；接入独立执行器后支持节点排空、恢复接流量和正式产物滚动升级。外部负载均衡需使用 `/readyz`，升级前检查数据库兼容性；持续维护多节点会话归属与部署验证。[多机部署与验收](deploy/traffic/README.md) · [会话归属与边界](docs/multi-host-session-owner.md) |
 | **错误记录与可观测性** | 管理端按账号、分组、模型、客户端／上游状态和错误原因聚合记录，关联用量与告警；用户端提供错误详情、请求关联 ID、脱敏诊断摘要与工单入口。区分上游失败、本站拒绝、客户端取消和流内错误，保留未知状态；错误记录数不直接当作请求失败率。[错误报表与告警](docs/ops-alert-error-report.md) |
 | **渠道、定价与媒体管理** | 维护多平台账号与模型路由、模型广场展示、成本与客户售价、缓存和服务档位计费，以及图片／视频账号、分组与价卡管理。[媒体生成](docs/media-generation.md) · [UltraFast 计费](docs/openai-ultrafast-billing.md) |
@@ -90,7 +92,8 @@ AI 运维默认只读、生产控制默认关闭；诊断服务、部署开关�
 - **多平台接入与模型路由** — 管理 OAuth、API Key 等上游账号，统一接入 OpenAI、Anthropic、Gemini 等协议并配置模型映射。
 - **调度与容量控制** — 粘性会话、账号选择、故障转移、模型隔离，以及用户／账号／API Key 并发、等待队列和速率限制。
 - **智能运维与错误追踪** — 质量检测、性能监控、AI 诊断、错误报表、告警与恢复记录，帮助定位问题并追踪处置结果。
-- **团队与分站** — 团队共享钱包和成员配额，白标品牌、域名、渠道定价与差价结算，按角色和站点控制访问范围。
+- **团队协作** — 团队共享钱包和成员配额，按角色控制访问范围。
+- **分站中心** — 用户开通分站并维护品牌与自定义域名、设置渠道加价、管理客户结算与分站公告，平台统一授权。
 - **客户工作台与管理 UI** — 接入引导、API Key、模型广场、用量、账单、工单，配合主题和移动端适配。
 - **多节点管理** — 查看节点健康、版本和依赖状态，配合执行器完成排空、恢复与滚动升级。
 - **精确计费与媒体价卡** — Token、缓存及服务档位计费，图片／视频按张、按秒或按次计价，用量与成本分别记录。
@@ -115,6 +118,20 @@ AI 运维默认只读、生产控制默认关闭；诊断服务、部署开关�
 ### 首次初始化管理员
 
 全新自动安装时，`ADMIN_EMAIL` 和 `ADMIN_PASSWORD` 留空会生成随机登录邮箱和密码，可从首次启动日志中的 `Generated admin` 获取。显式指定时，邮箱必须符合登录格式，密码必须为 8–72 字节。已有管理员或已有用户的部署跳过创建与此项校验。详细配置见 [部署说明](deploy/README.md)。
+
+## QQ 群机器人
+
+QQ 官方机器人通过 Webhook 回调接入，在管理后台「QQ 机器人」分区完成配置与开通，开通前需通过 QQ 连接探针，并按启用的功能通过聊天、图片等就绪探针。
+
+| 方向 | 能力 |
+| --- | --- |
+| AI 群聊 | 在群里 @机器人或私聊即可对话。可使用本站托管连接（按本站分组与额度计费）或外部模型连接，结合站点知识库回答站务问题，支持图片理解和引用消息上下文。 |
+| 联网搜索 | 聊天模型可调用原生联网搜索核实时效信息，支持开关和每日次数上限。 |
+| 成员指令 | 提供帮助、签到、绑定账号、今日用量、我的余额、我的奖励、今日排行榜等固定指令。签到奖励可设置资格门槛和每日发奖预算。 |
+| 群秩序维护 | 对刷屏和重复消息自动撤回并阶梯禁言。通过文本规则、海报图片指纹和图片内容审核识别广告，命中后撤回并禁言。管理员也可通过后台接口手动撤回消息或禁言成员。 |
+| 群公告 | 后台可向已开通的群发送公告，支持 @全体成员或 @指定成员，指定名单按该群消息归档校验。 |
+| 消息归档 | 群消息留档，图片保存到磁盘，可通过后台接口检索消息，供审计和问题回溯。 |
+| 群策略与限额 | 可按群开关帮助指令等功能、设置全群每日聊天上限，也可为应用设置成员每日聊天上限和冷却时间。不同应用和群的策略相互隔离。 |
 
 ## API Key 并发等待队列
 
@@ -161,7 +178,7 @@ gateway:
 
 ## 贡献与协作
 
-欢迎围绕智能运维、团队与分站、UI 与客户体验、负载均衡、错误记录、协议兼容和支付计费提交改进。高质量贡献应尽量保持边界清晰，并在 PR 中说明请求路径、状态变化、兼容性影响和验证证据。
+欢迎围绕智能运维、团队协作、分站中心、UI 与客户体验、负载均衡、错误记录、协议兼容和支付计费提交改进。高质量贡献应尽量保持边界清晰，并在 PR 中说明请求路径、状态变化、兼容性影响和验证证据。
 
 开始前请阅读 [贡献指南](CONTRIBUTING.md)：包含最小复现、日志脱敏、开发环境、验证命令和 PR 流程。[提交 Issue](https://github.com/ranxi2001/sub2api/issues/new/choose) 时可选择 Bug、功能建议、文档或使用问题表单；提交 PR 时按模板填写行为变化和实际验证结果。
 
@@ -173,39 +190,43 @@ gateway:
 - **运维与部署**：提供离线或 mock 验证，不在 PR 中写入 Token、ticket、代理凭据或生产配置。
 - **验证与审查**：列出实际运行的测试、构建或脚本检查；未运行的检查不要标记为通过。
 
-感谢向本 fork 提交并合入 PR 的贡献者。以下名单截至 **2026-12-24**，按本仓库 **1,143 个已合并 PR** 的作者统计，共 **53 位**；按已合并 PR 数量降序排列，同数时按 GitHub 用户名排序（忽略大小写）。头像提示包含对应数量，后续贡献以 [GitHub 已合并 PR](https://github.com/ranxi2001/sub2api/pulls?q=is%3Apr+is%3Amerged) 为准。
+感谢向本 fork 提交并合入 PR 的贡献者。以下名单截至 **2026-12-30**，按本仓库 **1,245 个已合并 PR** 的作者统计，共 **55 位**；按已合并 PR 数量降序排列，同数时按 GitHub 用户名排序（忽略大小写）。头像提示包含对应数量，后续贡献以 [GitHub 已合并 PR](https://github.com/ranxi2001/sub2api/pulls?q=is%3Apr+is%3Amerged) 为准。
 
 <p>
-  <a href="https://github.com/ranxi2001"><img src="https://avatars.githubusercontent.com/u/77790009?v=4" width="56" height="56" alt="Onefly" title="ranxi2001 · 805 个已合并 PR" /></a>
-  <a href="https://github.com/akihitohyh"><img src="https://avatars.githubusercontent.com/u/79531840?v=4" width="56" height="56" alt="akihitohyh" title="akihitohyh · 90 个已合并 PR" /></a>
+  <a href="https://github.com/ranxi2001"><img src="https://avatars.githubusercontent.com/u/77790009?v=4" width="56" height="56" alt="Onefly" title="ranxi2001 · 865 个已合并 PR" /></a>
+  <a href="https://github.com/akihitohyh"><img src="https://avatars.githubusercontent.com/u/79531840?v=4" width="56" height="56" alt="akihitohyh" title="akihitohyh · 94 个已合并 PR" /></a>
   <a href="https://github.com/seanshigit"><img src="https://avatars.githubusercontent.com/u/275431760?v=4" width="56" height="56" alt="seanshigit" title="seanshigit · 39 个已合并 PR" /></a>
   <a href="https://github.com/ambi-vip"><img src="https://avatars.githubusercontent.com/u/46626203?v=4" width="56" height="56" alt="ambi-vip" title="ambi-vip · 24 个已合并 PR" /></a>
   <a href="https://github.com/blackdm666"><img src="https://avatars.githubusercontent.com/u/67053678?v=4" width="56" height="56" alt="老黑" title="blackdm666 · 24 个已合并 PR" /></a>
-  <a href="https://github.com/Yukino-Akane"><img src="https://avatars.githubusercontent.com/u/264339178?v=4" width="56" height="56" alt="Yukino-Akane" title="Yukino-Akane · 16 个已合并 PR" /></a>
+  <a href="https://github.com/shirosoralumie648"><img src="https://avatars.githubusercontent.com/u/92046446?v=4" width="56" height="56" alt="shirosoralumie648" title="shirosoralumie648 · 19 个已合并 PR" /></a>
+  <a href="https://github.com/Yukino-Akane"><img src="https://avatars.githubusercontent.com/u/264339178?v=4" width="56" height="56" alt="Yukino-Akane" title="Yukino-Akane · 18 个已合并 PR" /></a>
+  <a href="https://github.com/QQQHHHDDD"><img src="https://avatars.githubusercontent.com/u/51820811?v=4" width="56" height="56" alt="QQQHHHDDD" title="QQQHHHDDD · 16 个已合并 PR" /></a>
   <a href="https://github.com/Keegan920"><img src="https://avatars.githubusercontent.com/u/142722862?v=4" width="56" height="56" alt="Keegan920" title="Keegan920 · 13 个已合并 PR" /></a>
-  <a href="https://github.com/QQQHHHDDD"><img src="https://avatars.githubusercontent.com/u/51820811?v=4" width="56" height="56" alt="QQQHHHDDD" title="QQQHHHDDD · 11 个已合并 PR" /></a>
-  <a href="https://github.com/shirosoralumie648"><img src="https://avatars.githubusercontent.com/u/92046446?v=4" width="56" height="56" alt="shirosoralumie648" title="shirosoralumie648 · 10 个已合并 PR" /></a>
+  <a href="https://github.com/spake404"><img src="https://avatars.githubusercontent.com/u/123435269?v=4" width="56" height="56" alt="spake404" title="spake404 · 12 个已合并 PR" /></a>
   <a href="https://github.com/akayedi"><img src="https://avatars.githubusercontent.com/u/90334896?v=4" width="56" height="56" alt="akayedi" title="akayedi · 9 个已合并 PR" /></a>
   <a href="https://github.com/ArnonEnbar"><img src="https://avatars.githubusercontent.com/u/283584785?v=4" width="56" height="56" alt="ArnonEnbar" title="ArnonEnbar · 9 个已合并 PR" /></a>
   <a href="https://github.com/Entropy-Enthalpy"><img src="https://avatars.githubusercontent.com/u/55441397?v=4" width="56" height="56" alt="Entropy-Enthalpy" title="Entropy-Enthalpy · 7 个已合并 PR" /></a>
+  <a href="https://github.com/Flock-YT"><img src="https://avatars.githubusercontent.com/u/109157284?v=4" width="56" height="56" alt="Flock-YT" title="Flock-YT · 7 个已合并 PR" /></a>
   <a href="https://github.com/psyche314"><img src="https://avatars.githubusercontent.com/u/180074435?v=4" width="56" height="56" alt="psyche314" title="psyche314 · 7 个已合并 PR" /></a>
-  <a href="https://github.com/spake404"><img src="https://avatars.githubusercontent.com/u/123435269?v=4" width="56" height="56" alt="spake404" title="spake404 · 7 个已合并 PR" /></a>
   <a href="https://github.com/danvilig"><img src="https://avatars.githubusercontent.com/u/230506945?v=4" width="56" height="56" alt="danvilig" title="danvilig · 6 个已合并 PR" /></a>
+  <a href="https://github.com/hugo666-code"><img src="https://avatars.githubusercontent.com/u/58542475?v=4" width="56" height="56" alt="hugo666-code" title="hugo666-code · 5 个已合并 PR" /></a>
   <a href="https://github.com/Cd1s"><img src="https://avatars.githubusercontent.com/u/135119404?v=4" width="56" height="56" alt="Cd1s" title="Cd1s · 4 个已合并 PR" /></a>
   <a href="https://github.com/loserzero-7"><img src="https://avatars.githubusercontent.com/u/177290228?v=4" width="56" height="56" alt="loserzero-7" title="loserzero-7 · 4 个已合并 PR" /></a>
   <a href="https://github.com/luotao21"><img src="https://avatars.githubusercontent.com/u/26992062?v=4" width="56" height="56" alt="luotao21" title="luotao21 · 4 个已合并 PR" /></a>
+  <a href="https://github.com/Roins-hub"><img src="https://avatars.githubusercontent.com/u/205754028?v=4" width="56" height="56" alt="Roins-hub" title="Roins-hub · 4 个已合并 PR" /></a>
   <a href="https://github.com/ZASENJC"><img src="https://avatars.githubusercontent.com/u/65362072?v=4" width="56" height="56" alt="ZASENJC" title="ZASENJC · 4 个已合并 PR" /></a>
+  <a href="https://github.com/zhang2580384"><img src="https://avatars.githubusercontent.com/u/214616591?v=4" width="56" height="56" alt="zhang2580384" title="zhang2580384 · 4 个已合并 PR" /></a>
   <a href="https://github.com/289989142"><img src="https://avatars.githubusercontent.com/u/63082228?v=4" width="56" height="56" alt="289989142" title="289989142 · 3 个已合并 PR" /></a>
   <a href="https://github.com/AI8888-SHOP"><img src="https://avatars.githubusercontent.com/u/297756662?v=4" width="56" height="56" alt="AI8888-SHOP" title="AI8888-SHOP · 3 个已合并 PR" /></a>
   <a href="https://github.com/damian2848"><img src="https://avatars.githubusercontent.com/u/55676325?v=4" width="56" height="56" alt="damian2848" title="damian2848 · 3 个已合并 PR" /></a>
-  <a href="https://github.com/Roins-hub"><img src="https://avatars.githubusercontent.com/u/205754028?v=4" width="56" height="56" alt="Roins-hub" title="Roins-hub · 3 个已合并 PR" /></a>
-  <a href="https://github.com/zhang2580384"><img src="https://avatars.githubusercontent.com/u/214616591?v=4" width="56" height="56" alt="zhang2580384" title="zhang2580384 · 3 个已合并 PR" /></a>
+  <a href="https://github.com/XueHua-s"><img src="https://avatars.githubusercontent.com/u/97370135?v=4" width="56" height="56" alt="XueHua-s" title="XueHua-s · 3 个已合并 PR" /></a>
+  <a href="https://github.com/172908710"><img src="https://avatars.githubusercontent.com/u/78930344?v=4" width="56" height="56" alt="172908710" title="172908710 · 2 个已合并 PR" /></a>
   <a href="https://github.com/EdmundMad0309"><img src="https://avatars.githubusercontent.com/u/122854730?v=4" width="56" height="56" alt="EdmundMad0309" title="EdmundMad0309 · 2 个已合并 PR" /></a>
-  <a href="https://github.com/hugo666-code"><img src="https://avatars.githubusercontent.com/u/58542475?v=4" width="56" height="56" alt="hugo666-code" title="hugo666-code · 2 个已合并 PR" /></a>
   <a href="https://github.com/InCerryGit"><img src="https://avatars.githubusercontent.com/u/36690780?v=4" width="56" height="56" alt="InCerryGit" title="InCerryGit · 2 个已合并 PR" /></a>
   <a href="https://github.com/LeeSssong"><img src="https://avatars.githubusercontent.com/u/37948462?v=4" width="56" height="56" alt="LeeSssong" title="LeeSssong · 2 个已合并 PR" /></a>
   <a href="https://github.com/stl25"><img src="https://avatars.githubusercontent.com/u/317681732?v=4" width="56" height="56" alt="stl25" title="stl25 · 2 个已合并 PR" /></a>
   <a href="https://github.com/wuwu131452011"><img src="https://avatars.githubusercontent.com/u/165636850?v=4" width="56" height="56" alt="wuwu131452011" title="wuwu131452011 · 2 个已合并 PR" /></a>
+  <a href="https://github.com/zlr930"><img src="https://avatars.githubusercontent.com/u/161594276?v=4" width="56" height="56" alt="zlr930" title="zlr930 · 2 个已合并 PR" /></a>
   <a href="https://github.com/abcgoodwei"><img src="https://avatars.githubusercontent.com/u/35887090?v=4" width="56" height="56" alt="abcgoodwei" title="abcgoodwei · 1 个已合并 PR" /></a>
   <a href="https://github.com/alanbulan"><img src="https://avatars.githubusercontent.com/u/140389107?v=4" width="56" height="56" alt="alanbulan" title="alanbulan · 1 个已合并 PR" /></a>
   <a href="https://github.com/ape-ming"><img src="https://avatars.githubusercontent.com/u/30568607?v=4" width="56" height="56" alt="ape-ming" title="ape-ming · 1 个已合并 PR" /></a>
@@ -213,8 +234,8 @@ gateway:
   <a href="https://github.com/buluw"><img src="https://avatars.githubusercontent.com/u/45087912?v=4" width="56" height="56" alt="buluw" title="buluw · 1 个已合并 PR" /></a>
   <a href="https://github.com/Coke165"><img src="https://avatars.githubusercontent.com/u/259744923?v=4" width="56" height="56" alt="Coke165" title="Coke165 · 1 个已合并 PR" /></a>
   <a href="https://github.com/creamtea47"><img src="https://avatars.githubusercontent.com/u/16631927?v=4" width="56" height="56" alt="creamtea47" title="creamtea47 · 1 个已合并 PR" /></a>
+  <a href="https://github.com/dawn2766"><img src="https://avatars.githubusercontent.com/u/149569750?v=4" width="56" height="56" alt="dawn2766" title="dawn2766 · 1 个已合并 PR" /></a>
   <a href="https://github.com/Even1997"><img src="https://avatars.githubusercontent.com/u/95899304?v=4" width="56" height="56" alt="Even1997" title="Even1997 · 1 个已合并 PR" /></a>
-  <a href="https://github.com/Flock-YT"><img src="https://avatars.githubusercontent.com/u/109157284?v=4" width="56" height="56" alt="Flock-YT" title="Flock-YT · 1 个已合并 PR" /></a>
   <a href="https://github.com/Lanyang1176"><img src="https://avatars.githubusercontent.com/u/187152708?v=4" width="56" height="56" alt="Lanyang1176" title="Lanyang1176 · 1 个已合并 PR" /></a>
   <a href="https://github.com/liushuangxi-1201"><img src="https://avatars.githubusercontent.com/u/73732934?v=4" width="56" height="56" alt="liushuangxi-1201" title="liushuangxi-1201 · 1 个已合并 PR" /></a>
   <a href="https://github.com/Mickey0811"><img src="https://avatars.githubusercontent.com/u/49522921?v=4" width="56" height="56" alt="Mickey0811" title="Mickey0811 · 1 个已合并 PR" /></a>
@@ -225,10 +246,8 @@ gateway:
   <a href="https://github.com/Terry1321"><img src="https://avatars.githubusercontent.com/u/41000037?v=4" width="56" height="56" alt="Terry1321" title="Terry1321 · 1 个已合并 PR" /></a>
   <a href="https://github.com/Undertone0809"><img src="https://avatars.githubusercontent.com/u/72488598?v=4" width="56" height="56" alt="Undertone0809" title="Undertone0809 · 1 个已合并 PR" /></a>
   <a href="https://github.com/wangbuliuxing714"><img src="https://avatars.githubusercontent.com/u/190070575?v=4" width="56" height="56" alt="wangbuliuxing714" title="wangbuliuxing714 · 1 个已合并 PR" /></a>
-  <a href="https://github.com/XueHua-s"><img src="https://avatars.githubusercontent.com/u/97370135?v=4" width="56" height="56" alt="XueHua-s" title="XueHua-s · 1 个已合并 PR" /></a>
   <a href="https://github.com/yuanyuan19"><img src="https://avatars.githubusercontent.com/u/120552623?v=4" width="56" height="56" alt="yuanyuan19" title="yuanyuan19 · 1 个已合并 PR" /></a>
   <a href="https://github.com/zhoumooooo"><img src="https://avatars.githubusercontent.com/u/271002711?v=4" width="56" height="56" alt="zhoumooooo" title="zhoumooooo · 1 个已合并 PR" /></a>
-  <a href="https://github.com/zlr930"><img src="https://avatars.githubusercontent.com/u/161594276?v=4" width="56" height="56" alt="zlr930" title="zlr930 · 1 个已合并 PR" /></a>
 </p>
 
 同时感谢 [Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api) 及其[上游贡献者](https://github.com/Wei-Shaw/sub2api/graphs/contributors)。上面的名单仅统计直接向本 fork 提交的已合并 PR，不代表包含上游代码在内的全部贡献。
