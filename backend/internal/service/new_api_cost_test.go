@@ -57,7 +57,7 @@ func TestNewAPIConfigUsesPlatformCostsAndOptionalUSDConversion(t *testing.T) {
 	req.ApplyUSDRate = nil
 	out, _, _, err = s.verifyNewAPIConfig(context.Background(), 1, req)
 	require.NoError(t, err)
-	require.Equal(t, 0.7, *out.Accounts[0].CostMultiplier, "USD conversion defaults on")
+	require.Equal(t, 0.1, *out.Accounts[0].CostMultiplier, "USD conversion requires opt-in")
 	req.ApplyUSDRate = map[string]bool{"1": false, "2": false}
 	out, _, _, err = s.verifyNewAPIConfig(context.Background(), 1, req)
 	require.NoError(t, err)
@@ -87,14 +87,42 @@ func TestNewAPICostSyncIgnoresDynamicGroupsAndUnboundSettings(t *testing.T) {
 }
 
 func TestNewAPICostScaleUsesExistingPlatformCatalog(t *testing.T) {
-	for _, platform := range []string{PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax} {
-		require.Equal(t, 1.0, NewAPICostScale(&Account{Platform: platform}))
+	for _, tc := range []struct {
+		name              string
+		extra             map[string]any
+		enabled           bool
+		scale, rate, cost float64
+	}{
+		{"missing", nil, false, 1, 2.8, 2.8},
+		{"enabled", map[string]any{NewAPIApplyUSDRateExtraKey: true}, true, 7, 0.386, 2.702},
+		{"disabled", map[string]any{NewAPIApplyUSDRateExtraKey: false}, false, 1, 2.8, 2.8},
+		{"string", map[string]any{NewAPIApplyUSDRateExtraKey: "true"}, false, 1, 2.8, 2.8},
+		{"null", map[string]any{NewAPIApplyUSDRateExtraKey: nil}, false, 1, 2.8, 2.8},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := &Account{Platform: PlatformOpenAI, Extra: tc.extra}
+			require.Equal(t, tc.enabled, NewAPIApplyUSDRate(a))
+			snap := &UpstreamBillingProbeSnapshot{Status: UpstreamBillingProbeStatusOK, LastAttemptAt: time.Now(), Data: map[string]any{
+				"provider": "new_api", "object": "new_api.group_billing", "billing_scope": "group", "effective_rate_multiplier": tc.rate,
+			}}
+			cost, ok := NewAPICostToSync(snap, NewAPICostScale(a))
+			require.True(t, ok)
+			require.Equal(t, tc.cost, cost)
+			for platform, want := range map[string]float64{
+				PlatformKimi: 1, PlatformZhipu: 1, PlatformDeepseek: 1, PlatformMiniMax: 1,
+				PlatformOpenAI: tc.scale, PlatformAnthropic: tc.scale, PlatformGemini: tc.scale, PlatformGrok: tc.scale, PlatformMistral: tc.scale, PlatformQwen: tc.scale,
+			} {
+				a.Platform = platform
+				require.Equal(t, want, newAPICostScaleForPlatform(platform, tc.enabled), platform)
+				require.Equal(t, want, NewAPICostScale(a), platform)
+			}
+			a.Type = AccountTypeGateway
+			require.Zero(t, NewAPICostScale(a))
+			require.Equal(t, tc.scale, NewAPICostScaleForRequest(a, PlatformOpenAI))
+		})
 	}
-	for _, platform := range []string{PlatformOpenAI, PlatformAnthropic, PlatformGemini, PlatformGrok, PlatformMistral, PlatformQwen} {
-		require.Equal(t, 7.0, NewAPICostScale(&Account{Platform: platform}))
-	}
-	require.Equal(t, 1.0, NewAPICostScale(&Account{Platform: PlatformOpenAI, Extra: map[string]any{NewAPIApplyUSDRateExtraKey: false}}))
-	require.True(t, NewAPIApplyUSDRate(&Account{}))
+	require.False(t, NewAPIApplyUSDRate(nil))
+	require.Error(t, ValidateAccountCostMultiplierExtra(map[string]any{NewAPIApplyUSDRateExtraKey: "true"}))
 	require.Zero(t, NewAPICostScale(nil))
 	require.Zero(t, NewAPICostScale(&Account{Platform: "unregistered"}))
 }

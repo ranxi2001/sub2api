@@ -19,8 +19,8 @@ const account = { id: 7, name: 'current' } as Account
 const config: NewAPIUpstreamConfig = {
   account_id: 7, site_url: 'https://upstream.example/tenant', configured: true, user_id: 42,
   encryption_key_configured: true, accounts: [
-    { account_id: 7, name: 'current', configured_user_id: 42, cn_provider: false, cost_multiplier_scale: 7 },
-    { account_id: 8, name: 'same user', configured_user_id: 42, cn_provider: true, cost_multiplier_scale: 1 },
+    { account_id: 7, name: 'current', configured_user_id: 42, apply_usd_rate: true, cn_provider: false, cost_multiplier_scale: 7 },
+    { account_id: 8, name: 'same user', configured_user_id: 42, apply_usd_rate: true, cn_provider: true, cost_multiplier_scale: 1 },
     { account_id: 9, name: 'other user', configured_user_id: 55 },
     { account_id: 10, name: 'unconfigured' }
   ]
@@ -169,6 +169,15 @@ describe('New API shared authorization dialog', () => {
     expect(wrapper.find('[data-testid="new-api-wallet"]').exists()).toBe(false)
     await wrapper.get('[data-testid="new-api-preview"]').trigger('click')
     expect(api.preview).toHaveBeenLastCalledWith(7, { user_id: 55, account_ids: [7, 9] })
+  })
+
+  it('leaves missing USD conversion unchecked without submitting a change', async () => {
+    api.get.mockResolvedValue({ ...config, accounts: [{ account_id: 7, name: 'current', configured_user_id: 42 }] })
+    const wrapper = await open()
+    expect(wrapper.get<HTMLInputElement>('[data-testid="new-api-apply-usd-rate-7"]').element.checked).toBe(false)
+    await wrapper.get('[data-testid="new-api-preview"]').trigger('click')
+    await flushPromises()
+    expect(api.preview).toHaveBeenCalledWith(7, { user_id: 42, account_ids: [7] })
   })
 
   it('keeps cost sync at x1 when USD conversion is unchecked', async () => {

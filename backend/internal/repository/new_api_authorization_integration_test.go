@@ -61,7 +61,7 @@ func TestNewAPIIntegrationSharedEncryptedRotationAndUnbind(t *testing.T) {
 	require.NoError(t, r.WriteSnapshot(ctx, loaded, bb, snap))
 	updated, e := ar.GetByID(ctx, b.ID)
 	require.NoError(t, e)
-	require.Equal(t, 63.0, updated.CostMultiplier(), "existing New API accounts default to applying the non-CN factor")
+	require.Equal(t, 9.0, updated.CostMultiplier(), "missing USD setting preserves the declared rate")
 	require.Equal(t, 1.0, updated.BillingRateMultiplier())
 	require.Equal(t, "new_api", updated.Extra[service.UpstreamBillingProviderExtraKey])
 	require.True(t, updated.Extra[service.UpstreamBillingProbeEnabledExtraKey].(bool))
@@ -162,11 +162,13 @@ func TestNewAPIIntegrationGroupRateSortReadsOnlyValidatedGroupSnapshot(t *testin
 	e = integrationDB.QueryRowContext(ctx, query, a.ID).Scan(&rate)
 	require.NoError(t, e)
 	require.True(t, rate.Valid)
-	require.Equal(t, 3.5, rate.Float64)
-	_, e = integrationDB.ExecContext(ctx, `UPDATE accounts SET extra=extra || '{"new_api_apply_usd_rate":false}'::jsonb WHERE id=$1`, a.ID)
-	require.NoError(t, e)
-	require.NoError(t, integrationDB.QueryRowContext(ctx, query, a.ID).Scan(&rate))
 	require.Equal(t, 0.5, rate.Float64)
+	for value, want := range map[string]float64{`true`: 3.5, `false`: 0.5, `"true"`: 0.5, `null`: 0.5} {
+		_, e = integrationDB.ExecContext(ctx, `UPDATE accounts SET extra=jsonb_set(extra,'{new_api_apply_usd_rate}',$2::jsonb) WHERE id=$1`, a.ID, value)
+		require.NoError(t, e)
+		require.NoError(t, integrationDB.QueryRowContext(ctx, query, a.ID).Scan(&rate))
+		require.Equal(t, want, rate.Float64, value)
+	}
 }
 func TestNewAPIIntegrationDirectOrBulkCredentialsUnbind(t *testing.T) {
 	for _, mode := range []string{"direct", "bulk"} {

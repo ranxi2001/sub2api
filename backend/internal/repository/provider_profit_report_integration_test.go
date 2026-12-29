@@ -362,8 +362,7 @@ func TestProviderProfitReportUsesChannelTodaySpend(t *testing.T) {
 
 func TestProviderProfitNewAPIWalletSettlement(t *testing.T) {
 	fixture := newProfitChargeFixture(t)
-	second := fixture.imported(fixture.pid, 12)
-	idle := fixture.imported(fixture.pid, 13)
+	second, idle := fixture.imported(fixture.pid, 12), fixture.imported(fixture.pid, 13)
 	fixture.exec(`UPDATE mature_providers SET site_type='newapi' WHERE id=$1`, fixture.pid)
 	fixture.exec(`UPDATE accounts SET platform='kimi' WHERE id=$1`, second)
 	fixture.exec(`INSERT INTO upstream_channel_bindings(account_id,channel_id,revision) VALUES($1,$4,1),($2,$4,1),($3,$4,1)`, fixture.account, second, idle, fixture.channel)
@@ -375,16 +374,17 @@ func TestProviderProfitNewAPIWalletSettlement(t *testing.T) {
 	query := service.UpstreamOperationsFilter{From: at, Until: until, ChannelID: fixture.channel, Dimension: "upstream", ModelScope: "public", Sort: "name", Direction: "asc", Page: 1, PageSize: 20}
 	for _, test := range []struct {
 		name                         string
-		first, second                bool
+		first, second                any
 		cost, profit, margin, source string
 	}{
+		{"missing", nil, nil, "21", "4", "0.16", "wallet_window"},
 		{"unchecked", false, false, "21", "4", "0.16", "wallet_window"},
 		{"checked", true, true, "147", "-122", "-4.88", "wallet_window"},
 		{"mixed", false, true, "9", "16", "0.64", "estimate_mixed_usd_rate"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			fixture.exec(`UPDATE accounts SET extra=extra || jsonb_build_object('new_api_apply_usd_rate',$2::bool,'cost_multiplier',0.25) WHERE id=$1`, fixture.account, test.first)
-			fixture.exec(`UPDATE accounts SET extra=extra || jsonb_build_object('new_api_apply_usd_rate',$2::bool,'cost_multiplier',0.5) WHERE id=$1`, second, test.second)
+			fixture.exec(`UPDATE accounts SET extra=(extra-'new_api_apply_usd_rate') || jsonb_strip_nulls(jsonb_build_object('new_api_apply_usd_rate',$2::bool,'cost_multiplier',0.25)) WHERE id=$1`, fixture.account, test.first)
+			fixture.exec(`UPDATE accounts SET extra=(extra-'new_api_apply_usd_rate') || jsonb_strip_nulls(jsonb_build_object('new_api_apply_usd_rate',$2::bool,'cost_multiplier',0.5)) WHERE id=$1`, second, test.second)
 			snapshot, err := fixture.r.ReadProfitOperations(context.Background(), query)
 			require.NoError(t, err)
 			var result struct {
