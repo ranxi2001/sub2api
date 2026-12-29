@@ -125,7 +125,7 @@ func TestGatewayMessagesClaudeInitialSafetyRejection(t *testing.T) {
 				gw := service.NewGatewayService(
 					nil, &fakeGroupRepo{group: group}, usage, billing, nil, nil, nil, nil, cfg,
 					snapshot, nil, service.NewBillingService(cfg, nil), &service.RateLimitService{}, nil, nil, upstream,
-					&service.DeferredService{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+					&service.DeferredService{}, nil, nil, nil, nil, service.NewSettingService(failoverSettingRepo{}, cfg), nil, nil, nil, nil, nil, nil,
 				)
 				billingCache := service.NewBillingCacheService(newHandlerInflightCache(100), nil, nil, nil, nil, nil, cfg, nil)
 				t.Cleanup(billingCache.Stop)

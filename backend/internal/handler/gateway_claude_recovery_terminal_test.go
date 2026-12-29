@@ -159,7 +159,7 @@ type terminalRecoveryRun struct {
 	usage    *openAIWSUsageHandlerUsageLogRepoStub
 }
 
-func runTerminalRecoveryHandler(t *testing.T, passthrough, enabled bool, steps ...terminalRecoveryStep) terminalRecoveryRun {
+func runTerminalRecoveryHandler(t *testing.T, passthrough, enabled bool, settings *service.SettingService, steps ...terminalRecoveryStep) terminalRecoveryRun {
 	t.Helper()
 	cfg := &config.Config{}
 	groupID := int64(9550)
@@ -183,7 +183,7 @@ func runTerminalRecoveryHandler(t *testing.T, passthrough, enabled bool, steps .
 	gw := service.NewGatewayService(
 		nil, &fakeGroupRepo{group: group}, run.usage, run.billing, nil, nil, nil, nil, cfg,
 		snapshot, nil, service.NewBillingService(cfg, nil), &service.RateLimitService{}, nil, nil, run.upstream,
-		&service.DeferredService{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		&service.DeferredService{}, nil, nil, nil, nil, settings, nil, nil, nil, nil, nil, nil,
 	)
 	billingCache := service.NewBillingCacheService(newHandlerInflightCache(100), nil, nil, nil, nil, nil, cfg, nil)
 	t.Cleanup(billingCache.Stop)
@@ -227,7 +227,7 @@ func TestGatewayMessagesClaudeRecoveryTerminalBudget(t *testing.T) {
 			{name: "safety after measured usage", second: terminalRecoveryStep{payload: startOnly + terminalRecoverySafety}, wantError: "safety_error", wantInput: 5},
 		} {
 			t.Run(fmt.Sprintf("passthrough=%t/%s", passthrough, tc.name), func(t *testing.T) {
-				run := runTerminalRecoveryHandler(t, passthrough, true, terminalRecoveryStep{payload: bad}, tc.second)
+				run := runTerminalRecoveryHandler(t, passthrough, true, nil, terminalRecoveryStep{payload: bad}, tc.second)
 				run.upstream.mu.Lock()
 				defer run.upstream.mu.Unlock()
 				if passthrough {
@@ -307,7 +307,7 @@ func TestGatewayMessagesClaudeRecoveryCompatibility(t *testing.T) {
 			{name: "unconsumed failover", enabled: true, steps: []terminalRecoveryStep{{status: http.StatusInternalServerError, payload: `{"type":"error","error":{"type":"api_error","message":"synthetic unavailable"}}`}, {payload: good}}, want: []int64{9551, 9552}, output: 17},
 		} {
 			t.Run(fmt.Sprintf("passthrough=%t/%s", passthrough, tc.name), func(t *testing.T) {
-				run := runTerminalRecoveryHandler(t, passthrough, tc.enabled, tc.steps...)
+				run := runTerminalRecoveryHandler(t, passthrough, tc.enabled, service.NewSettingService(failoverSettingRepo{}, &config.Config{}), tc.steps...)
 				run.upstream.mu.Lock()
 				defer run.upstream.mu.Unlock()
 				if passthrough {
