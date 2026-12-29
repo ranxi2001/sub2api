@@ -648,14 +648,7 @@ func (s *Service) autonomousHistory(ctx context.Context, c Config, j Job, questi
 	} else {
 		messages = s.sharedHistory(ctx, c, j)
 	}
-	if message, ok := siteKnowledgeMessageForQuestion(knowledge, question); ok {
-		boundary := 0
-		for boundary < len(messages) && (messages[boundary].Role == "system" || messages[boundary].Role == "developer") {
-			boundary++
-		}
-		messages = append(messages[:boundary], append([]Message{message}, messages[boundary:]...)...)
-	}
-	return messages
+	return withChatInstructions(messages, knowledge, question)
 }
 
 func (s *Service) autonomousMessage(ctx context.Context, c Config, j *Job, e Event) error {

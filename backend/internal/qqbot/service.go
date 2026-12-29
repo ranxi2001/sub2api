@@ -879,7 +879,7 @@ func (s *Service) message(ctx context.Context, c Config, j *Job, e Event) error 
 		}
 		return s.send(ctx, c, *j, text, img, seq+1)
 	}
-	chunks := splitReply(normalizeReplyLineBreaks(text), 5-seq+1)
+	chunks := splitReply(formatReplyText(j.Kind, text), 5-seq+1)
 	for _, chunk := range chunks {
 		if err := s.sendFormatted(ctx, c, *j, chunk, nil, seq); err != nil {
 			return err

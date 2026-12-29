@@ -601,7 +601,7 @@ func (s *Service) qqRequestMethodWithToken(ctx context.Context, c Config, token,
 }
 func (s *Service) send(ctx context.Context, c Config, j Job, text string, img []byte, seq int) error {
 	if len(img) == 0 {
-		text = normalizeReplyLineBreaks(text)
+		text = formatReplyText(j.Kind, text)
 	}
 	return s.sendFormatted(ctx, c, j, text, img, seq)
 }

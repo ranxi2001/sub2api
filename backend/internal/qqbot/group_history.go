@@ -204,17 +204,7 @@ func (s *Service) historyForQuestion(ctx context.Context, c Config, j Job, quest
 	knowledge := c.SiteKnowledge
 	c.SiteKnowledge = SiteKnowledgeConfig{}
 	messages := s.loadHistory(ctx, c, j, false)
-	if message, ok := siteKnowledgeMessageForQuestion(knowledge, question); ok {
-		boundary := 0
-		for boundary < len(messages) && (messages[boundary].Role == "system" || messages[boundary].Role == "developer") {
-			boundary++
-		}
-		result := make([]Message, 0, len(messages)+1)
-		result = append(result, messages[:boundary]...)
-		result = append(result, message)
-		messages = append(result, messages[boundary:]...)
-	}
-	return messages
+	return withChatInstructions(messages, knowledge, question)
 }
 
 func (s *Service) sharedHistory(ctx context.Context, c Config, j Job) []Message {
