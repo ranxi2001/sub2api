@@ -63,6 +63,10 @@ func (c *pricingRemoteClient) FetchPricingJSON(ctx context.Context, url string) 
 
 // The admin-selectable source is restricted to its validated host and cannot redirect.
 func (c *pricingRemoteClient) FetchCatalogJSON(ctx context.Context, raw string) ([]byte, error) {
+	return c.FetchCatalogJSONWithHeaders(ctx, raw, nil)
+}
+
+func (c *pricingRemoteClient) FetchCatalogJSONWithHeaders(ctx context.Context, raw string, headers map[string]string) ([]byte, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return nil, err
@@ -72,15 +76,26 @@ func (c *pricingRemoteClient) FetchCatalogJSON(ctx context.Context, raw string) 
 	}
 	client := *c.httpClient
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return fetchPricingBody(ctx, &client, raw)
+	return fetchPricingBodyWithHeaders(ctx, &client, raw, headers)
 }
 func (c *pricingRemoteClientError) FetchCatalogJSON(ctx context.Context, raw string) ([]byte, error) {
 	return c.FetchPricingJSON(ctx, raw)
 }
+func (c *pricingRemoteClientError) FetchCatalogJSONWithHeaders(ctx context.Context, raw string, _ map[string]string) ([]byte, error) {
+	return c.FetchPricingJSON(ctx, raw)
+}
 func fetchPricingBody(ctx context.Context, client *http.Client, url string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	return fetchPricingBodyWithHeaders(ctx, client, url, nil)
+}
+func fetchPricingBodyWithHeaders(ctx context.Context, client *http.Client, rawURL string, headers map[string]string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, err
+	}
+	for k, v := range headers {
+		if strings.TrimSpace(k) != "" && v != "" {
+			req.Header.Set(k, v)
+		}
 	}
 
 	resp, err := client.Do(req)

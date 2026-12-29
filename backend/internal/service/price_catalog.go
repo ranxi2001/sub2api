@@ -198,6 +198,7 @@ func (s *PricingService) startPriceCatalogWorker() {
 					nextCheck = now.Add(time.Minute)
 					err = s.checkCatalogIfDue(ctx)
 				}
+				s.tickBenchmarks(ctx, now)
 				cancel()
 				if err != nil {
 					logger.LegacyPrintf("service.pricing", "[Pricing] Catalog refresh: %v", err)

@@ -282,6 +282,7 @@ type modelFactsCache struct {
 	checked time.Time
 	stamp   string
 	models  map[string]ModelFacts
+	bench   benchmarkRuntime
 }
 
 const modelFactsCheckInterval = time.Minute
@@ -357,7 +358,7 @@ func (s *PricingService) automaticModelFacts(name string) ModelFacts {
 			f = files[modelDateSuffix.ReplaceAllString(name, "")]
 		}
 	}
-	if known, scores := loadModelBenchmarks().find(name); known != nil {
+	if known, scores := s.activeBenchmarks().find(name); known != nil {
 		f.Vendor, f.Strengths, f.OpenWeights, f.Scores = known.Vendor, known.Strengths, known.OpenWeights, scores
 		if f.ContextTokens == 0 {
 			f.ContextTokens = known.ContextTokens

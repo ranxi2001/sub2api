@@ -137,6 +137,38 @@ export interface PriceQuoteRequest extends PriceEdit {
   headers?: Record<string, string>
   compare?: boolean
 }
+export interface BenchmarkSourceMeta {
+  name: string
+  url: string
+  version: string
+  updated: string
+}
+export type BenchmarkSourceKind = '' | 'artificial_analysis' | 'custom_json'
+export interface BenchmarkSyncStatus {
+  revision: number
+  source_kind: BenchmarkSourceKind
+  url: string
+  has_api_key: boolean
+  check_minutes: number
+  using_bundled: boolean
+  active_source: BenchmarkSourceMeta
+  model_count: number
+  bundled_count: number
+  snapshot_hash: string
+  last_checked_at: string | null
+  last_synced_at: string | null
+  last_result: string
+  presets: Record<string, string>
+}
+export interface BenchmarkConfigurePayload {
+  revision: number
+  source_kind: BenchmarkSourceKind
+  url: string
+  api_key?: string
+  clear_api_key?: boolean
+  check_minutes: number
+  reset_to_bundled?: boolean
+}
 const path = '/admin/price-catalog'
 export const priceCatalogAPI = {
   quote: async (row: PriceQuoteRequest) =>
@@ -150,4 +182,10 @@ export const priceCatalogAPI = {
   check: (revision: number) => apiClient.post(path + '/preview', { revision }, { timeout: 90000 }),
   apply: (revision: number, hash: string, selections: Record<string, string>) =>
     apiClient.post(path + '/apply', { revision, hash, selections }),
+  getBenchmarks: async () =>
+    (await apiClient.get<BenchmarkSyncStatus>(path + '/benchmarks')).data,
+  configureBenchmarks: async (payload: BenchmarkConfigurePayload) =>
+    (await apiClient.put<BenchmarkSyncStatus>(path + '/benchmarks', payload)).data,
+  syncBenchmarks: async (revision: number) =>
+    (await apiClient.post<BenchmarkSyncStatus>(path + '/benchmarks/sync', { revision }, { timeout: 90000 })).data,
 }

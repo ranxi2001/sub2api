@@ -66,6 +66,7 @@
           {{ checkResult }}
         </p>
       </section>
+      <BenchmarkSyncCard v-if="catalog" @updated="refresh" />
       <div class="flex flex-wrap items-center gap-2 border-b dark:border-dark-700">
         <button
           v-for="key in tabs"
@@ -368,6 +369,7 @@ import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAuthStore } from '@/stores/auth'
 import PriceCatalogEditor from '@/components/admin/PriceCatalogEditor.vue'
+import BenchmarkSyncCard from '@/components/admin/BenchmarkSyncCard.vue'
 import { priceErrorText } from '@/components/admin/priceRules/priceErrors'
 import {
   priceCatalogAPI as api,
