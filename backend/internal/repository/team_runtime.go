@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"math"
+	"math/rand/v2"
 	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
@@ -107,11 +108,44 @@ func (r *teamRepository) TeamBalance(ctx context.Context, id int64) (float64, er
 	return r.GetTeamEffectiveBalance(ctx, id)
 }
 func (r *teamRepository) BeginRequest(ctx context.Context, id, user, key int64, lease string) error {
+	// Include pool waits and backoff in one budget. Middleware forwards the
+	// request context unchanged, so reserve response time for shorter callers.
+	now := time.Now()
+	budget := 23 * time.Second
+	if deadline, ok := ctx.Deadline(); ok {
+		remaining := deadline.Sub(now)
+		budget = min(budget, remaining-min(100*time.Millisecond, remaining/10))
+	}
+	ctx, cancel := context.WithDeadline(ctx, now.Add(budget))
+	defer cancel()
+	for attempt := 0; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		err := r.beginRequestAttempt(ctx, id, user, key, lease)
+		// Only PostgreSQL-confirmed lock failures permit replay of the same lease.
+		var state interface{ SQLState() string }
+		if err == nil || attempt >= 12 || !errors.As(err, &state) || (state.SQLState() != "55P03" && state.SQLState() != "40P01") {
+			return err
+		}
+		delay := 25 * time.Millisecond << min(attempt, 3)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(delay + rand.N(delay/2)):
+		}
+	}
+}
+
+func (r *teamRepository) beginRequestAttempt(ctx context.Context, id, user, key int64, lease string) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if _, err = tx.ExecContext(ctx, `SET LOCAL lock_timeout = '1500ms'`); err != nil {
+		return err
+	}
 	var balance, used, limit, daily, dailyLimit, monthly, monthlyLimit float64
 	err = tx.QueryRowContext(ctx, `SELECT t.balance,team_quota_used(m.quota_period,m.quota_month_start,m.quota_used),m.quota_limit,
  CASE WHEN t.daily_window_start>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' THEN t.daily_usage_usd ELSE 0 END,COALESCE(t.daily_limit_usd,0),
