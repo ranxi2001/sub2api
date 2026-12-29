@@ -23,7 +23,8 @@ describe('settings feature search', () => {
     expect(ids).not.toContain('webSearchEmulation.testResultTitle')
     expect(ids).toEqual(expect.arrayContaining([
       'theme_primary', 'emailCodeProtection.ip_max', 'qualityOps.title',
-      'openai_advanced_scheduler_weight_priority', 'admin.settings.openaiWebSocketIngress.modes.auto.title'
+      'openai_advanced_scheduler_weight_priority', 'admin.settings.openaiWebSocketIngress.modes.auto.title',
+      'gatewayForwarding.openaiPreserveReasoningID'
     ]))
   })
 

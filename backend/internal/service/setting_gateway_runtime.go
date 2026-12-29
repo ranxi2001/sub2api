@@ -55,6 +55,7 @@ const backendModeDBTimeout = 5 * time.Second
 // cachedGatewayForwardingSettings 缓存网关转发行为设置（进程内缓存，60s TTL）
 type cachedGatewayForwardingSettings struct {
 	openAITTFTMode                   string
+	openAIPreserveReasoningID        bool
 	fingerprintUnification           bool
 	metadataPassthrough              bool
 	cchSigning                       bool
@@ -1170,6 +1171,7 @@ func (s *SettingService) IsBackendModeEnabled(ctx context.Context) bool {
 
 type gatewayForwardingSettingsResult struct {
 	openAITTFTMode                                                                        string
+	openAIPreserveReasoningID                                                             bool
 	fp, mp, cch, claudeOAuthSystemPromptInjection, cacheTTL1h, rewriteMessageCacheControl bool
 	clientDatelineNormalization                                                           bool
 	claudeOAuthSystemPrompt, claudeOAuthSystemPromptBlocks                                string
@@ -1180,6 +1182,7 @@ func (s *SettingService) getGatewayForwardingSettingsCached(ctx context.Context)
 		if time.Now().UnixNano() < cached.expiresAt {
 			return gatewayForwardingSettingsResult{
 				openAITTFTMode:                   cached.openAITTFTMode,
+				openAIPreserveReasoningID:        cached.openAIPreserveReasoningID,
 				fp:                               cached.fingerprintUnification,
 				mp:                               cached.metadataPassthrough,
 				cch:                              cached.cchSigning,
@@ -1197,6 +1200,7 @@ func (s *SettingService) getGatewayForwardingSettingsCached(ctx context.Context)
 			if time.Now().UnixNano() < cached.expiresAt {
 				return gatewayForwardingSettingsResult{
 					openAITTFTMode:                   cached.openAITTFTMode,
+					openAIPreserveReasoningID:        cached.openAIPreserveReasoningID,
 					fp:                               cached.fingerprintUnification,
 					mp:                               cached.metadataPassthrough,
 					cch:                              cached.cchSigning,
@@ -1213,6 +1217,7 @@ func (s *SettingService) getGatewayForwardingSettingsCached(ctx context.Context)
 		defer cancel()
 		values, err := s.settingRepo.GetMultiple(dbCtx, []string{
 			SettingKeyOpenAITTFTMode,
+			SettingKeyOpenAIPreserveReasoningID,
 			SettingKeyEnableFingerprintUnification,
 			SettingKeyEnableMetadataPassthrough,
 			SettingKeyEnableCCHSigning,
@@ -1239,6 +1244,7 @@ func (s *SettingService) getGatewayForwardingSettingsCached(ctx context.Context)
 			return gatewayForwardingSettingsResult{openAITTFTMode: OpenAITTFTModeSemantic, fp: true, claudeOAuthSystemPromptInjection: true, rewriteMessageCacheControl: s.defaultRewriteMessageCacheControl(), clientDatelineNormalization: true}, nil
 		}
 		ttftMode := normalizeOpenAITTFTMode(values[SettingKeyOpenAITTFTMode])
+		preserveReasoningID := values[SettingKeyOpenAIPreserveReasoningID] == "true"
 		fp := true
 		if v, ok := values[SettingKeyEnableFingerprintUnification]; ok && v != "" {
 			fp = v == "true"
@@ -1262,6 +1268,7 @@ func (s *SettingService) getGatewayForwardingSettingsCached(ctx context.Context)
 		}
 		gatewayForwardingCache.Store(&cachedGatewayForwardingSettings{
 			openAITTFTMode:                   ttftMode,
+			openAIPreserveReasoningID:        preserveReasoningID,
 			fingerprintUnification:           fp,
 			metadataPassthrough:              mp,
 			cchSigning:                       cch,
@@ -1275,6 +1282,7 @@ func (s *SettingService) getGatewayForwardingSettingsCached(ctx context.Context)
 		})
 		return gatewayForwardingSettingsResult{
 			openAITTFTMode:                   ttftMode,
+			openAIPreserveReasoningID:        preserveReasoningID,
 			fp:                               fp,
 			mp:                               mp,
 			cch:                              cch,
@@ -1295,6 +1303,11 @@ func (s *SettingService) getGatewayForwardingSettingsCached(ctx context.Context)
 // GetOpenAITTFTMode 返回 Responses first_token_ms 的统计口径。
 func (s *SettingService) GetOpenAITTFTMode(ctx context.Context) string {
 	return s.getGatewayForwardingSettingsCached(ctx).openAITTFTMode
+}
+
+// IsOpenAIPreserveReasoningIDEnabled 检查是否保留带密文的推理历史中的原始 ID。
+func (s *SettingService) IsOpenAIPreserveReasoningIDEnabled(ctx context.Context) bool {
+	return s != nil && s.settingRepo != nil && s.getGatewayForwardingSettingsCached(ctx).openAIPreserveReasoningID
 }
 
 // GetGatewayForwardingSettings returns cached gateway forwarding settings.

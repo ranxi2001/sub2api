@@ -25,7 +25,7 @@ func TestLargeNativeResponsesRemainsByteIdentical(t *testing.T) {
 		sanitizeOpenAIResponsesInputItemIDs,
 		normalizeOpenAIResponsesReasoningContentReplay,
 		func(body []byte) ([]byte, bool, error) {
-			return normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body, false)
+			return normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body, openAIResponsesCompatibilityOptions{})
 		},
 	} {
 		out, changed, err := fn(body)
@@ -61,16 +61,18 @@ func TestStoreFalseRawReplayMatchesDecodedBehavior(t *testing.T) {
 		`{"store":false,"input":[{"type":"reasoning","id":"rs_drop"}]`,
 		`{"store":false,"input":[]}`,
 	}
-	for _, fixture := range fixtures {
-		body := []byte(fixture)
-		want, wantChanged, wantErr := normalizeOpenAIAPIKeyStoreFalseReasoningReplayDecoded(body, false)
-		got, changed, err := normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body, false)
-		require.Equal(t, wantErr != nil, err != nil)
-		if wantErr != nil {
-			continue
+	for _, opts := range []openAIResponsesCompatibilityOptions{{}, {PreserveReasoningID: true}} {
+		for _, fixture := range fixtures {
+			body := []byte(fixture)
+			want, wantChanged, wantErr := normalizeOpenAIAPIKeyStoreFalseReasoningReplayDecoded(body, opts)
+			got, changed, err := normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body, opts)
+			require.Equal(t, wantErr != nil, err != nil)
+			if wantErr != nil {
+				continue
+			}
+			require.Equal(t, wantChanged, changed)
+			require.JSONEq(t, string(want), string(got))
 		}
-		require.Equal(t, wantChanged, changed)
-		require.JSONEq(t, string(want), string(got))
 	}
 }
 
@@ -97,7 +99,7 @@ func BenchmarkOpenAILargeNativeRequest(b *testing.B) {
 		{"input_ids", sanitizeOpenAIResponsesInputItemIDs},
 		{"reasoning_replay", normalizeOpenAIResponsesReasoningContentReplay},
 		{"api_key_store_false", func(body []byte) ([]byte, bool, error) {
-			return normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body, false)
+			return normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body, openAIResponsesCompatibilityOptions{})
 		}},
 	} {
 		b.Run(tc.name, func(b *testing.B) {

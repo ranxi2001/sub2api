@@ -530,6 +530,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		return s.forwardGrokResponses(ctx, c, account, body, originalModel, reqStream, startTime)
 	}
 
+	preserveReasoningID := account.IsOpenAIApiKey() && (compactPath || requestView.StoreIsFalse) && s.settingService.IsOpenAIPreserveReasoningIDEnabled(ctx)
 	if account.IsOpenAIApiKey() {
 		if recovery := openAIAgentRecoveryFromContext(ctx); recovery != nil && recovery.omittedHistory {
 			prepared, prepareErr := prepareOpenAI409APIKeyReplay(ctx, body, responsesLite)
@@ -544,7 +545,12 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			body = normalized
 			originalBody = normalized
 		}
-		if normalized, changed, normalizeErr := normalizeOpenAIAPIKeyStoreFalseReasoningReplayProtected(body, isOpenAIResponsesCompactPath(c), s.preserveOpenAIAgentHistory(body)); normalizeErr != nil {
+		opts := openAIResponsesCompatibilityOptions{
+			Compact:             compactPath,
+			PreserveInput:       s.preserveOpenAIAgentHistory(body),
+			PreserveReasoningID: preserveReasoningID,
+		}
+		if normalized, changed, normalizeErr := normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body, opts); normalizeErr != nil {
 			return nil, normalizeErr
 		} else if changed {
 			body = normalized
@@ -1208,7 +1214,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		lineageSessionHash = openAIEncryptedLineageKey(c, account.ID, sessionHash)
 		if invalidDigests := s.invalidEncryptedContentDigestsForAccount(lineageGroupID, sessionHash, apiKeyID, account.ID); len(invalidDigests) > 0 {
 			strippedBody, strippedCount := s.stripSessionInvalidEncryptedContentLogged(
-				body, invalidDigests, "invalid_encrypted_lineage_strip", account.ID, 0,
+				body, invalidDigests, preserveReasoningID, "invalid_encrypted_lineage_strip", account.ID, 0,
 			)
 			if strippedCount > 0 {
 				body = strippedBody
@@ -1335,7 +1341,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			// Attribute only the rejected item from this attempt; later failures
 			// cannot poison unrelated ciphertexts from the original input.
 			invalidDigests := openAIRejectedEncryptedDigests(rejectedBody, rejection)
-			removedReasoningItems := stripOpenAIInvalidEncryptedContentItems(wsReqBody, openAIEncryptedDigestSet(invalidDigests)) > 0
+			removedReasoningItems := stripOpenAIInvalidEncryptedContentItems(wsReqBody, openAIEncryptedDigestSet(invalidDigests), preserveReasoningID) > 0
 			wsInvalidEncryptedContentRecoveryTried = true
 			if !removedReasoningItems {
 				logOpenAIWSModeInfo(
@@ -1616,7 +1622,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		if decodeErr != nil {
 			return false, decodeErr
 		}
-		if stripOpenAIInvalidEncryptedContentItems(decoded, openAIEncryptedDigestSet(openAIRejectedEncryptedDigests(body, rejection))) == 0 {
+		if stripOpenAIInvalidEncryptedContentItems(decoded, openAIEncryptedDigestSet(openAIRejectedEncryptedDigests(body, rejection)), preserveReasoningID) == 0 {
 			return false, nil
 		}
 		retryBody, marshalErr := marshalOpenAIForwardBody(decoded, len(body))

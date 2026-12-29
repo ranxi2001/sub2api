@@ -209,7 +209,7 @@ func TestNormalizeOpenAIAPIKeyStoreFalseReasoningReplay(t *testing.T) {
 		`{"type":"message","id":"msg_keep","role":"user","content":"continue"}` +
 		`]}`)
 
-	normalized, changed, err := normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body, false)
+	normalized, changed, err := normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body, openAIResponsesCompatibilityOptions{})
 	require.NoError(t, err)
 	require.True(t, changed)
 	require.Equal(t, int64(3), gjson.GetBytes(normalized, "input.#").Int())
@@ -228,7 +228,7 @@ func TestNormalizeOpenAIAPIKeyStoreFalseReasoningReplayRequiresExplicitStoreFals
 		`{"input":[{"type":"reasoning","id":"rs_keep"}]}`,
 		`{"store":true,"input":[{"type":"reasoning","id":"rs_keep"}]}`,
 	} {
-		normalized, changed, err := normalizeOpenAIAPIKeyStoreFalseReasoningReplay([]byte(body), false)
+		normalized, changed, err := normalizeOpenAIAPIKeyStoreFalseReasoningReplay([]byte(body), openAIResponsesCompatibilityOptions{})
 		require.NoError(t, err)
 		require.False(t, changed)
 		require.Equal(t, body, string(normalized))
@@ -236,20 +236,23 @@ func TestNormalizeOpenAIAPIKeyStoreFalseReasoningReplayRequiresExplicitStoreFals
 }
 
 func TestNormalizeOpenAIAPIKeyStoreFalseReasoningReplayKnownCompactMode(t *testing.T) {
-	body := []byte(`{"input":[{"type":"reasoning","id":"rs_drop","summary":[]},{"type":"message","content":"continue"}]}`)
-
-	normalized, changed, err := normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body, true)
-
-	require.NoError(t, err)
-	require.True(t, changed)
-	require.Equal(t, int64(1), gjson.GetBytes(normalized, "input.#").Int())
-	require.Equal(t, "message", gjson.GetBytes(normalized, "input.0.type").String())
+	body := []byte(`{"input":[{"type":"reasoning","id":"rs_drop","summary":[]},{"type":"reasoning","id":"rs_keep","encrypted_content":"opaque"},{"type":"message","content":"continue"}]}`)
+	for _, preserveID := range []bool{false, true} {
+		opts := openAIResponsesCompatibilityOptions{Compact: true, PreserveReasoningID: preserveID}
+		normalized, changed, err := normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body, opts)
+		require.NoError(t, err)
+		require.True(t, changed)
+		require.Equal(t, int64(2), gjson.GetBytes(normalized, "input.#").Int())
+		require.Equal(t, preserveID, gjson.GetBytes(normalized, "input.0.id").Exists())
+		require.Equal(t, "opaque", gjson.GetBytes(normalized, "input.0.encrypted_content").String())
+		require.Equal(t, "message", gjson.GetBytes(normalized, "input.1.type").String())
+	}
 }
 
 func TestNormalizeOpenAIAPIKeyStoreFalseReasoningReplayRejectsEmptyEncryptedContent(t *testing.T) {
 	for _, encrypted := range []string{"null", `""`, `"   "`, "123"} {
 		body := []byte(`{"store":false,"input":[{"type":"reasoning","id":"rs_drop","encrypted_content":` + encrypted + `},{"type":"message","content":"continue"}]}`)
-		normalized, changed, err := normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body, false)
+		normalized, changed, err := normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body, openAIResponsesCompatibilityOptions{})
 		require.NoError(t, err)
 		require.True(t, changed)
 		require.Equal(t, int64(1), gjson.GetBytes(normalized, "input.#").Int())

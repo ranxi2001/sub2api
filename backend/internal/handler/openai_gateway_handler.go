@@ -1048,7 +1048,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 
 	// Normalize the finite replay metadata before either immutable body copy or
 	// the recovery digest is frozen. Each attempt derives from these same bytes.
-	if prepared, err := h.gatewayService.PrepareOpenAIAgentReplayBody(body); err != nil {
+	if prepared, err := h.gatewayService.PrepareOpenAIAgentReplayBody(c.Request.Context(), body); err != nil {
 		h.handleOpenAIAgentRecoveryError(c, err, streamStarted)
 		return
 	} else {

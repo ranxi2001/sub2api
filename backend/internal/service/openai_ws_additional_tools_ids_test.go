@@ -33,7 +33,7 @@ func TestOpenAIWSCompatibilityKeepsAdditionalToolsIDs(t *testing.T) {
 		fn   func([]byte) ([]byte, bool, error)
 	}{
 		{"with_config", func(b []byte) ([]byte, bool, error) {
-			return normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(nil, b, account, true)
+			return (&OpenAIGatewayService{}).normalizeOpenAIWSCompatibilityBody(t.Context(), b, account, true)
 		}},
 		{"without_config", func(b []byte) ([]byte, bool, error) {
 			return normalizeOpenAIResponsesWebSocketCompatibilityBody(b, account, true)

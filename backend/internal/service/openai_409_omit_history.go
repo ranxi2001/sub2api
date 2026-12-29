@@ -499,7 +499,7 @@ func openAI409ReadableMetadata(value any) any {
 }
 
 func prepareOpenAI409KnownReadableReplay(raw []byte) ([]byte, error) {
-	clean, err := normalizeOpenAIReplayMetadata(raw)
+	clean, err := normalizeOpenAIReplayMetadata(raw, false)
 	if err != nil {
 		return nil, err
 	}

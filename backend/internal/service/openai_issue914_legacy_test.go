@@ -34,7 +34,7 @@ func TestIssue914LegacyRecoveryPrecedence(t *testing.T) {
 	require.False(t, OpenAIWSAgentRecoveryBound(ctx))
 	require.True(t, OpenAIWSAgentRecoveryCanRetry(ctx))
 	require.Nil(t, newOpenAIWSAgentRecovery(svc, ctx, c))
-	clean, err := svc.PrepareOpenAIAgentReplayBody(body)
+	clean, err := svc.PrepareOpenAIAgentReplayBody(ctx, body)
 	require.NoError(t, err)
 	require.Equal(t, body, clean)
 	_, clean, changed, err := svc.PrepareOpenAI409ReadableContinuation(ctx, c, body, "fixture-session", "gpt-6-astra")
@@ -71,7 +71,7 @@ func TestIssue914ImageCompatibilityPreservesNumbers(t *testing.T) {
 		cfg := &config.Config{}
 		issue914LegacyPolicy(t, cfg, legacy)
 		account := &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeOAuth}
-		got, changed, err := normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(cfg, body, account, false)
+		got, changed, err := (&OpenAIGatewayService{cfg: cfg}).normalizeOpenAIWSCompatibilityBody(t.Context(), body, account, false)
 		require.NoError(t, err)
 		require.True(t, changed)
 		require.Equal(t, "9007199254740993", gjson.GetBytes(got, "input.0.sequence").Raw)
