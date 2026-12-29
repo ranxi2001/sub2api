@@ -6,7 +6,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import zh from '@/i18n/locales/zh'
 import { defaultModerationConfig, type QQGroupAdmin, type QQMemberOption } from '@/api/qqbot'
-import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import QQBotGroupAdminSettings from '../QQBotGroupAdminSettings.vue'
 import QQBotModerationSettings from '../QQBotModerationSettings.vue'
 import QQJobRecords from '../QQJobRecords.vue'
@@ -93,16 +93,14 @@ describe('QQ member selection entry points', () => {
   it('announces advertising moderation beside the QQ configuration entry', async () => {
     const pinia = createPinia()
     setActivePinia(pinia)
-    const notices = useNewFeatureNoticeStore(pinia)
-    vi.spyOn(notices, 'isDismissed').mockReturnValue(false)
     const { default: QQBotWorkspaceLayout } = await vi.importActual<typeof import('../QQBotWorkspaceLayout.vue')>('@/components/admin/qqbot/QQBotWorkspaceLayout.vue')
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/qqbot/:section', component: { template: '<div />' } }] })
     await router.push('/admin/qqbot/overview')
     await router.isReady()
-    const wrapper = mount(QQBotWorkspaceLayout, { global: { plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh } }), pinia, router] } })
+    const wrapper = mount(QQBotWorkspaceLayout, { global: { plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh } }), pinia, router], stubs: { NewFeatureBadge: { props: ['noticeId'], template: '<button :data-notice-id="noticeId" />' } } } })
     wrappers.push(wrapper)
     const configLink = wrapper.findAll('a').find(item => item.text().includes(zh.qqbot.basicConfig))
-    expect(configLink?.element.parentElement?.querySelector('button')).not.toBeNull()
+    expect(configLink?.element.parentElement?.querySelector(`[data-notice-id="${NEW_FEATURE_NOTICES.qqAdvertisingModeration}"]`)).not.toBeNull()
   })
 
   it('adds a backend-computed poster fingerprint to the moderation draft', async () => {
