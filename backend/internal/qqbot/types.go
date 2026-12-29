@@ -32,6 +32,8 @@ type Config struct {
 	AppSecret                string                   `json:"app_secret"`
 	AppSecretSet             bool                     `json:"app_secret_set"`
 	Sandbox                  bool                     `json:"sandbox"`
+	ArchiveEnabled           bool                     `json:"archive_enabled"`
+	ArchiveRetentionDays     int                      `json:"archive_retention_days"`
 	AllowedGroups            []string                 `json:"allowed_groups"`
 	PriceNotifications       PriceNotificationConfig  `json:"price_notifications"`
 	CustomCommands           []CustomCommand          `json:"custom_commands"`
@@ -78,7 +80,7 @@ type Config struct {
 }
 
 func DefaultConfig() Config {
-	return Config{NotificationQuietHours: QuietHours{StartHour: 23, EndHour: 8}, Moderation: DefaultModerationConfig(), HealthNotifications: DefaultHealthNotificationConfig(), Autonomous: DefaultAutonomousConfig(), PriceNotifications: PriceNotificationConfig{Scheduled: true, Groups: []string{}}, AllowedGroups: []string{}, CustomCommands: []CustomCommand{}, GroupAdmins: []GroupAdmin{}, ChatProtocol: "chat_completions", ImageSize: "1024x1024",
+	return Config{ArchiveRetentionDays: 30, NotificationQuietHours: QuietHours{StartHour: 23, EndHour: 8}, Moderation: DefaultModerationConfig(), HealthNotifications: DefaultHealthNotificationConfig(), Autonomous: DefaultAutonomousConfig(), PriceNotifications: PriceNotificationConfig{Scheduled: true, Groups: []string{}}, AllowedGroups: []string{}, CustomCommands: []CustomCommand{}, GroupAdmins: []GroupAdmin{}, ChatProtocol: "chat_completions", ImageSize: "1024x1024",
 		SystemPrompt:    "你是 CTAV 群助手。用简洁、友好的中文回答。签到、绑定和奖励由固定指令处理，你不能修改账户或余额。",
 		MaxOutputTokens: 2048, HistoryMessages: 12, DailyChatLimit: 30, DailyImageLimit: 2,
 		TotalDailyChatLimit: 500, TotalDailyImageLimit: 20, CooldownSeconds: 5, InviteDailyLimit: 10,

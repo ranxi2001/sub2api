@@ -18,6 +18,7 @@ import (
 )
 
 type Service struct {
+	archive               chan archiveTask
 	managedSiteBase       string
 	siteAI                SiteAIProvider
 	db                    *sql.DB
@@ -54,6 +55,7 @@ func New(db *sql.DB, encryptor Encryptor, ready bool, invalidate func(context.Co
 	}
 	s := &Service{
 		db:               db,
+		archive:          make(chan archiveTask, 256),
 		encryptor:        encryptor,
 		encryptionReady:  ready,
 		invalidate:       invalidate,
@@ -70,6 +72,8 @@ func New(db *sql.DB, encryptor Encryptor, ready bool, invalidate func(context.Co
 func (s *Service) Start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
+	s.wg.Go(func() { s.runArchive(ctx) })
+	s.wg.Go(func() { s.runArchiveCleanup(ctx) })
 	s.workersEnabled.Store(false)
 	s.wg.Go(func() { s.watchWorkerConfig(ctx) })
 	s.startQueueWorker(ctx, 200*time.Millisecond, s.runModeration)

@@ -132,6 +132,7 @@ func (s *Service) Enqueue(ctx context.Context, c Config, p Payload) (err error) 
 		return nil
 	}
 	if isGroupMessageEvent(p.Type) {
+		s.queueArchive(c, p, e)
 		// Report evidence is independent of AI chat and shared-history settings.
 		if err = s.rememberSpamReportSource(ctx, c, e, p.Type); err != nil {
 			return err

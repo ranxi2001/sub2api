@@ -491,6 +491,9 @@ func (s *Service) runModeration(parent context.Context) {
 		err = s.executeModerationOperation(requestCtx, c, id)
 	}
 	status, detail = "succeeded", ""
+	if err == nil && kind == "recall" {
+		s.offerArchive(archiveTask{App: c.AppID, Group: group, Message: message, Recall: true, At: time.Now()})
+	}
 	if err != nil {
 		if report {
 			status, detail = "unconfirmed", "spam_report_operation_unconfirmed：举报处罚请求或最终校验未能确认完成，结果未知，未自动重试；请管理员核查执行记录。"

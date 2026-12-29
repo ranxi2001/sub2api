@@ -20,6 +20,7 @@ const configKey = "qq_bot_config"
 func (c *Config) UnmarshalJSON(data []byte) error {
 	type configJSON Config
 	decoded := configJSON(*c)
+	decoded.ArchiveRetentionDays = 30
 	decoded.Moderation = DefaultModerationConfig()
 	decoded.Autonomous = DefaultAutonomousConfig()
 	decoded.HealthNotifications = DefaultHealthNotificationConfig()
@@ -123,6 +124,9 @@ func validateURL(raw string) error {
 	return nil
 }
 func validateConfig(c Config) error {
+	if c.ArchiveRetentionDays < 0 {
+		return errors.New("归档保留天数不能为负数")
+	}
 	if err := validateOptionalCoupon(c.InviteCouponTemplateID, c.InviteCouponQuantity); err != nil {
 		return err
 	}
