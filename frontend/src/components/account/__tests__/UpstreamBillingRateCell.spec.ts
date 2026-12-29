@@ -140,7 +140,7 @@ describe('UpstreamBillingRateCell', () => {
 
   it('converts a New API declaration independently of manually set cost and retains the upstream rate', async () => {
     const wrapper = mount(UpstreamBillingRateCell, { props: {
-      account: makeAccount({ extra: { upstream_billing_provider: 'new_api', cost_multiplier_auto_sync: false, cost_multiplier: 0.5, upstream_billing_probe: {
+      account: makeAccount({ extra: { upstream_billing_provider: 'new_api', new_api_apply_usd_rate: true, cost_multiplier_auto_sync: false, cost_multiplier: 0.5, upstream_billing_probe: {
         status: 'ok', data: { ...billingData, provider: 'new_api', object: 'new_api.group_billing', billing_scope: 'group', peak_rate_enabled: false,
           group_rate_multiplier: 0.1214, effective_rate_multiplier: 0.1214, resolved_rate_multiplier: 0.1214 },
         received_at: '2026-07-13T00:00:00Z', fresh_until: '2026-07-14T00:00:00Z',
@@ -171,6 +171,10 @@ describe('UpstreamBillingRateCell', () => {
     expect(tooltip?.textContent).toContain('admin.accounts.upstreamBilling.newAPI.convertedDeclaration:0.1214,0.8498')
     await wrapper.get('[data-testid="upstream-billing-details"]').trigger('mouseleave')
     const account = JSON.parse(JSON.stringify(wrapper.props('account')))
+    const missing = JSON.parse(JSON.stringify(account))
+    delete missing.extra.new_api_apply_usd_rate
+    await wrapper.setProps({ account: missing })
+    expect(wrapper.get('[data-testid="upstream-billing-rate"]').text()).toBe('0.1214x')
     await wrapper.setProps({ account: { ...account, extra: { ...account.extra, new_api_apply_usd_rate: false } } })
     expect(wrapper.get('[data-testid="upstream-billing-rate"]').text()).toBe('0.1214x')
     await wrapper.setProps({ account: { ...account, platform: 'deepseek' } })
