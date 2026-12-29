@@ -293,7 +293,7 @@ func TestDeepSeekWebSocketSessionTools(t *testing.T) {
 		{mixed, PlatformDeepseek, "", false},
 		{ordinary, PlatformOpenAI, "", false},
 	} {
-		out, changed, err := normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(nil, []byte(tc.frame), &Account{Platform: tc.platform}, false)
+		out, changed, err := (&OpenAIGatewayService{}).normalizeOpenAIWSCompatibilityBody(t.Context(), []byte(tc.frame), &Account{Platform: tc.platform}, false)
 		require.NoError(t, err)
 		require.Equal(t, tc.changed, changed)
 		if changed {
@@ -583,7 +583,7 @@ func runDeepseekWSBridgeTurns(t *testing.T, account *Account, turnTwo []byte) ([
 	frame := []byte(`{"type":"response.create","model":"gpt-5","input":"one","tools":[{"type":"custom","name":"previous"}]}`)
 	send := func(raw []byte, turn int) []byte {
 		ctx := t.Context()
-		frame, _, err := normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(svc.cfg, raw, account, isOpenAIResponsesLiteWebSocketPayload(raw))
+		frame, _, err := svc.normalizeOpenAIWSCompatibilityBody(t.Context(), raw, account, isOpenAIResponsesLiteWebSocketPayload(raw))
 		require.NoError(t, err)
 		result, err := svc.proxyOpenAIWSHTTPBridgeTurn(ctx, c, account, "fixture", frame, len(frame), "gpt-5", "", "", "", "", turn, func([]byte) error { return nil })
 		require.NoError(t, err)

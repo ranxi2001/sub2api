@@ -4,11 +4,13 @@ package admin
 
 import (
 	"net/http"
+	"strconv"
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 // Saving settings is a whole-document PUT. A client that sends only the field it
@@ -112,6 +114,29 @@ func TestUpdateSettingsOpenAI409OmitEncryptedHistorySwitchRoundTrips(t *testing.
 	rec = doUpdateSettings(t, h, map[string]any{"openai_409_omit_encrypted_history_enabled": false}, nil)
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, "false", repo.values[service.SettingKeyOpenAI409OmitEncryptedHistoryEnabled])
+}
+
+func TestUpdateSettingsOpenAIPreserveReasoningIDRoundTrip(t *testing.T) {
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{
+		service.SettingKeyOpenAITTFTMode: service.OpenAITTFTModeVisible,
+	})
+	for _, step := range []struct {
+		body map[string]any
+		want bool
+	}{
+		{map[string]any{"openai_preserve_reasoning_id": true}, true},
+		{map[string]any{"site_name": "Legacy client"}, true},
+		{map[string]any{"openai_preserve_reasoning_id": false}, false},
+	} {
+		rec := doUpdateSettings(t, h, step.body, nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		want := strconv.FormatBool(step.want)
+		require.Equal(t, want, repo.values[service.SettingKeyOpenAIPreserveReasoningID])
+		require.Equal(t, want, gjson.GetBytes(rec.Body.Bytes(), "data.openai_preserve_reasoning_id").Raw)
+		require.Equal(t, step.want, h.settingService.IsOpenAIPreserveReasoningIDEnabled(t.Context()))
+		// The UI merges the entire PUT response back into the next save.
+		require.Equal(t, service.OpenAITTFTModeVisible, gjson.GetBytes(rec.Body.Bytes(), "data.openai_ttft_mode").String())
+	}
 }
 
 func TestUpdateSettingsOpenAISameUserContinuationSwitchRoundTrips(t *testing.T) {

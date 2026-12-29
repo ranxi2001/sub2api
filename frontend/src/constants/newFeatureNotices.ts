@@ -143,6 +143,7 @@ export const NEW_FEATURE_NOTICES = {
   priorityPerformanceScope: 'priority-performance-scope-v1',
   openai409OmitEncryptedHistory: 'openai-409-omit-encrypted-history-beta',
   openaiSameUserContinuation: 'openai-same-user-continuation',
+  openaiPreserveReasoningID: 'openai-preserve-reasoning-id-v1',
   openaiWebSocketIngress: 'openai-websocket-ingress-adaptive-v1',
   openai400OmitEncryptedHistory: 'openai-400-omit-encrypted-history-beta',
   userIdCopy: 'user-id-copy-initial-announcement',

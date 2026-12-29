@@ -202,7 +202,7 @@ func TestOpenAI409ReplayPreservesOrdinaryAndStoredReasoning(t *testing.T) {
 		require.Equal(t, "readable reasoning", gjson.GetBytes(clean, "input.2.content.1.text").String())
 		require.Equal(t, "assistant", gjson.GetBytes(clean, "input.2.role").String())
 		// Both destructive production normalizers must now leave input intact.
-		normalized, _, err := normalizeOpenAIAPIKeyStoreFalseReasoningReplay(clean, false)
+		normalized, _, err := normalizeOpenAIAPIKeyStoreFalseReasoningReplay(clean, openAIResponsesCompatibilityOptions{})
 		require.NoError(t, err)
 		normalized, _, err = normalizeOpenAIResponsesReasoningContentReplay(normalized)
 		require.NoError(t, err)

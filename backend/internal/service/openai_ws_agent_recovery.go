@@ -153,7 +153,7 @@ func (r *openAIWSAgentRecovery) prepareReadable(account *Account, source []byte)
 		}
 	}
 	if !lossy && (initial == nil || !initial.omittedHistory) {
-		clean, err := r.service.PrepareOpenAIAgentReplayBody(source)
+		clean, err := r.service.PrepareOpenAIAgentReplayBody(r.ctx, source)
 		if err != nil {
 			return nil, err
 		}

@@ -40,7 +40,7 @@ func TestStripOpenAIInvalidEncryptedContentItems(t *testing.T) {
 				map[string]any{"type": "input_text", "text": "hello"},
 			},
 		}
-		stripped := stripOpenAIInvalidEncryptedContentItems(reqBody, invalid)
+		stripped := stripOpenAIInvalidEncryptedContentItems(reqBody, invalid, false)
 		require.Equal(t, 1, stripped)
 		input, ok := reqBody["input"].([]any)
 		require.True(t, ok)
@@ -63,7 +63,7 @@ func TestStripOpenAIInvalidEncryptedContentItems(t *testing.T) {
 				map[string]any{"type": "input_text", "text": "hello"},
 			},
 		}
-		stripped := stripOpenAIInvalidEncryptedContentItems(reqBody, invalid)
+		stripped := stripOpenAIInvalidEncryptedContentItems(reqBody, invalid, false)
 		require.Zero(t, stripped)
 		input, ok := reqBody["input"].([]any)
 		require.True(t, ok)
@@ -80,7 +80,7 @@ func TestStripOpenAIInvalidEncryptedContentItems(t *testing.T) {
 				map[string]any{"type": "reasoning", "encrypted_content": "fresh-cipher"},
 			},
 		}
-		require.Zero(t, stripOpenAIInvalidEncryptedContentItems(reqBody, invalid))
+		require.Zero(t, stripOpenAIInvalidEncryptedContentItems(reqBody, invalid, false))
 	})
 }
 
@@ -99,7 +99,7 @@ func TestStripOpenAIInvalidEncryptedContentFromReplayItems(t *testing.T) {
 		compaction := json.RawMessage(`{"type":"compaction","encrypted_content":"cached-compaction"}`)
 		items := []json.RawMessage{original, clean, compaction}
 
-		next, stripped := stripOpenAIInvalidEncryptedContentFromReplayItems(items, invalid)
+		next, stripped := stripOpenAIInvalidEncryptedContentFromReplayItems(items, invalid, false)
 		require.Equal(t, 1, stripped)
 		require.Len(t, next, 3, "compaction must survive even an old cached invalid digest")
 		require.Same(t, &compaction[0], &next[2][0])
@@ -116,7 +116,7 @@ func TestStripOpenAIInvalidEncryptedContentFromReplayItems(t *testing.T) {
 	t.Run("miss_returns_original_header", func(t *testing.T) {
 		t.Parallel()
 		items := []json.RawMessage{json.RawMessage(`{"type":"reasoning","encrypted_content":"fresh-cipher"}`)}
-		next, stripped := stripOpenAIInvalidEncryptedContentFromReplayItems(items, invalid)
+		next, stripped := stripOpenAIInvalidEncryptedContentFromReplayItems(items, invalid, false)
 		require.Zero(t, stripped)
 		require.Same(t, &items[0][0], &next[0][0])
 	})
@@ -134,7 +134,7 @@ func TestStripOpenAIInvalidEncryptedContentRaw(t *testing.T) {
 		{"type":"input_text","text":"hello"}
 	],"stream":true}`)
 
-	stripped, count, err := stripOpenAIInvalidEncryptedContentRaw(payload, invalid)
+	stripped, count, err := stripOpenAIInvalidEncryptedContentRaw(payload, invalid, false)
 	require.NoError(t, err)
 	require.Equal(t, 1, count)
 	var decoded map[string]any
@@ -154,7 +154,7 @@ func TestStripOpenAIInvalidEncryptedContentRaw(t *testing.T) {
 	t.Run("miss_fast_path_returns_original", func(t *testing.T) {
 		t.Parallel()
 		cleanPayload := []byte(`{"input":[{"type":"reasoning","encrypted_content":"fresh-cipher"}]}`)
-		unchanged, count, err := stripOpenAIInvalidEncryptedContentRaw(cleanPayload, invalid)
+		unchanged, count, err := stripOpenAIInvalidEncryptedContentRaw(cleanPayload, invalid, false)
 		require.NoError(t, err)
 		require.Zero(t, count)
 		require.Same(t, &cleanPayload[0], &unchanged[0], "未命中时应原样返回，不重编码")

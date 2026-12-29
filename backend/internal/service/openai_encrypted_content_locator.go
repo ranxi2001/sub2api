@@ -258,6 +258,10 @@ func openAIEncryptedInputCounts(input any) map[string]int {
 		for _, item := range input {
 			visit(item)
 		}
+	case []map[string]any:
+		for _, item := range input {
+			visit(item)
+		}
 	case map[string]any:
 		visit(input)
 	}

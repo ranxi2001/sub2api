@@ -1002,8 +1002,8 @@ func normalizeOpenAIResponsesReasoningContentReplayWithInput(body []byte, input 
 	return normalized, true, nil
 }
 
-func normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body []byte, knownStoreFalse bool) ([]byte, bool, error) {
-	if !knownStoreFalse && gjson.GetBytes(body, "store").Type != gjson.False {
+func normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body []byte, opts openAIResponsesCompatibilityOptions) ([]byte, bool, error) {
+	if opts.PreserveInput || (!opts.Compact && gjson.GetBytes(body, "store").Type != gjson.False) {
 		return body, false, nil
 	}
 	root := parseRawJSONView(body)
@@ -1012,7 +1012,7 @@ func normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body []byte, knownStoreFalse
 		return body, false, nil
 	}
 	if !root.IsObject() || !gjson.ValidBytes(body) || !utf8.Valid(body) || hasDuplicateJSONObjectKeys(root) {
-		return normalizeOpenAIAPIKeyStoreFalseReasoningReplayDecoded(body, knownStoreFalse)
+		return normalizeOpenAIAPIKeyStoreFalseReasoningReplayDecoded(body, opts)
 	}
 
 	// Only reasoning metadata needs decoding. Keep large image/tool results as
@@ -1038,7 +1038,7 @@ func normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body []byte, knownStoreFalse
 			changed = true
 			return true
 		}
-		stripID := typ == "reasoning" && strings.HasPrefix(id, "rs_")
+		stripID := typ == "reasoning" && !opts.PreserveReasoningID && strings.HasPrefix(id, "rs_")
 		addSummary := typ == "reasoning" && item.Get("summary").Type == gjson.Null
 		stripCallID := shouldStripOpenAIResponsesNonPairCallID(typ) && item.Get("call_id").Exists()
 		if !stripID && !addSummary && !stripCallID {
@@ -1069,7 +1069,7 @@ func normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body []byte, knownStoreFalse
 		return true
 	})
 	if fallback {
-		return normalizeOpenAIAPIKeyStoreFalseReasoningReplayDecoded(body, knownStoreFalse)
+		return normalizeOpenAIAPIKeyStoreFalseReasoningReplayDecoded(body, opts)
 	}
 	if itemErr != nil {
 		return body, false, fmt.Errorf("normalize API-key store=false reasoning replay: %w", itemErr)
@@ -1081,8 +1081,8 @@ func normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body []byte, knownStoreFalse
 }
 
 // Preserve the decoder's handling of unusual or duplicate-key input objects.
-func normalizeOpenAIAPIKeyStoreFalseReasoningReplayDecoded(body []byte, knownStoreFalse bool) ([]byte, bool, error) {
-	if !knownStoreFalse && gjson.GetBytes(body, "store").Type != gjson.False {
+func normalizeOpenAIAPIKeyStoreFalseReasoningReplayDecoded(body []byte, opts openAIResponsesCompatibilityOptions) ([]byte, bool, error) {
+	if opts.PreserveInput || (!opts.Compact && gjson.GetBytes(body, "store").Type != gjson.False) {
 		return body, false, nil
 	}
 	input := gjson.GetBytes(body, "input")
@@ -1115,7 +1115,7 @@ func normalizeOpenAIAPIKeyStoreFalseReasoningReplayDecoded(body []byte, knownSto
 				changed = true
 				continue
 			}
-			if strings.HasPrefix(id, "rs_") {
+			if !opts.PreserveReasoningID && strings.HasPrefix(id, "rs_") {
 				delete(item, "id")
 				changed = true
 			}
@@ -1999,7 +1999,7 @@ func normalizeOpenAIResponsesWebSocketCompatibilityBody(body []byte, account *Ac
 	return normalizeOpenAIResponsesCompatibilityBodyWithOptions(body, account, openAIResponsesCompatibilityOptions{ResponsesLite: responsesLite, WebSocket: true})
 }
 
-func normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(cfg *config.Config, body []byte, account *Account, responsesLite bool) ([]byte, bool, error) {
+func (s *OpenAIGatewayService) normalizeOpenAIWSCompatibilityBody(ctx context.Context, body []byte, account *Account, responsesLite bool) ([]byte, bool, error) {
 	original := body
 	if gjson.GetBytes(body, "type").Str == "session.update" {
 		filtered := filterDeepSeekFrameEnvelope(body, account, "session")
@@ -2007,8 +2007,13 @@ func normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(cfg *config.Co
 	}
 	body = filterDeepSeekEnvelope(body, account, "response", false)
 	body = filterDeepSeekRequestObject(body, account, false)
-	protected := cfg != nil && !openAILegacyCompatibilityEnabled(cfg) && cfg.Gateway.DisableEncryptedAgentOwnerBinding && len(openAIAgentRecoveryItemDigests(body)) > 0
-	next, changed, err := normalizeOpenAIResponsesCompatibilityBodyWithOptions(body, account, openAIResponsesCompatibilityOptions{Config: cfg, ResponsesLite: responsesLite, PreserveInput: protected, WebSocket: true})
+	next, changed, err := normalizeOpenAIResponsesCompatibilityBodyWithOptions(body, account, openAIResponsesCompatibilityOptions{
+		Config:              s.cfg,
+		ResponsesLite:       responsesLite,
+		PreserveInput:       s.preserveOpenAIAgentHistory(body),
+		PreserveReasoningID: account != nil && account.IsOpenAIApiKey() && s.settingService.IsOpenAIPreserveReasoningIDEnabled(ctx),
+		WebSocket:           true,
+	})
 	return next, changed || !bytes.Equal(original, body), err
 }
 
@@ -2021,6 +2026,12 @@ type openAIResponsesCompatibilityOptions struct {
 	// The pre-builder metadata stage already prepared this complete history.
 	// Never drop readable reasoning or whole items in ordinary opt-out mode.
 	PreserveInput bool
+	// API-key stateless replay may keep the original ID only alongside ciphertext.
+	// Bare references and reasoning without ciphertext still require cleanup.
+	PreserveReasoningID bool
+	// Forward already normalized API-key HTTP history before dispatch. Avoid
+	// scanning it again or applying a different setting mid-request.
+	APIKeyReplayPrepared bool
 	// WebSocket marks a response.create frame forwarded on an upstream
 	// Responses WebSocket. additional_tools declaration ids are kept exactly as
 	// the client sent them there: after a generate:false prewarm on the same
@@ -2074,8 +2085,8 @@ func normalizeOpenAIResponsesCompatibilityBodyWithOptions(body []byte, account *
 			normalized = next
 			changed = true
 		}
-		if !opts.PreserveInput {
-			if next, normalizedReasoning, err := normalizeOpenAIAPIKeyStoreFalseReasoningReplay(normalized, false); err != nil {
+		if !opts.APIKeyReplayPrepared {
+			if next, normalizedReasoning, err := normalizeOpenAIAPIKeyStoreFalseReasoningReplay(normalized, opts); err != nil {
 				return body, false, err
 			} else if normalizedReasoning {
 				normalized = next

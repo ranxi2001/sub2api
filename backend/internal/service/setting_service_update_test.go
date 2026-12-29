@@ -532,6 +532,25 @@ func TestSettingService_ParseSettingsDefaultsOpenAIOAuthSchedulingRateMultiplier
 	}
 }
 
+func TestSettingService_OpenAIPreserveReasoningIDCache(t *testing.T) {
+	resetGatewayForwardingSettingsCacheForTest(t)
+	repo := &settingUpdateRepoStub{}
+	svc := NewSettingService(repo, &config.Config{})
+	ctx := t.Context()
+	require.False(t, svc.IsOpenAIPreserveReasoningIDEnabled(ctx))
+
+	require.NoError(t, svc.UpdateSettings(ctx, &SystemSettings{OpenAIPreserveReasoningID: true}))
+	require.True(t, svc.IsOpenAIPreserveReasoningIDEnabled(ctx))
+
+	resetGatewayForwardingSettingsCacheForTest(t)
+	require.True(t, svc.IsOpenAIPreserveReasoningIDEnabled(ctx), "cold read must load the saved setting")
+	delete(repo.updates, SettingKeyOpenAIPreserveReasoningID)
+	require.True(t, svc.IsOpenAIPreserveReasoningIDEnabled(ctx), "hot read should use the cached value")
+
+	require.NoError(t, svc.UpdateSettings(ctx, &SystemSettings{OpenAIPreserveReasoningID: false}))
+	require.False(t, svc.IsOpenAIPreserveReasoningIDEnabled(ctx))
+}
+
 func TestSettingService_GetAllSettings_OpenAIAdvancedSchedulerEffectiveValuesUseConfig(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Gateway.OpenAIWS.LBTopK = 13

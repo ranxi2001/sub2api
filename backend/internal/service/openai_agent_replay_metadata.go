@@ -17,14 +17,16 @@ import (
 // exemption. Only output metadata is portable here. Readable reasoning,
 // ciphertext, tool relationships, array order and JSON numbers remain intact.
 // The caller must forward these bytes and freeze them before account builders.
-func (s *OpenAIGatewayService) PrepareOpenAIAgentReplayBody(body []byte) ([]byte, error) {
+func (s *OpenAIGatewayService) PrepareOpenAIAgentReplayBody(ctx context.Context, body []byte) ([]byte, error) {
 	if !s.preserveOpenAIAgentHistory(body) {
 		return body, nil
 	}
 	if !utf8.Valid(body) || !openAIEncryptedJSONUnambiguous(body) {
 		return nil, openAIAgentRecoveryError("wire_changed")
 	}
-	return normalizeOpenAIReplayMetadata(body)
+	// Keep the client ID in the snapshot when opted in. OAuth still removes
+	// it in the per-account projection before its own digest is frozen.
+	return normalizeOpenAIReplayMetadata(body, s.settingService.IsOpenAIPreserveReasoningIDEnabled(ctx))
 }
 
 // Preserve the historical caller contract without opting into HTTP namespace stripping.
@@ -125,13 +127,6 @@ func projectOpenAIOAuthReasoningMetadata(body []byte) ([]byte, error) {
 	return sjson.SetRawBytes(body, "input", encoded)
 }
 
-func normalizeOpenAIAPIKeyStoreFalseReasoningReplayProtected(body []byte, knownStoreFalse, protected bool) ([]byte, bool, error) {
-	if protected {
-		return body, false, nil
-	}
-	return normalizeOpenAIAPIKeyStoreFalseReasoningReplay(body, knownStoreFalse)
-}
-
 // The allowlist is internal and fixed. Never attach bodies, ciphertext, item
 // digests, route URLs or credentials, including in unexpected-stage fallback.
 func openAIAgentRecoveryRefusal(ctx context.Context, stage string) error {
@@ -148,7 +143,7 @@ func openAIAgentRecoveryRefusal(ctx context.Context, stage string) error {
 
 // Shared with readable Beta preparation. This deliberately excludes OAuth
 // system promotion, namespace flattening, timezone and call reconstruction.
-func normalizeOpenAIReplayMetadata(body []byte) ([]byte, error) {
+func normalizeOpenAIReplayMetadata(body []byte, preserveReasoningID bool) ([]byte, error) {
 	clean, _, err := sanitizeOpenAIResponsesInputItemIDs(body)
 	if err != nil {
 		return nil, err
@@ -173,7 +168,7 @@ func normalizeOpenAIReplayMetadata(body []byte) ([]byte, error) {
 		if !storeFalse || strings.TrimSpace(encrypted) == "" {
 			continue
 		}
-		if strings.HasPrefix(strings.TrimSpace(firstNonEmptyString(item["id"])), "rs_") {
+		if !preserveReasoningID && strings.HasPrefix(strings.TrimSpace(firstNonEmptyString(item["id"])), "rs_") {
 			delete(item, "id")
 			changed = true
 		}

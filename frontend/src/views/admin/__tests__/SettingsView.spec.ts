@@ -1275,8 +1275,8 @@ describe("admin SettingsView payment visible method controls", () => {
     await tabBadge("gateway").trigger("click");
     await flushPromises();
 
-    // Each of the eight gateway notices occupies its own place in tab flow.
-    for (let remaining = 7; remaining > 0; remaining--) {
+    // Each of the nine gateway notices occupies its own place in tab flow.
+    for (let remaining = 8; remaining > 0; remaining--) {
       expect(tabBadge("gateway").exists()).toBe(true);
       await tabBadge("gateway").trigger("click");
       await flushPromises();
@@ -3544,6 +3544,8 @@ describe("admin SettingsView payment visible method controls", () => {
     [NEW_FEATURE_NOTICES.openai409OmitEncryptedHistory, 1],
     [NEW_FEATURE_NOTICES.openaiSameUserContinuation, 0],
     [NEW_FEATURE_NOTICES.openaiSameUserContinuation, 1],
+    [NEW_FEATURE_NOTICES.openaiPreserveReasoningID, 0],
+    [NEW_FEATURE_NOTICES.openaiPreserveReasoningID, 1],
   ] as const)("persists %s dismissal from entry %s without dismissing other features", async (notice, index) => {
     const old = notice === NEW_FEATURE_NOTICES.openaiSameUserContinuation
       ? NEW_FEATURE_NOTICES.openai409OmitEncryptedHistory
@@ -3559,10 +3561,12 @@ describe("admin SettingsView payment visible method controls", () => {
     expect((wrapper.get('[data-testid="openai-409-omit-encrypted-history-toggle"]').element as HTMLInputElement).checked).toBe(false);
     await badges()[index]!.trigger('click');
     expect(badges()).toHaveLength(0);
+    expect(wrapper.get<HTMLInputElement>('[data-testid="openai-preserve-reasoning-id-toggle"]').element.checked).toBe(false);
     expect(updateSettings).not.toHaveBeenCalled();
     wrapper.unmount();
     const refreshed = mountView();
     await flushPromises();
+    await openGatewayTab(refreshed);
     expect(refreshed.findAllComponents(NewFeatureBadge)
       .filter(b => b.props('noticeId') === old || b.props('noticeId') === notice)
       .flatMap(b => b.findAll('[data-testid="new-feature-badge"]'))).toHaveLength(0);
@@ -3655,6 +3659,28 @@ describe("admin SettingsView payment visible method controls", () => {
     const payload = updateSettings.mock.calls.at(-1)?.[0] as Record<string, unknown>;
     expect(payload.openai_400_omit_encrypted_history_enabled).toBe(false);
     expect(payload.openai_409_omit_encrypted_history_enabled).toBe(false);
+  });
+
+  it.each([false, true])("loads and toggles OpenAI reasoning.id preservation (initial=%s)", async (enabled) => {
+    if (enabled) {
+      getSettings.mockResolvedValueOnce({
+        ...baseSettingsResponse,
+        openai_preserve_reasoning_id: true,
+      });
+    }
+    const wrapper = mountView();
+    await flushPromises();
+    await openGatewayTab(wrapper);
+
+    const toggle = wrapper.get<HTMLInputElement>('[data-testid="openai-preserve-reasoning-id-toggle"]');
+    expect(toggle.element.checked).toBe(enabled);
+    await toggle.setValue(!enabled);
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    expect(updateSettings.mock.calls.at(-1)?.[0]).toMatchObject({
+      openai_preserve_reasoning_id: !enabled,
+    });
   });
 
   it("loads and saves the OpenAI Responses first-token metric mode", async () => {

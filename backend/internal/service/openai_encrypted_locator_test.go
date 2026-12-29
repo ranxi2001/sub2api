@@ -174,12 +174,12 @@ func TestIssue494LocatorEvidence(t *testing.T) {
 func TestIssue494DuplicateLineageStaysConservative(t *testing.T) {
 	body := []byte(`{"input":[` + locatorInput(locatorA) + `,` + locatorInput(locatorA) + `]}`)
 	invalid := openAIEncryptedDigestSet([]string{openAIEncryptedContentDigest(locatorA)})
-	result, count, err := stripOpenAIInvalidEncryptedContentRaw(body, invalid)
+	result, count, err := stripOpenAIInvalidEncryptedContentRaw(body, invalid, false)
 	require.NoError(t, err)
 	require.Zero(t, count)
 	require.Equal(t, body, result)
 	replay := []json.RawMessage{json.RawMessage(locatorInput(locatorA)), json.RawMessage(locatorInput(locatorA))}
-	_, count = stripOpenAIInvalidEncryptedContentFromReplayItems(replay, invalid)
+	_, count = stripOpenAIInvalidEncryptedContentFromReplayItems(replay, invalid, false)
 	require.Zero(t, count)
 }
 
