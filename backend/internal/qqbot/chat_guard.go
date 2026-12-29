@@ -50,7 +50,7 @@ func dedupeChatSentences(text string) string {
 			return
 		}
 		if previous == sentence {
-			out.WriteString(text[copied:start])
+			_, _ = out.WriteString(text[copied:start])
 			copied = end
 		} else {
 			previous = sentence
@@ -78,7 +78,7 @@ func dedupeChatSentences(text string) string {
 	if copied == 0 {
 		return text
 	}
-	out.WriteString(text[copied:])
+	_, _ = out.WriteString(text[copied:])
 	result := out.String()
 	if strings.TrimSpace(result) == "" {
 		return text
