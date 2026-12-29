@@ -23,6 +23,7 @@ function config(overrides: Partial<QQBotConfig> = {}): QQBotConfig {
   return {
     enabled: true, app_id: 'app', app_secret: '', app_secret_set: true, sandbox: false,
     allowed_groups: ['group'], ai_connection: 'site', site_group_id: 1,
+    web_search_enabled: false, web_search_model: '', web_search_daily_limit: 100,
     base_url: '', api_key: '', api_key_set: true, chat_model: 'chat-model', chat_protocol: 'responses',
     image_enabled: true, image_base_url: '', image_api_key: '', image_api_key_set: false,
     image_model: 'saved-image-model', image_size: '1024x1024', system_prompt: '', max_output_tokens: 2048,

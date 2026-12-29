@@ -24,6 +24,7 @@ const chatActionInstructions = `默认使用 reply_text 文字回答。闲聊、
 type chatTurnResult struct {
 	Text              string
 	SiteQuery         *siteQuery
+	SearchQuery       string
 	ImagePlan         *pendingImagePlan
 	ImagePrompt       string
 	ImageOutputFormat string

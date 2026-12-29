@@ -1,3 +1,4 @@
+import { createPinia } from 'pinia'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
@@ -15,11 +16,11 @@ vi.mock('@/api/qqbot', async original => ({ ...await original<typeof import('@/a
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 let server: QQBotConfig
 const wrappers: VueWrapper[] = []
-const globals = () => ({ plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })], stubs: { RouterLink: { template: '<a><slot /></a>' } } })
+const globals = () => ({ plugins: [createPinia(), createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })], stubs: { RouterLink: { template: '<a><slot /></a>' } } })
 async function setup() {
  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/qqbot/setup', component: QQBotSetupView }, { path: '/:pathMatch(.*)*', component: { template: '<p>Other</p>' } }] })
  await router.push('/admin/qqbot/setup')
- const wrapper = mount({ template: '<RouterView />' }, { attachTo: document.body, global: { plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh, en } }), router], stubs: { teleport: true } } })
+ const wrapper = mount({ template: '<RouterView />' }, { attachTo: document.body, global: { plugins: [createPinia(), createI18n({ legacy: false, locale: 'zh', messages: { zh, en } }), router], stubs: { teleport: true } } })
  wrappers.push(wrapper); await flushPromises(); return { wrapper, router }
 }
 async function next(w: VueWrapper) { await w.get('form').trigger('submit'); await flushPromises() }

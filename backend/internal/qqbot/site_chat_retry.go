@@ -76,6 +76,16 @@ type chatRetryPolicy struct {
 }
 
 func (s *Service) siteChatTurn(ctx context.Context, c Config, messages []Message) (chatTurnResult, error) {
+	turn, err := retryChatTurn(ctx, func(attemptCtx context.Context) (chatTurnResult, error) {
+		return s.siteChatTurnOnce(attemptCtx, c, messages)
+	}, siteChatPolicy(ctx))
+	if err != nil || turn.SearchQuery == "" {
+		return turn, err
+	}
+	return s.answerWebSearch(ctx, c, messages, turn)
+}
+
+func siteChatPolicy(ctx context.Context) chatRetryPolicy {
 	// Reserve delivery time against the original QQ window. A shorter
 	// caller deadline (e.g. worker shutdown) must not lose another 25s.
 	reserve := 10 * time.Second
@@ -83,13 +93,11 @@ func (s *Service) siteChatTurn(ctx context.Context, c Config, messages []Message
 		parentDeadline, _ := ctx.Deadline()
 		reserve = max(0, parentDeadline.Sub(replyDeadline.Add(-replyDeliveryReserve)))
 	}
-	return retryChatTurn(ctx, func(attemptCtx context.Context) (chatTurnResult, error) {
-		return s.siteChatTurnOnce(attemptCtx, c, messages)
-	}, chatRetryPolicy{
+	return chatRetryPolicy{
 		maxAttempts: 3, maxElapsed: 241 * time.Second, maxAttempt: 120 * time.Second,
 		deadlineReserve: reserve, delays: []time.Duration{time.Second, 2 * time.Second},
 		maxRetryAfter: 15 * time.Second,
-	})
+	}
 }
 
 func retryChatTurn(ctx context.Context, attempt func(context.Context) (chatTurnResult, error), policy chatRetryPolicy) (chatTurnResult, error) {

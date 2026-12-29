@@ -85,6 +85,7 @@ export interface QQBotConfig {
   site_knowledge?: QQSiteKnowledgeConfig
   group_admins?: QQGroupAdmin[]
   price_notifications?: { enabled: boolean; scheduled: boolean; mention_all?: boolean; groups: string[] }
+  web_search_enabled: boolean; web_search_model: string; web_search_daily_limit: number
   chat_model: string; chat_protocol: 'chat_completions' | 'responses'
   image_enabled: boolean; image_base_url: string; image_api_key: string; image_api_key_set: boolean
   image_model: string; image_size: string; system_prompt: string; max_output_tokens: number
