@@ -1,7 +1,8 @@
 <template>
   <AppLayout>
-    <QQCommunityNav />
-    <div class="mx-auto max-w-5xl space-y-6">
+    <QQBotWorkspaceLayout :selected-child="activeTab" @select="selectWorkspaceTab">
+
+    <div class="space-y-6">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div><h2 class="text-xl font-semibold">{{ t(groupMode ? 'qqbot.workspace.groups' : 'qqbot.basicConfig') }}</h2><p class="mt-1 text-sm text-gray-500">{{ t('qqbot.description') }}</p></div>
         <button class="btn btn-secondary" :disabled="busy || refreshingRuntime" @click="refreshStatus">{{ t('common.refresh') }}</button>
@@ -175,11 +176,12 @@
       </fieldset></form>
 
     </div>
+    </QQBotWorkspaceLayout>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
-import QQCommunityNav from '@/components/admin/qqbot/QQCommunityNav.vue'
+import QQBotWorkspaceLayout from '@/components/admin/qqbot/QQBotWorkspaceLayout.vue'
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useQQGroupNames } from '@/composables/useQQGroupNames'
 import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
@@ -232,6 +234,12 @@ const categories = computed(() => groupMode.value ? [{ key: 'groups', label: 'qq
 const activeCategory = computed(() => categories.value.find(c => c.tabs.includes(activeTab.value))?.key || categories.value[0]!.key)
 const visibleTabs = computed(() => tabs.filter(tab => categories.value.find(c => c.key === activeCategory.value)?.tabs.includes(tab.key)))
 function selectCategory(key: string) { activeTab.value = categories.value.find(c => c.key === key)!.tabs[0] as SettingsTab }
+function selectWorkspaceTab(key: string) {
+  const tab = resolveTab(key)
+  if (!categories.value.some(category => category.tabs.includes(tab))) return
+  activeTab.value = tab
+  if (route.query.tab !== tab) void router.replace({ query: { ...route.query, tab } })
+}
 watch(activeTab, tab => { if (route && router && route.query.tab !== tab) void router.replace({ query: { ...route.query, tab } }) })
 watch(() => route?.path, async () => { activeTab.value = resolveTab(route?.query.tab); busy.value = true; try { apply(await qqbotAPI.config()) } catch (e) { error.value = message(e) } finally { busy.value = false } })
 watch(() => route?.query.tab, value => { if (value) activeTab.value = resolveTab(value) })
