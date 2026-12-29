@@ -19,6 +19,10 @@ func isGroupMessageEvent(eventType string) bool {
 	return eventType == groupAtMessageCreate || eventType == groupMessageCreate
 }
 
+func isChatMessageEvent(eventType string) bool {
+	return eventType == directMessageCreate || isGroupMessageEvent(eventType)
+}
+
 func unmentionedGroupCommand(e Event, customCommands ...CustomCommand) bool {
 	// Commands addressed to someone else are not unmentioned commands.
 	if len(groupMentionIDs(e)) > 0 {

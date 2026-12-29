@@ -64,7 +64,7 @@ func ownImageAttachments(e Event) []Attachment {
 }
 
 func (s *Service) rememberIncomingImages(ctx context.Context, c Config, e Event) error {
-	if !c.ImageEnabled || s.db == nil || e.Author.Bot {
+	if (!c.ImageEnabled && c.HistoryMessages == 0) || s.db == nil || e.Author.Bot {
 		return nil
 	}
 	if cmd, _ := command(e.Content, c.CustomCommands...); cmd != "" {

@@ -20,7 +20,7 @@ func decodePoster(data []byte) (image.Image, error) {
 	if err != nil {
 		return nil, err
 	}
-	if format != "jpeg" && format != "png" && format != "gif" {
+	if format != "jpeg" && format != "png" && format != "gif" && format != "webp" {
 		return nil, errors.New("unsupported poster image format")
 	}
 	if config.Width < 1 || config.Height < 1 || int64(config.Width)*int64(config.Height) > 40_000_000 {

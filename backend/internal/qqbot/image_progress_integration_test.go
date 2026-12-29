@@ -30,7 +30,7 @@ func TestQQBotImageProgressOrderAndFailures(t *testing.T) {
 		{"long-read", []string{"progress", "download", "chat", "answer", "answer", "answer", "answer"}},
 		{"edit", []string{"progress", "download", "chat", "review", "edit", "notice", "image"}},
 		{"member-reference", []string{"progress", "download", "chat", "answer"}},
-		{"read-failure", []string{"progress", "download", "answer"}},
+		{"read-failure", []string{"progress", "download", "chat", "answer"}},
 		{"progress-failure", []string{"chat", "review", "progress", "generate", "notice", "image"}},
 		{"progress-timeout", []string{"chat", "review", "progress", "generate", "notice", "image"}},
 		{"limit", []string{"chat", "review", "answer"}},
@@ -161,11 +161,7 @@ func TestQQBotImageProgressOrderAndFailures(t *testing.T) {
 			require.Zero(t, count, "progress never enters shared model context")
 			var status string
 			require.NoError(t, db.QueryRow(`SELECT status FROM qq_bot_jobs WHERE message_id='request'`).Scan(&status))
-			if tc.name == "read-failure" {
-				require.Equal(t, "failed", status)
-			} else {
-				require.Equal(t, "completed", status)
-			}
+			require.Equal(t, "completed", status)
 			enqueueSharedTestEvent(t, s, c, e, groupAtMessageCreate)
 			s.runOne(ctx)
 			require.Empty(t, events, "duplicate deliveries cannot repeat notices or paid requests")

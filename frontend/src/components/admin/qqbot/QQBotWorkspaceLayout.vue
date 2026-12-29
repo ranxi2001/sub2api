@@ -25,6 +25,7 @@
             </RouterLink>
             <NewFeatureBadge v-if="item.path === 'overview'" :notice-id="NEW_FEATURE_NOTICES.qqCommunity" :user-id="auth.user?.id" />
             <NewFeatureBadge v-if="item.path === 'config'" :notice-id="NEW_FEATURE_NOTICES.qqAdvertisingModeration" :user-id="auth.user?.id" />
+            <NewFeatureBadge v-if="item.path === 'groups'" :notice-id="NEW_FEATURE_NOTICES.qqAdVision" :user-id="auth.user?.id" />
           </div>
           <ul
             v-if="isActive(item) && item.children?.length"

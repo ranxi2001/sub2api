@@ -102,7 +102,7 @@ func TestQQBotImagesAndExactReplyContext(t *testing.T) {
 			require.NoError(t, db.QueryRow(`SELECT string_agg(content,'\n') FROM qq_bot_group_messages WHERE role='user'`).Scan(&history))
 			require.NotContains(t, history, "base64")
 			require.NotContains(t, history, "secret-query")
-			require.Contains(t, history, "历史记录不保存图片")
+			require.Contains(t, history, "本条附带图片")
 			require.Len(t, s.history(ctx, c, Job{GroupID: "group", MemberID: "alice"}), 4)
 			var originalRef string
 			require.NoError(t, db.QueryRow(`SELECT ref_idx FROM qq_bot_message_references WHERE content='answer-1'`).Scan(&originalRef))
@@ -142,21 +142,22 @@ func TestQQBotImagesAndExactReplyContext(t *testing.T) {
 			require.Nil(t, ref)
 
 			enqueue("broken", "看图", "bob", "group", groupAtMessageCreate, "", []Attachment{{URL: "https://image.example/broken", ContentType: "image/png"}})
-			require.EqualValues(t, 3, calls.Load(), "do not call the model after image download failure")
+			require.EqualValues(t, 4, calls.Load())
+			require.Contains(t, string(<-modelInputs), "请重新发送")
 			var detail, status string
 			require.NoError(t, db.QueryRow(`SELECT error,status FROM qq_bot_jobs WHERE message_id='broken'`).Scan(&detail, &status))
-			require.Contains(t, detail, "图片读取失败")
-			require.Equal(t, "failed", status)
+			require.Empty(t, detail)
+			require.Equal(t, "completed", status)
 			var last string
 			for len(replies) > 0 {
 				last = <-replies
 			}
-			require.Contains(t, last, "图片读取失败")
+			require.Equal(t, "answer-4", last)
 
 			_, err = db.Exec(`UPDATE qq_bot_message_references SET created_at=NOW()-INTERVAL '25 hours'`)
 			require.NoError(t, err)
 			enqueue("expired", "解释这条回复", "bob", "group", groupMessageCreate, originalRef, nil)
-			require.EqualValues(t, 3, calls.Load())
+			require.EqualValues(t, 4, calls.Load())
 			s.maintenance(ctx)
 			var count int
 			require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM qq_bot_message_references`).Scan(&count))

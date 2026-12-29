@@ -631,6 +631,9 @@ func (s *Service) sendFormattedWithKeyboard(ctx context.Context, c Config, j Job
 	ctx, cancel := context.WithDeadline(ctx, j.CreatedAt.Add(passiveReplyWindow))
 	defer cancel()
 	base := "/v2/groups/" + url.PathEscape(j.GroupID)
+	if j.EventType == directMessageCreate {
+		base = "/v2/users/" + url.PathEscape(strings.TrimPrefix(j.GroupID, "c2c:"))
+	}
 	body := map[string]any{"msg_id": j.MessageID, "msg_seq": seq}
 	if j.EventType == interactionCreate {
 		delete(body, "msg_id")

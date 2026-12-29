@@ -366,6 +366,8 @@ export default { qqbot: {
       priceEnabled: "Detect multipliers and prices",
       linkEnabled: "Detect links and domains",
       contactEnabled: "Detect contact details",
+      visionEnabled: "Review new images using chat quota",
+      visionConfidence: "Minimum ad confidence (0 to 1)",
       fingerprintEnabled: "Detect registered posters",
       newMemberEnabled: "Apply new-member image rules",
       strict: "Strict mode: recall new-member images without muting",
@@ -410,6 +412,7 @@ export default { qqbot: {
     "reasons": {
         "repeat": "Repeated text",
         "ad_text": "Advertising text",
+        "ad_vision": "Relay advertisement confirmed by vision",
         "ad_fingerprint": "Poster fingerprint match",
         "new_member_image": "New-member image",
         "burst": "Rapid messages",

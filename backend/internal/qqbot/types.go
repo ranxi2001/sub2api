@@ -142,6 +142,7 @@ type Event struct {
 	JoinRequestID string `json:"join_request_id"`
 }
 type Attachment struct {
+	Filename    string `json:"filename,omitempty"`
 	URL         string `json:"url"`
 	ContentType string `json:"content_type"`
 	Size        int64  `json:"size"`

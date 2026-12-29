@@ -2,6 +2,7 @@ package qqbot
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"log"
 	"strings"
@@ -17,6 +18,8 @@ type archiveTask struct {
 }
 
 type archiveAttachment struct {
+	Ref      string `json:"stored_ref,omitempty"`
+	Size     int64  `json:"-"`
 	Type     string `json:"content_type"`
 	Filename string `json:"filename"`
 	URL      string `json:"url"`
@@ -47,7 +50,7 @@ func (s *Service) runArchive(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case t := <-s.archive:
-			write, cancel := context.WithTimeout(ctx, 3*time.Second)
+			write, cancel := context.WithTimeout(ctx, 12*time.Second)
 			err := s.writeArchive(write, t)
 			cancel()
 			if err != nil {
@@ -61,25 +64,24 @@ func (s *Service) writeArchive(ctx context.Context, t archiveTask) error {
 		_, err := s.db.ExecContext(ctx, `UPDATE qq_bot_group_message_archive SET recalled_at=$4 WHERE app_id=$1 AND group_openid=$2 AND message_id=$3 AND recalled_at IS NULL`, t.App, t.Group, t.Message, t.At)
 		return err
 	}
-	var e struct {
-		Event
-		Files []archiveAttachment `json:"attachments"`
-	}
+	var e Event
 	if err := json.Unmarshal(t.Data, &e); err != nil {
 		return err
 	}
 	if e.Author.MemberID != "" {
 		e.MemberID = e.Author.MemberID
 	}
-	if e.Files == nil {
-		e.Files = []archiveAttachment{}
-	}
-	for i, file := range e.Files {
-		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(file.URL)), "data:") {
-			e.Files[i].URL = ""
+	attachments := e.Attachments
+	e.Attachments = nil
+	attachments = append(attachments, ownImageAttachments(e)...)
+	archived := make([]archiveAttachment, 0, len(attachments))
+	for _, a := range attachments {
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(a.URL)), "data:") {
+			a.URL = ""
 		}
+		archived = append(archived, archiveAttachment{Type: a.ContentType, URL: a.URL, Size: a.Size, Filename: a.Filename})
 	}
-	files, err := json.Marshal(e.Files)
+	files, err := json.Marshal(archived)
 	if err != nil {
 		return err
 	}
@@ -87,8 +89,15 @@ func (s *Service) writeArchive(ctx context.Context, t archiveTask) error {
 	if len(text) > 4000 {
 		text = text[:4000]
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO qq_bot_group_message_archive(app_id,group_openid,message_id,member_openid,member_nickname,content_text,attachments,mentions_bot,event_time)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(app_id,group_openid,message_id) DO NOTHING`, t.App, t.Group, t.Message, e.MemberID, e.Author.Username, string(text), string(files), t.Mention, t.At)
+	var id int64
+	err = s.db.QueryRowContext(ctx, `INSERT INTO qq_bot_group_message_archive(app_id,group_openid,message_id,member_openid,member_nickname,content_text,attachments,mentions_bot,event_time)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(app_id,group_openid,message_id) DO NOTHING RETURNING id`, t.App, t.Group, t.Message, e.MemberID, e.Author.Username, string(text), string(files), t.Mention, t.At).Scan(&id)
+	if err == sql.ErrNoRows {
+		return nil
+	}
+	if err == nil {
+		s.copyArchiveImages(ctx, t, id, archived)
+	}
 	return err
 }
 
@@ -113,10 +122,7 @@ func (s *Service) cleanupArchive(ctx context.Context) error {
 	if err != nil || c.ArchiveRetentionDays <= 0 || c.AppID == "" {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `DELETE FROM qq_bot_group_message_archive WHERE id IN (
-SELECT id FROM qq_bot_group_message_archive WHERE app_id=$1 AND event_time<NOW()-$2::integer*INTERVAL '24 hours'
-ORDER BY event_time,id LIMIT 500 FOR UPDATE SKIP LOCKED)`, c.AppID, c.ArchiveRetentionDays)
-	return err
+	return s.deleteExpiredArchives(ctx, c)
 }
 
 type ArchiveFilter struct {

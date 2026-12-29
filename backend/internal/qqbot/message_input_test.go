@@ -101,12 +101,16 @@ func TestChatImageValidationAndNestedQuotes(t *testing.T) {
 	require.Contains(t, input.Content, "解释一下")
 	require.NotContains(t, input.Content, "private")
 	require.Equal(t, "REF==", e.referenceID())
+	missing, err := s.chatMessage(t.Context(), DefaultConfig(), Event{Attachments: []Attachment{{URL: "https://image.example/broken", ContentType: "image/png"}}}, "看图", nil)
+	require.NoError(t, err)
+	require.Contains(t, missing.Content, "请重新发送")
+	require.Empty(t, missing.Images)
 	for _, tc := range []struct {
 		url  string
 		size int64
 		want string
 	}{
-		{"https://image.example/broken", 0, "图片读取失败"},
+
 		{"https://image.example/invalid", 0, "图片格式不受支持"},
 		{"https://image.example/ok", 11 << 20, "10 MB"},
 	} {

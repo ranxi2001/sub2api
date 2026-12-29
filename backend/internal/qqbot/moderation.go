@@ -131,6 +131,14 @@ func (c Config) moderationExempt(group, member string) bool {
 }
 
 func moderationPolicy(c Config) string {
+	// Learning another poster must not invalidate already queued recalls or mutes.
+	var manual []PosterFingerprint
+	for _, fp := range c.Moderation.Ad.Fingerprints {
+		if fp.Note != "ad_vision" {
+			manual = append(manual, fp)
+		}
+	}
+	c.Moderation.Ad.Fingerprints = manual
 	raw, _ := json.Marshal([]any{c.Enabled, c.AppID, c.Sandbox, c.AllowedGroups, c.Moderation, c.GroupAdmins, c.GroupPolicies})
 	mac := hmac.New(sha256.New, []byte(c.AppSecret))
 	_, _ = mac.Write(raw)

@@ -38,6 +38,7 @@ const overviewData = { day: '2026-10-24', checks: [], chat_remaining: 100, image
 
 describe('QQ member selection entry points', () => {
   beforeEach(() => {
+    setActivePinia(createPinia())
     vi.clearAllMocks()
     api.members.mockImplementation(async (params: { app_id?: string; group_id?: string; member_id?: string }) => {
       const items = members.filter(member => (!params.group_id || member.group_id === params.group_id) && (!params.member_id || member.member_id === params.member_id))
@@ -101,6 +102,8 @@ describe('QQ member selection entry points', () => {
     wrappers.push(wrapper)
     const configLink = wrapper.findAll('a').find(item => item.text().includes(zh.qqbot.basicConfig))
     expect(configLink?.element.parentElement?.querySelector(`[data-notice-id="${NEW_FEATURE_NOTICES.qqAdvertisingModeration}"]`)).not.toBeNull()
+    const groupsLink = wrapper.findAll('a').find(item => item.attributes('href') === '/admin/qqbot/groups')
+    expect(groupsLink?.element.parentElement?.querySelector(`[data-notice-id="${NEW_FEATURE_NOTICES.qqAdVision}"]`)).toBeTruthy()
   })
 
   it('adds a backend-computed poster fingerprint to the moderation draft', async () => {
@@ -108,6 +111,10 @@ describe('QQ member selection entry points', () => {
     api.posterPreview.mockResolvedValue({ data: { hash: '0123456789abcdef' } })
     const wrapper = mount(QQBotModerationSettings, { props: { modelValue: config, groups: ['first'], appId: 'app', runtime: null, disabled: false }, global: global() })
     wrappers.push(wrapper); await flushPromises()
+    expect(config.ad.vision_enabled).toBe(true)
+    expect(config.ad.vision_min_confidence).toBe(0.95)
+    await wrapper.get('input[step="0.01"]').setValue('0.99')
+    expect(config.ad.vision_min_confidence).toBe(0.99)
     const file = new File(['poster'], 'poster.png', { type: 'image/png' })
     const input = wrapper.get('input[type="file"]')
     Object.defineProperty(input.element, 'files', { value: [file], configurable: true })

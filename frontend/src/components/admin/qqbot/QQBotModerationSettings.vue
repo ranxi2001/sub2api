@@ -49,6 +49,11 @@
           <label class="flex items-center gap-2"><input v-model="value.ad.link_enabled" type="checkbox" />{{ t('qqbot.moderation.ad.linkEnabled') }}</label>
           <label class="flex items-center gap-2"><input v-model="value.ad.contact_enabled" type="checkbox" />{{ t('qqbot.moderation.ad.contactEnabled') }}</label>
           <label class="flex items-center gap-2"><input v-model="value.ad.fingerprint_enabled" type="checkbox" />{{ t('qqbot.moderation.ad.fingerprintEnabled') }}</label>
+          <div class="flex items-center gap-2">
+            <label class="flex items-center gap-2"><input v-model="value.ad.vision_enabled" type="checkbox" />{{ t('qqbot.moderation.ad.visionEnabled') }}</label>
+            <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.qqAdVision" :user-id="auth.user?.id" />
+          </div>
+          <label class="space-y-1">{{ t('qqbot.moderation.ad.visionConfidence') }}<input v-model.number="value.ad.vision_min_confidence" type="number" min="0.01" max="1" step="0.01" class="input" /></label>
           <label class="flex items-center gap-2"><input v-model="value.ad.new_member_enabled" type="checkbox" />{{ t('qqbot.moderation.ad.newMemberEnabled') }}</label>
           <label class="flex items-center gap-2"><input v-model="value.ad.strict_new_member_images" type="checkbox" />{{ t('qqbot.moderation.ad.strict') }}</label>
           <label class="flex items-center gap-2"><input v-model="value.ad.notify" type="checkbox" />{{ t('qqbot.moderation.ad.notify') }}</label>
@@ -93,7 +98,11 @@ import { computed, watch, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { QQModerationConfig, QQBotRuntime, QQMemberOption } from '@/api/qqbot'
 import { apiClient } from '@/api/client'
+import { useAuthStore } from '@/stores/auth'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import QQMemberPicker from './QQMemberPicker.vue'
+const auth = useAuthStore()
 const value = defineModel<QQModerationConfig>({ required: true })
 const props = defineProps<{ groups: string[]; groupLabels?: Record<string, string>; appId?: string; runtime: QQBotRuntime | null; disabled: boolean }>()
 const { t, te } = useI18n()

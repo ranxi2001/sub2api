@@ -366,6 +366,8 @@ export default { qqbot: {
       priceEnabled: "检测倍率与价格",
       linkEnabled: "检测链接和域名",
       contactEnabled: "检测引流联系方式",
+      visionEnabled: "视觉审查新图片（使用聊天额度）",
+      visionConfidence: "广告最低置信度（0 到 1）",
       fingerprintEnabled: "检测已登记海报",
       newMemberEnabled: "启用新成员发图规则",
       strict: "严格模式：新成员图片先撤回，不禁言",
@@ -410,6 +412,7 @@ export default { qqbot: {
     "reasons": {
         "repeat": "重复文字",
         "ad_text": "广告文字",
+        "ad_vision": "视觉确认中转站广告",
         "ad_fingerprint": "匹配海报",
         "new_member_image": "新成员图片",
         "burst": "连续刷屏",
