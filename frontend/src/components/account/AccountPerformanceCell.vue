@@ -19,7 +19,10 @@
           </HelpTooltip>
         </template>
       </span>
-      <span class="whitespace-nowrap font-mono tabular-nums" :class="unavailable ? uncollectedClass : line.color">{{ metricValue(line.key, line.value) }}</span>
+      <span v-if="'parts' in line && line.parts" class="whitespace-nowrap font-mono tabular-nums">
+        <span :class="line.parts[0].color">{{ line.parts[0].text }}</span><span :class="uncollectedClass"> / </span><span :class="line.parts[1].color">{{ line.parts[1].text }}</span>
+      </span>
+      <span v-else class="whitespace-nowrap font-mono tabular-nums" :class="unavailable ? uncollectedClass : line.color">{{ metricValue(line.key, line.value) }}</span>
     </div>
     <span v-if="!unavailable && metrics?.statistics_updated_at" data-testid="performance-snapshot" class="block text-gray-500" :title="metrics.statistics_updated_at">
       {{ t(metrics.statistics_status === 'stale' ? 'accountPerformance.snapshotRefreshing' : 'accountPerformance.snapshotTime', { time: snapshotTime }) }}
@@ -84,20 +87,28 @@ const valid = (value?: number | null, max = Infinity) =>
  value != null && Number.isFinite(value) && value >= 0 && value <= max ? value : null
 const percent = (value?: number | null, samples?: number) =>
  Number.isSafeInteger(samples) && (samples ?? 0) > 0 ? valid(value, 100) : null
+const metricPair = (
+ avg: number | null, percentile: number | null, classify: (value: number) => LatencySeverity,
+ empty: string, unit: string, divisor = 1,
+) => {
+ const status = props.metrics?.statistics_status
+ const hidden = props.unavailable || status === 'pending' || status === 'unavailable'
+ const parts = hidden || (avg == null && percentile == null) ? null : [avg, percentile].map(n => ({
+  text: n == null ? '—' : format(n, unit, divisor),
+  color: metricColor(n, classify),
+ }))
+ return {parts, value: empty, color: uncollectedClass}
+}
 const cache = computed(() => {
  const m = props.metrics
  const avg = percent(m?.avg_cache_percent, m?.cache_samples)
  const p95 = percent(m?.cache_p95_percent, m?.cache_samples)
- const value = avg == null && p95 == null ? t('accountPerformance.preparing') :
-  [avg, p95].map(n => n == null ? '—' : format(n, '%')).join(' / ')
- return {value, color: metricColor(avg, cacheRateSeverity)}
+ return metricPair(avg, p95, cacheRateSeverity, t('accountPerformance.preparing'), '%')
 })
 const ttft = computed(() => {
  const avg = valid(props.metrics?.avg_ttft_ms)
  const p25 = valid(props.metrics?.p25_ttft_ms)
- const value = avg == null && p25 == null ? t('accountPerformance.uncollected') :
-  [avg, p25].map(n => n == null ? '—' : format(n, 's', 1000)).join(' / ')
- return {value, color: metricColor(avg, firstTokenSeverity)}
+ return metricPair(avg, p25, firstTokenSeverity, t('accountPerformance.uncollected'), 's', 1000)
 })
 const degradation = computed(() => {
  const m = props.metrics
