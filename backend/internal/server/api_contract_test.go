@@ -3,13 +3,10 @@
 package server_test
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"io"
 	"math"
 	"net/http"
-	"net/http/httptest"
 	"sort"
 	"testing"
 	"time"
@@ -39,6 +36,13 @@ func TestAPIContracts(t *testing.T) {
 		wantStatus int
 		wantJSON   string
 	}{
+		{
+			name:       "GET /api/v1/admin/profit-operations/reconciliation",
+			method:     http.MethodGet,
+			path:       "/api/v1/admin/profit-operations/reconciliation?day=2024-02-01",
+			wantStatus: http.StatusOK,
+			wantJSON:   `{"code":0,"message":"success","data":{"day":"2024-02-01","enabled":false,"computed_at":null,"rows":[]}}`,
+		},
 		{
 			name:       "GET /api/v1/admin/collaboration/overview",
 			method:     http.MethodGet,
@@ -1919,6 +1923,7 @@ func newContractDeps(t *testing.T) *contractDeps {
 
 	v1Admin := v1.Group("/admin")
 	v1Admin.Use(adminAuth)
+	v1Admin.GET("/profit-operations/reconciliation", reconciliationHandler())
 	ops := handler.NewAdminSubsiteHandler(service.NewSubsiteService(contractSubsites{}, nil))
 	v1Admin.GET("/collaboration/overview", ops.OpsOverview)
 	v1Admin.GET("/collaboration/pending-count", ops.PendingCount)
@@ -1937,23 +1942,6 @@ func newContractDeps(t *testing.T) *contractDeps {
 		settingRepo: settingRepo,
 		redeemRepo:  redeemRepo,
 	}
-}
-
-func doRequest(t *testing.T, router http.Handler, method, path, body string, headers map[string]string) (int, string) {
-	t.Helper()
-
-	req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
-
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, req)
-
-	respBody, err := io.ReadAll(w.Result().Body)
-	require.NoError(t, err)
-
-	return w.Result().StatusCode, string(respBody)
 }
 
 func ptr[T any](v T) *T { return &v }
