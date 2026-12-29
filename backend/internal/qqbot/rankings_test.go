@@ -46,15 +46,16 @@ func TestMaskRankingEmail(t *testing.T) {
 		email string
 		want  string
 	}{
-		{"123456789@qq.com", "123****89@qq.com"},
-		{"abcdef@example.com", "abc****ef@example.com"},
-		{"abcde@example.com", "a****e@example.com"},
-		{"abcd@example.com", "a****d@example.com"},
-		{"abc@example.com", "a****c@example.com"},
-		{"ab@example.com", "****@example.com"},
-		{"a@example.com", "****@example.com"},
-		{"用户测试邮箱@example.com", "用户测****邮箱@example.com"},
-		{" 123456789@qq.com ", "123****89@qq.com"},
+		{"31012357@qq.com", "310**57@qq.com"},
+		{"123456789@qq.com", "123**89@qq.com"},
+		{"abcdef@example.com", "abc**ef@example.com"},
+		{"abcde@example.com", "a**e@example.com"},
+		{"abcd@example.com", "a**d@example.com"},
+		{"abc@example.com", "a**c@example.com"},
+		{"ab@example.com", "**@example.com"},
+		{"a@example.com", "**@example.com"},
+		{"用户测试邮箱@example.com", "用户测**邮箱@example.com"},
+		{" 123456789@qq.com ", "123**89@qq.com"},
 		{"", "邮箱不可用"},
 		{"private-address", "邮箱不可用"},
 		{"@example.com", "邮箱不可用"},
@@ -64,6 +65,7 @@ func TestMaskRankingEmail(t *testing.T) {
 	} {
 		t.Run(tc.email, func(t *testing.T) {
 			require.Equal(t, tc.want, maskRankingEmail(tc.email))
+			require.NotContains(t, maskRankingEmail(tc.email), `\`)
 			if tc.want != "邮箱不可用" {
 				require.NotEqual(t, strings.TrimSpace(tc.email), tc.want)
 			}
@@ -76,9 +78,9 @@ func TestFormatTodayRankingsUsesUniformLiteralEmailRows(t *testing.T) {
 	var wantRows []string
 	for _, kind := range []string{"tokens", "amount"} {
 		for rank := 1; rank <= rankingTopN; rank++ {
-			email, label := "123456789@qq.com", `123\*\*\*\*89@qq.com`
+			email, label := "123456789@qq.com", "`123**89@qq.com`"
 			if rank%2 == 0 {
-				email, label = "a_b_private_cd@example.com", `a\_b\*\*\*\*cd@example.com`
+				email, label = "a_b_private_cd@example.com", "`a_b**cd@example.com`"
 			}
 			entries = append(entries, rankingEntry{Kind: kind, Rank: rank, UserID: int64(rank), Email: email})
 			wantRows = append(wantRows, fmt.Sprintf("%d. %s", rank, label))
@@ -94,10 +96,7 @@ func TestFormatTodayRankingsUsesUniformLiteralEmailRows(t *testing.T) {
 	for _, line := range strings.Split(text, "\n") {
 		if strings.Contains(line, "@") {
 			rows = append(rows, line)
-			// No unescaped emphasis markers can change a row or its neighbors.
-			literal := strings.ReplaceAll(strings.ReplaceAll(line, `\*`, ""), `\_`, "")
-			require.NotContains(t, literal, "*")
-			require.NotContains(t, literal, "_")
+			require.NotContains(t, line, `\`)
 		}
 	}
 	require.Equal(t, wantRows, rows)

@@ -69,7 +69,8 @@ func TestTodayRankingsAllAccountsPrivateTopTen(t *testing.T) {
 	require.Len(t, entries, 20)
 	require.Equal(t, rankingEntry{Kind: "amount", Rank: 1, UserID: users[0], Email: "private-0@example.com"}, entries[0])
 	require.Equal(t, rankingEntry{Kind: "tokens", Rank: 1, UserID: users[11], Email: "private-11@example.com"}, entries[10])
-	text, err := s.todayRankings(ctx, c, now)
+	board, err := s.todayRankings(ctx, c, now)
+	text := board.text()
 	require.NoError(t, err)
 	require.Contains(t, text, "**Token 消耗榜**")
 	require.Contains(t, text, "**消费金额榜**")
@@ -82,21 +83,21 @@ func TestTodayRankingsAllAccountsPrivateTopTen(t *testing.T) {
 	require.Equal(t, 20, strings.Count(text, "@example.com"))
 	for _, line := range strings.Split(text, "\n") {
 		if strings.Contains(line, "@example.com") {
-			require.Regexp(t, `^(?:[1-9]|10)\. pri(?:\\\*){4}(?:-[0-9]|1[01])@example\.com$`, line)
+			require.Regexp(t, "^([1-9]|10)[.] `pri[*]{2}(-[0-9]|1[01])@example[.]com`$", line)
 		}
 	}
-	require.Contains(t, text, `1. pri\*\*\*\*11@example.com`)
-	require.Contains(t, text, `1. pri\*\*\*\*-0@example.com`)
+	require.Contains(t, text, "1. `pri**11@example.com`")
+	require.Contains(t, text, "1. `pri**-0@example.com`")
 	empty, err := s.todayRankings(ctx, c, start)
 	require.NoError(t, err)
-	require.Equal(t, 2, strings.Count(empty, "暂无上榜账号"))
+	require.Equal(t, 2, strings.Count(empty.text(), "暂无上榜账号"))
 	cfg := defaultRankingConfig()
 	cfg.Enabled = false
 	_, err = s.saveRankingConfigAt(ctx, cfg, now)
 	require.NoError(t, err)
-	text, err = s.todayRankings(ctx, c, now)
+	board, err = s.todayRankings(ctx, c, now)
 	require.NoError(t, err)
-	require.Equal(t, "今日排行榜暂未开启。", text)
+	require.Equal(t, "今日排行榜暂未开启。", board.text())
 }
 
 func TestRankingSettlementCreatesUnboundEntitlementsAndDeduplicates(t *testing.T) {

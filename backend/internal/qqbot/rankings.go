@@ -65,20 +65,20 @@ ORDER BY 1,2`, start, end, rankingTopN)
 func maskRankingEmail(email string) string {
 	email = strings.TrimSpace(email)
 	local, domain, ok := strings.Cut(email, "@")
-	if !ok || local == "" || domain == "" || strings.Contains(domain, "@") || strings.ContainsAny(email, "\r\n\t ") {
+	if !ok || local == "" || domain == "" || strings.Contains(domain, "@") || strings.ContainsAny(email, "\r\n\t `\\<>") {
 		return "邮箱不可用"
 	}
 	name := []rune(local)
 	// Short names must still hide at least one character. Names of one or two
 	// characters are hidden completely rather than exposing the whole address.
 	if len(name) <= 2 {
-		return "****@" + domain
+		return "**@" + domain
 	}
 	prefix, suffix := 1, 1
 	if len(name) > 5 {
 		prefix, suffix = 3, 2
 	}
-	return string(name[:prefix]) + "****" + string(name[len(name)-suffix:]) + "@" + domain
+	return string(name[:prefix]) + "**" + string(name[len(name)-suffix:]) + "@" + domain
 }
 
 func rankingTitle(kind string) string {
@@ -88,27 +88,27 @@ func rankingTitle(kind string) string {
 	return "消费金额榜"
 }
 
-func (s *Service) todayRankings(ctx context.Context, c Config, now time.Time) (string, error) {
+func (s *Service) todayRankings(ctx context.Context, c Config, now time.Time) (rankingSnapshot, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	cfg, err := loadRankingConfig(ctx, s.db, c.AppID)
 	if err != nil {
-		return "", err
+		return rankingSnapshot{}, err
 	}
 	if !cfg.Enabled {
-		return "今日排行榜暂未开启。", nil
+		return rankingSnapshot{}, nil
 	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return "", err
+		return rankingSnapshot{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	start := beijingDayStart(now)
 	entries, err := dailyRankingEntries(ctx, tx, start, now)
 	if err != nil {
-		return "", err
+		return rankingSnapshot{}, err
 	}
-	return formatTodayRankings(start.Format("2006-01-02"), entries), nil
+	return rankingSnapshot{date: start.Format("2006-01-02"), entries: entries}, nil
 }
 
 func formatTodayRankings(date string, entries []rankingEntry) string {
@@ -121,9 +121,8 @@ func formatTodayRankings(date string, entries []rankingEntry) string {
 				continue
 			}
 			found = true
-			// Masking stars and email punctuation are literal text, never Markdown
-			// emphasis delimiters that can span neighboring leaderboard rows.
-			text += fmt.Sprintf("\n%d. %s", entry.Rank, replyPlainLabel(maskRankingEmail(entry.Email)))
+			// Inline code keeps masking stars literal without QQ displaying escapes.
+			text += fmt.Sprintf("\n%d. `%s`", entry.Rank, maskRankingEmail(entry.Email))
 		}
 		if !found {
 			text += "\n暂无上榜账号。"
