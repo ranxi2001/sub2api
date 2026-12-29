@@ -712,6 +712,18 @@ describe('PlazaModelPricingTable 长上下文阶梯', () => {
     })
   }
 
+  it.each([0, 1])('只在基础档有价差时显示单值标签（价差档位 %i）', (index) => {
+    const model = ladderModel()
+    model.pricing!.intervals[index].input_price = index === 0 ? 2.5e-6 : 5e-6
+    const wrapper = mountTable([model], 1)
+    const tags = wrapper.find('[data-base-price-multipliers]')
+    expect(tags.exists()).toBe(index === 0)
+    if (index === 0) {
+      expect(tags.get('[data-price-field="input_price"]').text()).toBe('modelPlaza.table.basePriceFields.input_price 0.5×')
+    }
+    wrapper.unmount()
+  })
+
   it('实付缓存列按档分行并乘倍率,每档一行与输入/输出列对齐;档位标签只在输入列', () => {
     const wrapper = mountTable([ladderModel()], 0.5)
     const cells = wrapper.findAll('tbody td')

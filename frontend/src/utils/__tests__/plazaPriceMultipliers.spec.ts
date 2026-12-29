@@ -31,11 +31,16 @@ describe('plazaPriceMultipliers', () => {
     expect(JSON.stringify(model)).toBe(before)
   })
 
-  it('compares overlapping context ranges instead of tier array positions', () => {
+  it.each([
+    [1, 1, []],
+    [1, 0.5, []],
+    [0.5, 3, [{ field: 'input_price', min: 0.5, max: 0.5 }]],
+    [2, 6, [{ field: 'input_price', min: 2, max: 2 }]]
+  ] as const)('uses only the lowest thresholds (base %s, long context %s)', (base, high, expected) => {
     const model = fixture()
-    model.pricing!.intervals = [tier(0, 100, 2e-6), tier(100, null, 6e-6)]
-    model.official_pricing!.intervals = [tier(0, 200, 1e-6), tier(200, null, 3e-6)]
-    expect(plazaPriceMultipliers(model)).toEqual([{ field: 'input_price', min: 2, max: 6 }])
+    model.pricing!.intervals = [tier(100, null, high), tier(0, 100, base)]
+    model.official_pricing!.intervals = [tier(200, null, 1), tier(0, 200, 1)]
+    expect(plazaPriceMultipliers(model)).toEqual(expected)
   })
 
   it('resolves relative interval prices and retains independent cache TTLs', () => {
