@@ -284,7 +284,7 @@ const effectiveMultiplier = (billing?: UpstreamBillingData) => {
 const currentEffectiveRate = computed(() => effectiveMultiplier(data.value))
 const convertedRate = computed(() => {
   const rate = currentEffectiveRate.value
-  if (rate == null || !isNewAPIGroup.value || props.account.extra?.new_api_apply_usd_rate === false) return null
+  if (rate == null || !isNewAPIGroup.value || props.account.extra?.new_api_apply_usd_rate !== true) return null
   if (getPlatformSpec(props.account.platform)?.cn_provider !== false) return null
   return Number((rate * 7).toPrecision(15))
 })

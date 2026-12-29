@@ -182,7 +182,8 @@ watch(() => [props.show, props.account?.id] as const, async ([show, id]) => {
     const loaded = await getNewAPIUpstreamConfig(id)
     if (session !== currentSession) return
     config.value = loaded
-    applyUSDRate.value = Object.fromEntries(loaded.accounts.map(row => [row.account_id, row.apply_usd_rate !== false]))
+    // 配置接口始终返回布尔值，缺字段时与后端一致，按未勾选处理。
+    applyUSDRate.value = Object.fromEntries(loaded.accounts.map(row => [row.account_id, row.apply_usd_rate === true]))
     // Only infer an identity when the same-site bindings are unambiguous.
     userId.value = loaded.user_id ?? (savedAuthorizations.value.length === 1 ? savedAuthorizations.value[0]!.userId : '')
     accountIds.value = defaults()
@@ -207,7 +208,7 @@ const buildRequest = (): NewAPIUpstreamConfigRequest | null => {
     return null
   }
   const selected = Object.fromEntries(Object.entries(tokenSelections.value).filter((entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isSafeInteger(entry[1]) && entry[1] > 0))
-  const costChanges = Object.fromEntries((config.value?.accounts ?? []).filter(row => accountIds.value.includes(row.account_id) && (applyUSDRate.value[row.account_id] !== false) !== (row.apply_usd_rate !== false)).map(row => [row.account_id, applyUSDRate.value[row.account_id] !== false]))
+  const costChanges = Object.fromEntries((config.value?.accounts ?? []).filter(row => accountIds.value.includes(row.account_id) && (applyUSDRate.value[row.account_id] === true) !== (row.apply_usd_rate === true)).map(row => [row.account_id, applyUSDRate.value[row.account_id] === true]))
   return { user_id: id, ...(Object.keys(costChanges).length ? { apply_usd_rate: costChanges } : {}), ...(token ? { access_token: token } : {}), account_ids: [...new Set([props.account!.id, ...accountIds.value])], ...(Object.keys(selected).length ? { token_selections: selected } : {}) }
 }
 const verify = async (save: boolean) => {
@@ -254,7 +255,7 @@ const remove = async () => {
     if (session === currentSession) busy.value = false
   }
 }
-const conversionFactor = (row: {account_id: number; cn_provider?: boolean}) => row.cn_provider || applyUSDRate.value[row.account_id] === false ? 1 : 7
+const conversionFactor = (row: {account_id: number; cn_provider?: boolean}) => row.cn_provider || applyUSDRate.value[row.account_id] !== true ? 1 : 7
 const convertedCost = (row: NewAPIUpstreamPreview['accounts'][number]): string | null => {
   const scale = conversionFactor(row)
   if (row.cost_multiplier_scale === 0 || row.cost_auto_sync_enabled === false || !row.matched || row.group === 'auto' || !isFixedRate(row.rate) || ![1, 7].includes(scale)) return null
