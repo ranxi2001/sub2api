@@ -654,8 +654,6 @@ func (s *Service) sendFormattedWithKeyboard(ctx context.Context, c Config, j Job
 		body["msg_type"] = 7
 		body["media"] = map[string]string{"file_info": v.FileInfo}
 	} else {
-		// All text replies use QQ's custom Markdown. A mention tag in plain
-		// content is displayed literally; content/ark must be absent with markdown.
 		prefix := ""
 		if (j.EventType == groupMessageCreate || j.EventType == interactionCreate) && j.MemberID != "" && !j.SuppressMention {
 			prefix = `<qqbot-at-user id="` + html.EscapeString(j.MemberID) + `" />` + "\n"
@@ -669,10 +667,16 @@ func (s *Service) sendFormattedWithKeyboard(ctx context.Context, c Config, j Job
 			// limitText appends an ellipsis, which also counts toward QQ's limit.
 			deliveredText = limitText(text, budget-1)
 		}
-		body["msg_type"] = 2
-		body["markdown"] = map[string]string{"content": prefix + deliveredText}
-		if keyboard != nil {
-			body["keyboard"] = keyboard
+		// Some PC QQ clients concatenate Markdown and its plain-text fallback.
+		if keyboard == nil && (j.Kind == "chat" || j.Kind == "ambient_chat") {
+			body["msg_type"] = 0
+			body["content"] = prefix + deliveredText
+		} else {
+			body["msg_type"] = 2
+			body["markdown"] = map[string]string{"content": prefix + deliveredText}
+			if keyboard != nil {
+				body["keyboard"] = keyboard
+			}
 		}
 	}
 	raw, err := s.authorizedQQDelivery(ctx, c, j, base+"/messages", body)
