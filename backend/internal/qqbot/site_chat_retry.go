@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -75,11 +76,18 @@ type chatRetryPolicy struct {
 }
 
 func (s *Service) siteChatTurn(ctx context.Context, c Config, messages []Message) (chatTurnResult, error) {
+	// Reserve delivery time against the original QQ window. A shorter
+	// caller deadline (e.g. worker shutdown) must not lose another 25s.
+	reserve := 10 * time.Second
+	if replyDeadline, passive := ctx.Value(replyDeadlineKey{}).(time.Time); passive {
+		parentDeadline, _ := ctx.Deadline()
+		reserve = max(0, parentDeadline.Sub(replyDeadline.Add(-replyDeliveryReserve)))
+	}
 	return retryChatTurn(ctx, func(attemptCtx context.Context) (chatTurnResult, error) {
 		return s.siteChatTurnOnce(attemptCtx, c, messages)
 	}, chatRetryPolicy{
-		maxAttempts: 3, maxElapsed: 180 * time.Second, maxAttempt: 50 * time.Second,
-		deadlineReserve: 10 * time.Second, delays: []time.Duration{time.Second, 2 * time.Second},
+		maxAttempts: 3, maxElapsed: 241 * time.Second, maxAttempt: 120 * time.Second,
+		deadlineReserve: reserve, delays: []time.Duration{time.Second, 2 * time.Second},
 		maxRetryAfter: 15 * time.Second,
 	})
 }
@@ -109,20 +117,13 @@ func retryChatTurn(ctx context.Context, attempt func(context.Context) (chatTurnR
 			}
 			return finish(chatTurnResult{}, lastErr)
 		}
-		// Share the remaining budget across outstanding attempts so one slow
-		// request cannot consume all time reserved for retry and final delivery.
+		// Split the available window between two long attempts, including after queueing.
+		// A third attempt uses time saved by an early transport failure.
 		remaining := time.Until(deadline)
-		var waits time.Duration
-		for i := n; i < policy.maxAttempts-1 && i < len(policy.delays); i++ {
-			waits += policy.delays[i]
+		if n == 0 && policy.maxAttempts > 1 && len(policy.delays) > 0 && remaining >= 2*minimumModelBudget+policy.delays[0] {
+			remaining = (remaining - policy.delays[0]) / 2
 		}
-		if remaining > waits {
-			remaining -= waits
-		}
-		attemptBudget := remaining / time.Duration(policy.maxAttempts-n)
-		if attemptBudget > policy.maxAttempt {
-			attemptBudget = policy.maxAttempt
-		}
+		attemptBudget := min(remaining, policy.maxAttempt)
 		attemptCtx, attemptCancel := context.WithTimeout(retryCtx, attemptBudget)
 		turn, err := attempt(attemptCtx)
 		attemptCancel()
@@ -136,6 +137,9 @@ func retryChatTurn(ctx context.Context, attempt func(context.Context) (chatTurnR
 		}
 		lastErr = err
 		code, retryable, retryAfter := chatRetryDecision(err, time.Now())
+		if _, passive := ctx.Value(replyDeadlineKey{}).(time.Time); !passive && (code == "response_timeout" || code == "connection_failed") {
+			retryable = false
+		}
 		execution.LastErrorCode = code
 		if !retryable || n+1 >= policy.maxAttempts || retryCtx.Err() != nil {
 			return finish(chatTurnResult{}, err)
@@ -150,7 +154,7 @@ func retryChatTurn(ctx context.Context, attempt func(context.Context) (chatTurnR
 		if retryAfter > delay {
 			delay = retryAfter
 		}
-		if delay >= time.Until(deadline) {
+		if delay >= time.Until(deadline) || checkModelBudget(ctx, minimumModelBudget+delay) != nil {
 			return finish(chatTurnResult{}, err)
 		}
 		timer := time.NewTimer(delay)
@@ -177,6 +181,19 @@ func chatRetryDecision(err error, now time.Time) (string, bool, time.Duration) {
 			// A proxy's 5xx/timeout cannot establish whether the model ran.
 			// No configured upstream promises verifiable generation idempotency.
 			return fmt.Sprintf("http_%d", failure.StatusCode), false, chatRetryAfter(failure.RetryAfter, now)
+		}
+		// Before headers a generation may still have been billed. Retry only
+		// transient transport failures and leave its usage unknown. Never
+		// replay a body read failure, including a stalled partial stream.
+		if failure.beforeHeaders {
+			var transportErr net.Error
+			if errors.As(err, &transportErr) && transportErr.Timeout() {
+				return "response_timeout", true, 0
+			}
+			if errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) ||
+				errors.Is(err, syscall.EPIPE) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+				return "connection_failed", true, 0
+			}
 		}
 		return "uncertain", false, 0
 	}

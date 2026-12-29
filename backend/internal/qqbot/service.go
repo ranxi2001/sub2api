@@ -260,7 +260,10 @@ func (s *Service) runOne(parent context.Context) {
 		if j.Error != "" {
 			status = "failed"
 		}
-		if errors.Is(err, errReplyWindow) || errors.Is(err, context.DeadlineExceeded) {
+		// A chat HTTP deadline can expire while the QQ reply window is still open.
+		var failure *requestFailure
+		attemptTimeout := j.Kind == "chat" && j.Error != "" && ctx.Err() == nil && errors.As(err, &failure)
+		if errors.Is(err, errReplyWindow) || (errors.Is(err, context.DeadlineExceeded) && !attemptTimeout) {
 			status = "expired"
 		}
 		s.finish(j, status, err.Error())

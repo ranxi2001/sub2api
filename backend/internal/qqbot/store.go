@@ -348,7 +348,7 @@ func (s *Service) claimJob(ctx context.Context) (Job, error) {
 	if err != nil {
 		return j, err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE qq_bot_jobs SET status='running',started_at=NOW() WHERE id=$1`, j.ID); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE qq_bot_jobs SET status='running',started_at=NOW() WHERE id=$1 AND status='queued'`, j.ID); err != nil {
 		return j, err
 	}
 	return j, tx.Commit()

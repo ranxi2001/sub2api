@@ -282,7 +282,6 @@ func (p *qqBotSiteAI) prepare(ctx context.Context, tx *sql.Tx, owner, groupID in
 func (p *qqBotSiteAI) Revoke(ctx context.Context, keyID, owner int64) error {
 	return p.keys.Delete(ctx, keyID, owner)
 }
-func qqBotInternalBaseURL(port int) string { return fmt.Sprintf("http://127.0.0.1:%d/v1", port) }
 
 // Preserve this fork's existing user/group permissions and active-group policy.
 func (p *qqBotSiteAI) bindableGroup(ctx context.Context, user *User, id int64) (*Group, error) {

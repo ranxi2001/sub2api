@@ -489,6 +489,9 @@ func (s *Service) sendPriceNotification(ctx context.Context, c Config, j Job, te
 	_, err := s.authorizedQQDelivery(ctx, c, j, "/v2/groups/"+url.PathEscape(j.GroupID)+"/messages", map[string]any{
 		"msg_type": 2, "markdown": map[string]string{"content": text},
 	})
+	if errors.Is(err, errQQReplyDeliveryClaimed) {
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("通知发送失败：%w", err)
 	}
