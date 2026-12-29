@@ -20,6 +20,7 @@ const configKey = "qq_bot_config"
 func (c *Config) UnmarshalJSON(data []byte) error {
 	type configJSON Config
 	decoded := configJSON(*c)
+	decoded.WebSearchDailyLimit = 100
 	decoded.ArchiveRetentionDays = 30
 	decoded.Moderation = DefaultModerationConfig()
 	decoded.Autonomous = DefaultAutonomousConfig()
@@ -188,6 +189,9 @@ func validateConfig(c Config) error {
 				return err
 			}
 		}
+	}
+	if c.WebSearchDailyLimit < 0 || len(c.WebSearchModel) > 200 {
+		return errors.New("联网搜索每日上限不能为负，模型名最长 200 字节")
 	}
 	for _, n := range []int{c.DailyChatLimit, c.DailyImageLimit, c.TotalDailyChatLimit, c.TotalDailyImageLimit, c.InviteDailyLimit} {
 		if n < 0 || n > 100000 {

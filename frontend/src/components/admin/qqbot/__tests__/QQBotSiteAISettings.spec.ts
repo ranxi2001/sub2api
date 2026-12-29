@@ -1,3 +1,4 @@
+import { createPinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
@@ -27,6 +28,7 @@ function config(overrides: Partial<QQBotConfig> = {}): QQBotConfig {
   return {
     enabled: true, app_id: 'app', app_secret: '', app_secret_set: true, sandbox: false,
     allowed_groups: ['group'], ai_connection: 'site', site_group_id: 1,
+    web_search_enabled: false, web_search_model: '', web_search_daily_limit: 100,
     base_url: '', api_key: '', api_key_set: false, chat_model: '', chat_protocol: 'chat_completions',
     image_enabled: false, image_base_url: '', image_api_key: '', image_api_key_set: false,
     image_model: '', image_size: '1024x1024', system_prompt: '', max_output_tokens: 2048,
@@ -43,7 +45,7 @@ async function setup(model = config()) {
     attachTo: document.body,
     props: { modelValue: draft, quota: 0 },
     global: {
-      plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })],
+      plugins: [createPinia(), createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })],
       stubs: { teleport: true, RouterLink: { template: '<a><slot /></a>' } },
     },
   })
@@ -157,4 +159,13 @@ describe('QQ bot site model selection', () => {
     expect(model.chat_model).toBe('saved-gemini-name')
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
+})
+
+it('keeps the search model and unlimited quota in the chat section', async () => {
+  const { wrapper, model } = await setup()
+  expect(wrapper.find('[data-testid="search-model"]').exists()).toBe(false)
+  await wrapper.get('[data-testid="web-search"]').setValue(true)
+  await wrapper.get('[data-testid="search-model"]').setValue(' custom ')
+  await wrapper.get('[data-testid="search-limit"]').setValue('0')
+  expect(model).toMatchObject({ web_search_enabled: true, web_search_model: 'custom', web_search_daily_limit: 0 })
 })

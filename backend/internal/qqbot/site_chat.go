@@ -48,6 +48,11 @@ func (s *Service) siteChatTurnOnce(ctx context.Context, c Config, messages []Mes
 		choice = "required"
 	}
 	tools = append(tools, chatTextToolWithPlans(c.ChatProtocol, c.ImageEnabled), siteQueryTool(c.ChatProtocol))
+	if c.WebSearchEnabled {
+		tools = append(tools, webSearchTool(c.ChatProtocol))
+		instructions = strings.Replace(instructions, "一个操作：query_site_info", "一个操作：web_search（查询外部事实）、query_site_info", 1) + "\n" + webSearchInstructions
+		choice = "required"
+	}
 	boundary := 0
 	for boundary < len(messages) && (messages[boundary].Role == "system" || messages[boundary].Role == "developer") {
 		boundary++
@@ -68,6 +73,9 @@ func (s *Service) siteChatTurnOnce(ctx context.Context, c Config, messages []Mes
 	turn, err := parseChatTurnWith(raw, ct, func(result chatTurnResult, calls []chatToolCall) (chatTurnResult, error) {
 		if len(calls) != 1 || calls[0].Type != "function" {
 			return result, errors.New("模型返回了不支持的工具调用")
+		}
+		if c.WebSearchEnabled && calls[0].Function.Name == "web_search" {
+			return validateWebSearch(result, calls[0].Function.Arguments)
 		}
 		if calls[0].Function.Name == siteQueryToolName {
 			var query siteQuery
@@ -90,7 +98,7 @@ func (s *Service) siteChatTurnOnce(ctx context.Context, c Config, messages []Mes
 	})
 	turn.InputTokens, turn.OutputTokens = in, out
 	turn.ChatExecution.UsageComplete = usageComplete
-	if errors.Is(err, errChatActionMissing) && !c.ImageEnabled {
+	if errors.Is(err, errChatActionMissing) && !c.ImageEnabled && !c.WebSearchEnabled {
 		// auto permits ordinary text. This parses the same response without an
 		// additional model call. The caller owns bounded transient retries.
 		text, _, _, parseErr := parseChat(raw, ct)
