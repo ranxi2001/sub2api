@@ -954,3 +954,4 @@ PUT	/api/v1/admin/supplier-rate-products/:id	write	admin	route	false	true	-
 DELETE	/api/v1/admin/supplier-rate-products/:id	write	admin	route	false	true	-
 PUT	/api/v1/admin/supplier-accounts/:id/product	write	admin	route	false	true	-
 POST	/api/v1/admin/qqbot/moderation/poster-fingerprint	write	admin	none	false	true	-
+POST	/api/v1/admin/qqbot/moderation/actions	write	admin	none	false	true	-
