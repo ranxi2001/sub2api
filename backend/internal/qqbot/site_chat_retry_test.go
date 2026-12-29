@@ -193,7 +193,9 @@ func TestSiteChatAttemptDeadlineDependsOnResponsePhase(t *testing.T) {
 				if partial {
 					w.Header().Set("Content-Type", "text/event-stream")
 					_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n")
-					w.(http.Flusher).Flush()
+					if flusher, ok := w.(http.Flusher); ok {
+						flusher.Flush()
+					}
 				}
 				<-r.Context().Done()
 			}))
