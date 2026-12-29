@@ -223,3 +223,47 @@ func TestQQBotSlowMemberDoesNotBlockOtherMembers(t *testing.T) {
 		})
 	}
 }
+
+func TestQQBotReplyDeliveryFenceIsAtomicAcrossWorkers(t *testing.T) {
+	db := testDB(t)
+	s := savedBot(t, db)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c, err := s.Config(ctx)
+	require.NoError(t, err)
+	enqueueSharedTestEvent(t, s, c, sharedTestEvent("delivery-fence", "group", "member", "问题"), groupAtMessageCreate)
+	var jobID string
+	require.NoError(t, db.QueryRow(`SELECT id FROM qq_bot_jobs WHERE message_id=$1`, "delivery-fence").Scan(&jobID))
+	instances := []*Service{s, newMatureFixtureService(db, testEncryptor{}, true, nil)}
+	start := make(chan struct{})
+	results := make(chan bool, len(instances))
+	var workers sync.WaitGroup
+	for _, instance := range instances {
+		workers.Add(1)
+		go func(instance *Service) {
+			defer workers.Done()
+			<-start
+			claimed, claimErr := instance.claimQQReplyDelivery(ctx, jobID, 1)
+			if claimErr != nil {
+				t.Errorf("claim delivery: %v", claimErr)
+			}
+			results <- claimed
+		}(instance)
+	}
+	close(start)
+	workers.Wait()
+	close(results)
+	claimed := 0
+	for result := range results {
+		if result {
+			claimed++
+		}
+	}
+	require.Equal(t, 1, claimed)
+	secondSequence, err := s.claimQQReplyDelivery(ctx, jobID, 2)
+	require.NoError(t, err)
+	require.True(t, secondSequence, "separate QQ msg_seq values need independent delivery claims")
+	firstSequenceRetry, err := s.claimQQReplyDelivery(ctx, jobID, 1)
+	require.NoError(t, err)
+	require.False(t, firstSequenceRetry)
+}

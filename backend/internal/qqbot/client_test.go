@@ -351,3 +351,12 @@ func TestRemovedAndUnknownCommandsDoNotCallModelsOrAccessData(t *testing.T) {
 		require.NotContains(t, help, removed)
 	}
 }
+
+func TestQQDuplicateDeliveryClassification(t *testing.T) {
+	for _, tc := range []struct {
+		code int
+		want bool
+	}{{40054005, true}, {40003, false}, {40001, false}, {0, false}} {
+		require.Equal(t, tc.want, isQQDuplicateDelivery(&qqRequestError{StatusCode: 400, Code: tc.code}), tc.code)
+	}
+}

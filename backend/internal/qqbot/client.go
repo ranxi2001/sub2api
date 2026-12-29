@@ -671,6 +671,9 @@ func (s *Service) sendFormattedWithKeyboard(ctx context.Context, c Config, j Job
 		}
 	}
 	raw, err := s.authorizedQQDelivery(ctx, c, j, base+"/messages", body)
+	if errors.Is(err, errQQReplyDeliveryClaimed) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -700,6 +703,8 @@ func (s *Service) authorizedQQDelivery(parent context.Context, previous Config, 
 	if err != nil {
 		return nil, err
 	}
+	isMessage := strings.HasSuffix(path, "/messages") && j.ID != ""
+	seq := qqDeliverySequence(body)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -717,7 +722,34 @@ func (s *Service) authorizedQQDelivery(parent context.Context, previous Config, 
 			return nil, ErrDisabled
 		}
 	}
-	return s.qqRequestMethodWithToken(ctx, current, token, http.MethodPost, path, body)
+	if isMessage {
+		claimed, claimErr := s.claimQQReplyDelivery(ctx, j.ID, seq)
+		if claimErr != nil {
+			return nil, claimErr
+		}
+		if !claimed {
+			return nil, errQQReplyDeliveryClaimed
+		}
+	}
+	data, err := s.qqRequestMethodWithToken(ctx, current, token, http.MethodPost, path, body)
+	duplicate := err != nil && isMessage && isQQDuplicateDelivery(err)
+	if duplicate {
+		data, err = nil, nil
+	}
+	if err == nil && isMessage {
+		if _, err = tx.ExecContext(ctx, `WITH sent AS (
+ UPDATE qq_bot_job_deliveries SET sent_at=clock_timestamp() WHERE job_id=$1 AND msg_seq=$2 RETURNING job_id
+) UPDATE qq_bot_jobs SET reply_sent_at=CASE WHEN $3 THEN reply_sent_at ELSE COALESCE(reply_sent_at,clock_timestamp()) END WHERE id IN (SELECT job_id FROM sent)`, j.ID, seq, j.TransientReply); err != nil {
+			return nil, errors.New("消息已发送，但投递状态保存失败")
+		}
+		if err = tx.Commit(); err != nil {
+			return nil, errors.New("消息已发送，但投递状态保存失败")
+		}
+		if duplicate {
+			return nil, errQQReplyDeliveryClaimed
+		}
+	}
+	return data, err
 }
 
 // Bind the generation/delivery to the credential and policy snapshot that
