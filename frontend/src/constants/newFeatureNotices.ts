@@ -149,6 +149,7 @@ export const NEW_FEATURE_NOTICES = {
   openaiWebSocketIngress: 'openai-websocket-ingress-adaptive-v1',
   openai400OmitEncryptedHistory: 'openai-400-omit-encrypted-history-beta',
   userIdCopy: 'user-id-copy-initial-announcement',
+  accountPerformanceDistribution: 'account-performance-distribution-v1',
   accountAverageCache: 'account-average-cache-initial-announcement',
   pelicanRandomQuestionBank: 'pelican-random-question-bank',
   pelicanQuestionBankEditor: 'pelican-question-bank-editor',

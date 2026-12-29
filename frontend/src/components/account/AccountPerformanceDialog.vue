@@ -12,10 +12,10 @@
           <thead><tr><th></th><th>{{ t('accountPerformance.min') }}</th><th>{{ t('accountPerformance.max') }}</th></tr></thead>
           <tbody><tr v-for="metric in metricKeys" :key="metric" :data-threshold="metric">
             <th class="py-2 pr-2"><span class="inline-flex items-center gap-1">
-              {{ t('accountPerformance.' + metric, { minutes: windowMinutes }) }} {{ metric==='ttft' ? '(' + t('accountPerformance.ms') + ')' : isPercentageMetric(metric)?'(%)':'' }}
+              {{ thresholdLabel(metric) }} {{ metric==='ttft' ? '(' + t('accountPerformance.ms') + ')' : isPercentageMetric(metric)?'(%)':'' }}
               <NewFeatureBadge v-if="metric==='upstream_error' && noticeUserId != null" :notice-id="NEW_FEATURE_NOTICES.accountUpstreamHTTPErrorThreshold" :user-id="noticeUserId" compact />
             </span></th>
-            <td v-for="bound in bounds" :key="bound" class="p-1"><input v-model="fields[metric][bound]" type="number" min="0" :max="isPercentageMetric(metric)?100:1000000000" step="any" :aria-label="t('accountPerformance.'+metric, { minutes: windowMinutes })+' '+t('accountPerformance.'+bound)" :placeholder="t('accountPerformance.noBound')" class="input w-full min-w-0" :data-testid="metric+'-'+bound"></td>
+            <td v-for="bound in bounds" :key="bound" class="p-1"><input v-model="fields[metric][bound]" type="number" min="0" :max="isPercentageMetric(metric)?100:1000000000" step="any" :aria-label="thresholdLabel(metric)+' '+t('accountPerformance.'+bound)" :placeholder="t('accountPerformance.noBound')" class="input w-full min-w-0" :data-testid="metric+'-'+bound"></td>
           </tr></tbody>
         </table>
         <p class="text-xs text-gray-500">{{ t('accountPerformance.semantics', { minutes: windowMinutes }) }}</p>
@@ -54,6 +54,10 @@ const config=ref<PerformanceConfig>(emptyPerformanceConfig())
 const loading=ref(false),busy=ref(false),error=ref(''),auditError=ref(false)
 const metricKeys=['tps','degradation','ttft','upstream_error'] as const,bounds=['min','max'] as const
 const fields=reactive<Record<typeof metricKeys[number],Record<typeof bounds[number],string|number>>>({tps:{min:'',max:''},degradation:{min:'',max:''},ttft:{min:'',max:''},upstream_error:{min:'',max:''}})
+const thresholdLabel = (metric: typeof metricKeys[number]) => {
+ const key = metric === 'degradation' || metric === 'ttft' ? `${metric}Threshold` : metric
+ return t(`accountPerformance.${key}`, {minutes: windowMinutes.value})
+}
 const isPercentageMetric=(metric:typeof metricKeys[number])=>metric==='degradation'||metric==='upstream_error'
 async function reload(){
  loading.value=true;error.value=''

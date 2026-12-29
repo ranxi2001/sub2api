@@ -62,6 +62,11 @@ func TestModelPerformanceReadsOneModelAndCapsHeavyUsers(t *testing.T) {
 	require.InDelta(t, 3000, *astra.AvgTTFTMs, 1e-6, "but 60 requests of one user weigh as much as 20 of another")
 	require.InDelta(t, 10, *astra.AvgTPS, 1e-6)
 	require.InDelta(t, 25, *astra.AvgCachePercent, 1e-6)
+	// Two user means (0,50) and (1000,5000), independent of the 20-request cap.
+	require.InDelta(t, 47.5, *astra.CacheP95Percent, 1e-6)
+	require.InDelta(t, 2000, *astra.P25TTFTMs, 1e-6)
+	require.Nil(t, read("sol").CacheP95Percent)
+	require.Nil(t, read("sol").P25TTFTMs)
 	luna := read("luna")
 	require.Equal(t, 100, luna.TTFTSamples)
 	require.InDelta(t, 100, *luna.AvgTTFTMs, 1e-6)
@@ -71,6 +76,9 @@ func TestModelPerformanceReadsOneModelAndCapsHeavyUsers(t *testing.T) {
 
 	whole, err := readAccountPerformance(ctx, tx, []int64{account.ID}, now)
 	require.NoError(t, err)
+	require.InDelta(t, (10000.0+1000)/181, *whole[account.ID].AvgCachePercent, 1e-6)
+	require.InDelta(t, (1000.0/21)*0.05+62.5*0.95, *whole[account.ID].CacheP95Percent, 1e-6)
+	require.InDelta(t, 437.5*0.75+0.25*100700.0/21, *whole[account.ID].P25TTFTMs, 1e-6)
 	require.Equal(t, 181, whole[account.ID].TTFTSamples, "account management still counts all models")
 	require.InDelta(t, (100*100+60*1000+20*5000+700)/181.0, *whole[account.ID].AvgTTFTMs, 1e-6)
 

@@ -276,6 +276,7 @@ type PrioritySchedulingSignal struct {
 }
 
 type PrioritySchedulingQuery struct {
+	AnalysisOnly bool // HTTP analysis reuses display metrics from the background history.
 	// PerModel limits performance to Model, with errors over ErrorWindowMinutes.
 	PerModel           bool
 	ErrorWindowMinutes int

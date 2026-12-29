@@ -53,7 +53,7 @@ func TestAccountPerformanceDisplayColdReadNeverWaitsForHistory(t *testing.T) {
 			return nil, ctx.Err()
 		}
 		n := 42.0
-		return map[int64]service.AccountPerformance{7: {AccountID: 7, AvgTPS: &n, TPSSamples: 9, Paused: false}}, nil
+		return map[int64]service.AccountPerformance{7: {AccountID: 7, AvgTPS: &n, PerformanceDisplayMetrics: service.PerformanceDisplayMetrics{CacheP95Percent: &n, P25TTFTMs: &n, DegradationPercent30m: &n, QualitySamples30m: 2}, TPSSamples: 9, Paused: false}}, nil
 	})
 	defer c.stop()
 	repo := &accountPerformanceRepository{db: db, display: c}
@@ -83,6 +83,10 @@ func TestAccountPerformanceDisplayColdReadNeverWaitsForHistory(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "ready", got[7].StatisticsStatus)
 	require.Equal(t, 42.0, *got[7].AvgTPS)
+	require.Equal(t, 42.0, *got[7].CacheP95Percent)
+	require.Equal(t, 42.0, *got[7].P25TTFTMs)
+	require.Equal(t, 42.0, *got[7].DegradationPercent30m)
+	require.Equal(t, 2, got[7].QualitySamples30m)
 	require.True(t, got[7].Paused)
 	require.Equal(t, int64(12), got[7].Revision)
 	require.Equal(t, 60*time.Minute, got[7].WindowEnd.Sub(got[7].WindowStart))

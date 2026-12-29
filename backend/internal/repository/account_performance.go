@@ -35,7 +35,7 @@ func NewAccountPerformanceRepository(db *sql.DB, rdb *redis.Client, cfg *config.
 		if _, err = tx.ExecContext(ctx, `SET LOCAL statement_timeout='4500ms'; SET LOCAL lock_timeout='500ms'; SET LOCAL work_mem='8MB'; SET LOCAL max_parallel_workers_per_gather=0`); err != nil {
 			return nil, err
 		}
-		metrics, err := readAccountPerformanceWindow(ctx, tx, ids, minutes, now)
+		metrics, err := readAccountPerformanceWindow(ctx, tx, ids, minutes, now, performanceMetricsSQL)
 		if err != nil {
 			return nil, err
 		}
@@ -52,81 +52,6 @@ func (r *accountPerformanceRepository) Stop() {
 		r.display.stop()
 	}
 }
-
-// Averages over billed text usage. A latency sample does not establish stream success.
-const performanceUsageColumns = `
-   AVG(output_tokens * 1000.0 / NULLIF(duration_ms, 0)) FILTER (WHERE output_tokens >= 2 AND duration_ms > 0) AS tps,
-   COUNT(*) FILTER (WHERE output_tokens >= 2 AND duration_ms > 0) AS tps_n,
-   AVG(first_token_ms) FILTER (WHERE stream AND output_tokens >= 2 AND first_token_ms BETWEEN 0 AND duration_ms) AS ttft,
-   COUNT(*) FILTER (WHERE stream AND output_tokens >= 2 AND first_token_ms BETWEEN 0 AND duration_ms) AS ttft_n,
-   AVG(100.0 * cache_read_tokens / NULLIF(input_tokens::numeric + cache_read_tokens + cache_creation_tokens, 0))
-     FILTER (WHERE input_tokens >= 0 AND cache_read_tokens >= 0 AND cache_creation_tokens >= 0) AS cache_percent,
-   COUNT(*) FILTER (WHERE input_tokens >= 0 AND cache_read_tokens >= 0 AND cache_creation_tokens >= 0
-     AND input_tokens::numeric + cache_read_tokens + cache_creation_tokens > 0) AS cache_n
- FROM usage_logs
- WHERE account_id = ANY($1) AND created_at >= $2 AND created_at <= $3
-   AND COALESCE(image_count, 0) = 0 AND COALESCE(image_output_tokens, 0) = 0
-   AND COALESCE(billing_mode, 'token') NOT IN ('image','video')`
-
-const performanceMetricsSQL = `
-WITH usage AS (
- SELECT account_id,` + performanceUsageColumns + `
- GROUP BY account_id
-), ` + performanceQualitySQL
-
-// modelPerformanceMetricsSQL reads one public model. Every user weighs in with at
-// most $5 samples, so one heavy user cannot decide how the account looks.
-const modelPerformanceMetricsSQL = `
-WITH per_user AS (
- SELECT account_id, user_id,` + performanceUsageColumns + `
-   AND COALESCE(NULLIF(requested_model,''),model) = $4
- GROUP BY account_id, user_id
-), usage AS (
- SELECT account_id,
-   SUM(tps * LEAST(tps_n, $5::bigint)) / NULLIF(SUM(LEAST(tps_n, $5::bigint)), 0) AS tps, SUM(tps_n)::bigint AS tps_n,
-   SUM(ttft * LEAST(ttft_n, $5::bigint)) / NULLIF(SUM(LEAST(ttft_n, $5::bigint)), 0) AS ttft, SUM(ttft_n)::bigint AS ttft_n,
-   SUM(cache_percent * LEAST(cache_n, $5::bigint)) / NULLIF(SUM(LEAST(cache_n, $5::bigint)), 0) AS cache_percent, SUM(cache_n)::bigint AS cache_n
- FROM per_user
- GROUP BY account_id
-), ` + performanceQualitySQL
-
-// Quality rounds use their own completion evidence and judge the account, not a model.
-const performanceQualitySQL = `rounds AS (
- SELECT p.account_id,p.id,r.quality_round_id,
- bool_or(r.pelican_config @> '{"quality_429_streak":3,"quality_http_status":429}' OR r.quality_judgment->>'verdict'='incorrect' AND r.status='failed' AND r.error_message IN ('answer_mismatch','state_degraded')
-    AND (COALESCE(r.pelican_config->>'question_kind','')<>'random_reasoning'
-      OR r.pelican_config->'quality_batch'->>'decision'='peer_passed')) AS failed,
- bool_and(COALESCE(r.quality_judgment->>'verdict'='correct' AND r.status='success'
-    AND (COALESCE(r.pelican_config->>'question_kind','')<>'random_reasoning'
-      OR r.pelican_config->'quality_batch'->>'decision'='passed'),false)) AS passed
- FROM scheduled_test_plans p JOIN scheduled_test_results r ON r.plan_id=p.id
- WHERE p.account_id=ANY($1) AND p.enabled AND jsonb_typeof(p.pelican_config->'quality')='object'
- -- Probe records are created after execution. The indexed completion-time
- -- lower bound preserves the entire round (event-time HAVING below is final).
- AND r.created_at >= $2
- AND r.quality_round_id<>''
- GROUP BY p.account_id,p.id,r.quality_round_id
- HAVING MIN(r.started_at)>=$2 AND MAX(r.finished_at)<=$3 AND MIN(r.started_at)>=MAX(p.updated_at)
- AND bool_and(r.finished_at IS NOT NULL AND r.finished_at>=r.started_at)
- AND bool_and(r.quality_action NOT IN ('','stale_run','comparison_pending'))
- AND bool_and(COALESCE(r.pelican_config->>'parallel_count','1') ~ '^[1-8]$')
- AND bool_and(r.pelican_config->'model_ids' IS NULL OR
-  (jsonb_typeof(r.pelican_config->'model_ids')='array'
-   AND jsonb_array_length(CASE WHEN jsonb_typeof(r.pelican_config->'model_ids')='array' THEN r.pelican_config->'model_ids' ELSE '[]'::jsonb END)<=50))
- AND COUNT(*)=MAX(CASE WHEN COALESCE(r.pelican_config->>'parallel_count','1') ~ '^[1-8]$'
-  THEN COALESCE(r.pelican_config->>'parallel_count','1')::int *
-   GREATEST(1,jsonb_array_length(CASE WHEN jsonb_typeof(r.pelican_config->'model_ids')='array' THEN r.pelican_config->'model_ids' ELSE '[]'::jsonb END)) END)
- ), quality AS (
- SELECT account_id,100.0*COUNT(*) FILTER(WHERE failed)/NULLIF(COUNT(*) FILTER(WHERE passed OR failed),0) AS degraded,
- COUNT(*) FILTER(WHERE passed OR failed) AS quality_n FROM rounds GROUP BY account_id
-)
-SELECT ids.id,u.tps,COALESCE(u.tps_n,0),u.ttft,COALESCE(u.ttft_n,0),q.degraded,COALESCE(q.quality_n,0),
- COALESCE(m.config,'{}'),COALESCE(m.revision,0),COALESCE(m.paused,false),COALESCE(m.pause_generation,0),m.paused_at,COALESCE(m.reason,''),u.cache_percent,COALESCE(u.cache_n,0)
-FROM unnest($1::bigint[]) ids(id)
-JOIN accounts a ON a.id=ids.id AND a.deleted_at IS NULL
-LEFT JOIN usage u ON u.account_id=ids.id LEFT JOIN quality q ON q.account_id=ids.id
-LEFT JOIN account_performance_monitors m ON m.account_id=ids.id
-`
 
 func readAccountPerformanceWindowMinutes(ctx context.Context, db sqlExecutor) (int, error) {
 	rows, err := db.QueryContext(ctx, `SELECT value FROM settings WHERE key=$1`, service.SettingKeyAccountPerformanceWindowMinutes)
@@ -147,6 +72,10 @@ func readAccountPerformanceWindowMinutes(ctx context.Context, db sqlExecutor) (i
 }
 
 func readAccountPerformance(ctx context.Context, db sqlExecutor, ids []int64, now time.Time) (map[int64]service.AccountPerformance, error) {
+	return readAccountPerformanceWithSQL(ctx, db, ids, now, performanceMetricsSQL)
+}
+
+func readAccountPerformanceWithSQL(ctx context.Context, db sqlExecutor, ids []int64, now time.Time, query string) (map[int64]service.AccountPerformance, error) {
 	out := make(map[int64]service.AccountPerformance, len(ids))
 	if len(ids) == 0 {
 		return out, nil
@@ -157,12 +86,16 @@ func readAccountPerformance(ctx context.Context, db sqlExecutor, ids []int64, no
 	if err != nil {
 		return nil, err
 	}
-	return readAccountPerformanceWindow(ctx, db, ids, minutes, now)
+	return readAccountPerformanceWindow(ctx, db, ids, minutes, now, query)
 }
 
 // readModelPerformance reads the same metrics for one public model across all
 // groups. Quality probes stay per account; errors use their own, shorter window.
 func readModelPerformance(ctx context.Context, db sqlExecutor, ids []int64, model string, errorMinutes int, now time.Time) (map[int64]service.AccountPerformance, error) {
+	return readModelPerformanceWithSQL(ctx, db, ids, model, errorMinutes, now, modelPerformanceMetricsSQL)
+}
+
+func readModelPerformanceWithSQL(ctx context.Context, db sqlExecutor, ids []int64, model string, errorMinutes int, now time.Time, query string) (map[int64]service.AccountPerformance, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	minutes, err := readAccountPerformanceWindowMinutes(ctx, db)
@@ -170,7 +103,7 @@ func readModelPerformance(ctx context.Context, db sqlExecutor, ids []int64, mode
 		return nil, err
 	}
 	since := now.Add(-time.Duration(minutes) * time.Minute)
-	out, err := scanAccountPerformance(ctx, db, since, now, len(ids), modelPerformanceMetricsSQL, pq.Array(ids), since, now, model, modelPerformanceUserSamples)
+	out, err := scanAccountPerformance(ctx, db, since, now, len(ids), query, pq.Array(ids), since, now, model, modelPerformanceUserSamples)
 	if err != nil {
 		return nil, err
 	}
@@ -185,9 +118,9 @@ func readModelPerformance(ctx context.Context, db sqlExecutor, ids []int64, mode
 	return out, nil
 }
 
-func readAccountPerformanceWindow(ctx context.Context, db sqlExecutor, ids []int64, minutes int, now time.Time) (map[int64]service.AccountPerformance, error) {
+func readAccountPerformanceWindow(ctx context.Context, db sqlExecutor, ids []int64, minutes int, now time.Time, query string) (map[int64]service.AccountPerformance, error) {
 	since := now.Add(-time.Duration(minutes) * time.Minute)
-	out, err := scanAccountPerformance(ctx, db, since, now, len(ids), performanceMetricsSQL, pq.Array(ids), since, now)
+	out, err := scanAccountPerformance(ctx, db, since, now, len(ids), query, pq.Array(ids), since, now)
 	if err != nil {
 		return nil, err
 	}
@@ -211,7 +144,8 @@ func scanAccountPerformance(ctx context.Context, db sqlExecutor, since, now time
 	for rows.Next() {
 		var m service.AccountPerformance
 		var config []byte
-		if err := rows.Scan(&m.AccountID, &m.AvgTPS, &m.TPSSamples, &m.AvgTTFTMs, &m.TTFTSamples, &m.DegradationPercent, &m.QualitySamples, &config, &m.Revision, &m.Paused, &m.PauseGeneration, &m.PausedAt, &m.Reason, &m.AvgCachePercent, &m.CacheSamples); err != nil {
+		if err := rows.Scan(&m.AccountID, &m.AvgTPS, &m.TPSSamples, &m.AvgTTFTMs, &m.TTFTSamples, &m.DegradationPercent, &m.QualitySamples, &config, &m.Revision, &m.Paused, &m.PauseGeneration, &m.PausedAt, &m.Reason, &m.AvgCachePercent, &m.CacheSamples,
+			&m.CacheP95Percent, &m.P25TTFTMs, &m.DegradationPercent30m, &m.QualitySamples30m, &m.DegradationPercent60m, &m.QualitySamples60m, &m.DegradationPercent180m, &m.QualitySamples180m); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(config, &m.Config); err != nil {
@@ -388,7 +322,7 @@ func (r *accountPerformanceRepository) Evaluate(ctx context.Context, id int64, n
 	if err = cfg.Validate(); err != nil {
 		return err
 	}
-	metrics, err := readAccountPerformance(ctx, tx, []int64{id}, now)
+	metrics, err := readAccountPerformanceWithSQL(ctx, tx, []int64{id}, now, accountDecisionSQL)
 	if err != nil {
 		return err
 	}
