@@ -790,7 +790,7 @@ func (s *Service) message(ctx context.Context, c Config, j *Job, e Event) error 
 					if err == nil && followup != nil {
 						turn.SiteQuery = followup
 					} else if err == nil {
-						turn, err = s.siteChatTurn(ctx, turnConfig, messages)
+						turn, err = s.siteChatQuestion(ctx, turnConfig, messages, prompt)
 					}
 				}
 				if err == nil && turn.SiteQuery != nil {
