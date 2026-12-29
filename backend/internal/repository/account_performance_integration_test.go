@@ -23,6 +23,8 @@ func TestAccountPerformanceHasNoVerifiedTimingSamples(t *testing.T) {
 	metrics, err := readAccountPerformance(ctx, tx, []int64{account.ID}, time.Now())
 	require.NoError(t, err)
 	require.Nil(t, metrics[account.ID].AvgCachePercent)
+	require.Nil(t, metrics[account.ID].P25TTFTMs)
+	require.Nil(t, metrics[account.ID].CacheP95Percent)
 }
 
 func TestAccountPerformancePostgresCompletedQualityProbeRounds(t *testing.T) {
@@ -83,6 +85,17 @@ func TestAccountPerformancePostgresCompletedQualityProbeRounds(t *testing.T) {
 	require.Equal(t, 3, got.QualitySamples, "60-minute default includes the complete conclusive round older than 15 minutes")
 	require.NotNil(t, got.DegradationPercent)
 	require.InDelta(t, 100.0/3, *got.DegradationPercent, 0.00001)
+	require.Equal(t, 3, got.QualitySamples30m)
+	require.InDelta(t, 100.0/3, *got.DegradationPercent30m, 1e-6)
+	require.Equal(t, 3, got.QualitySamples60m)
+	require.InDelta(t, 100.0/3, *got.DegradationPercent60m, 1e-6)
+	require.Equal(t, 4, got.QualitySamples180m)
+	require.InDelta(t, 25, *got.DegradationPercent180m, 1e-6)
+	later, err := readAccountPerformance(ctx, tx, []int64{account.ID}, now.Add(35*time.Minute))
+	require.NoError(t, err)
+	require.Zero(t, later[account.ID].QualitySamples30m)
+	require.Nil(t, later[account.ID].DegradationPercent30m)
+	require.Equal(t, 4, later[account.ID].QualitySamples60m)
 	require.Nil(t, got.AvgTPS)
 	require.Nil(t, got.AvgTTFTMs)
 	_, err = tx.ExecContext(ctx, `INSERT INTO settings(key,value) VALUES($1,'15') ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`, service.SettingKeyAccountPerformanceWindowMinutes)

@@ -29,6 +29,14 @@ export interface AccountPerformance {
  statistics_updated_at?: string
  upstream_error?: UpstreamHTTPErrorEvidence
  account_id: number
+ cache_p95_percent?: number | null
+ p25_ttft_ms?: number | null
+ degradation_percent_30m?: number | null
+ quality_samples_30m?: number
+ degradation_percent_60m?: number | null
+ quality_samples_60m?: number
+ degradation_percent_180m?: number | null
+ quality_samples_180m?: number
  avg_cache_percent?: number | null
  cache_samples?: number
  avg_tps: number | null

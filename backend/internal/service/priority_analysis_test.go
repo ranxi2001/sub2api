@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -61,6 +62,7 @@ func TestPriorityAnalysisCompleteExplicitScope(t *testing.T) {
 	require.Len(t, got.Snapshot.Candidates, 125, "analysis must not truncate to the last snapshot's 100 rows")
 	require.Empty(t, got.Latency.Accounts, "retired latency dashboard is no longer queried")
 	require.Equal(t, "not-in-latest-pool", history.signals.Model)
+	require.True(t, history.signals.AnalysisOnly)
 	require.Equal(t, group, *history.signals.GroupID)
 	require.Equal(t, 15, got.Snapshot.WindowMinutes)
 	require.Equal(t, priorityConfigRevision(cfg), got.Snapshot.ConfigRevision)
@@ -98,4 +100,32 @@ func TestPriorityAnalysisModelCatalogUsesPersistentMappingsAndConcreteNames(t *t
 	require.Contains(t, models, "public-alias")
 	require.Contains(t, models, "configured-model")
 	require.NotContains(t, models, "wildcard-*")
+}
+
+func TestPriorityAnalysisAttachesOnlyMatchingCachedDisplayMetrics(t *testing.T) {
+	cfg := DefaultPrioritySchedulingConfig()
+	q := PriorityAnalysisQuery{Model: "public", RouteModel: "upstream"}
+	key := priorityHistoryKey(OpenAIAccountScheduleRequest{HistoryModel: q.Model, RequestedModel: q.RouteModel}, cfg)
+	now := time.Now()
+	cached := &AccountPerformance{WindowStart: now.Add(-time.Hour), WindowEnd: now, QualitySamples: 99}
+	n := 42.0
+	cached.CacheP95Percent = &n
+	svc := &OpenAIGatewayService{}
+	svc.priorityScheduling.entries = map[string]*prioritySignalEntry{key: {observed: now, signals: map[int64]PrioritySchedulingSignal{1: {Performance: cached}}}}
+	for _, tc := range []struct {
+		model   string
+		minutes int
+		match   bool
+	}{{"other", 60, false}, {"public", 15, false}, {"public", 60, true}} {
+		q.Model = tc.model
+		current := &AccountPerformance{WindowStart: now.Add(-time.Duration(tc.minutes) * time.Minute), WindowEnd: now, QualitySamples: 1}
+		svc.attachPerformanceDisplay(&PrioritySchedulingSnapshot{Candidates: []PrioritySchedulingScore{{AccountID: 1, Performance: current}}}, cfg, q)
+		require.Equal(t, 1, current.QualitySamples)
+		if !tc.match {
+			require.Nil(t, current.CacheP95Percent)
+			continue
+		}
+		require.Equal(t, n, *current.CacheP95Percent)
+		require.NotSame(t, cached.CacheP95Percent, current.CacheP95Percent)
+	}
 }

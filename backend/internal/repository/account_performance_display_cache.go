@@ -25,6 +25,7 @@ const (
 // Only expensive numerical evidence is cached. Monitor permissions/configuration,
 // account deletion and process-local HTTP counters never cross this boundary.
 type performanceDisplaySnapshot struct {
+	service.PerformanceDisplayMetrics
 	AccountID      int64     `json:"account_id"`
 	Minutes        int       `json:"minutes"`
 	At             time.Time `json:"at"`
@@ -195,7 +196,7 @@ func (c *accountPerformanceDisplayCache) refresh(jobs []performanceDisplayJob) {
 		if !ok {
 			continue
 		}
-		snapshot := performanceDisplaySnapshot{AccountID: j.id, Minutes: j.minutes, At: now, TPS: m.AvgTPS, TTFT: m.AvgTTFTMs, Cache: m.AvgCachePercent, Degradation: m.DegradationPercent, TPSSamples: m.TPSSamples, TTFTSamples: m.TTFTSamples, CacheSamples: m.CacheSamples, QualitySamples: m.QualitySamples}
+		snapshot := performanceDisplaySnapshot{PerformanceDisplayMetrics: m.PerformanceDisplayMetrics, AccountID: j.id, Minutes: j.minutes, At: now, TPS: m.AvgTPS, TTFT: m.AvgTTFTMs, Cache: m.AvgCachePercent, Degradation: m.DegradationPercent, TPSSamples: m.TPSSamples, TTFTSamples: m.TTFTSamples, CacheSamples: m.CacheSamples, QualitySamples: m.QualitySamples}
 		raw, e := json.Marshal(snapshot)
 		if e != nil {
 			continue
@@ -255,6 +256,7 @@ func (r *accountPerformanceRepository) readDisplay(ctx context.Context, ids []in
 		}
 		v, ok := cached[j.id]
 		if ok {
+			m.PerformanceDisplayMetrics = v.PerformanceDisplayMetrics
 			m.AvgTPS, m.AvgTTFTMs, m.AvgCachePercent, m.DegradationPercent = v.TPS, v.TTFT, v.Cache, v.Degradation
 			m.TPSSamples, m.TTFTSamples, m.CacheSamples, m.QualitySamples = v.TPSSamples, v.TTFTSamples, v.CacheSamples, v.QualitySamples
 			m.WindowStart, m.WindowEnd = v.At.Add(-time.Duration(minutes)*time.Minute), v.At

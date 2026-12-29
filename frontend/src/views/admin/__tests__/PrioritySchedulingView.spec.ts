@@ -46,7 +46,7 @@ describe('priority scheduling shares account performance', () => {
     expect(cells[0]!.props('metrics')).toEqual(performance())
     expect(cells[0]!.props('canConfigure')).toBe(false)
     expect(cells[0]!.get('[data-metric="tps"]').text()).toContain('25.0 t/s')
-    expect(cells[0]!.get('[data-metric="degradation"]').text()).toContain('5.0%')
+    expect(cells[0]!.get('[data-metric="degradation"]').text()).toContain('— / 5% / —')
     expect(cells[0]!.get('[data-metric="ttft"]').text()).toContain('4.00s')
     expect(cells[0]!.get('[data-metric="cache"]').text()).toContain('86.8%')
     expect(cells[0]!.get('[data-metric="upstream"]').text()).toContain('0.5%')
@@ -63,12 +63,14 @@ describe('priority scheduling shares account performance', () => {
       const data=analysis(options.params,1)
       const m=data.snapshot.candidates[0]!.performance!
       m.avg_tps=invalid as any; m.avg_ttft_ms=invalid as any; m.degradation_percent=invalid as any
-      m.upstream_error=undefined; m.avg_cache_percent=invalid as any
+      m.quality_samples_60m=0; m.upstream_error=undefined; m.avg_cache_percent=invalid as any
       return {data}
     })
     render(); await flushPromises()
     const cell=wrapper!.getComponent(AccountPerformanceCell)
-    for(const name of ['tps','ttft','degradation','cache','upstream'])expect(cell.get(`[data-metric="${name}"]`).text()).toContain('accountPerformance.uncollected')
+    expect(cell.get('[data-metric="cache"]').text()).toContain('accountPerformance.preparing')
+    expect(cell.get('[data-metric="degradation"]').text()).toContain('— / — / —')
+    for(const name of ['tps','ttft','upstream'])expect(cell.get(`[data-metric="${name}"]`).text()).toContain('accountPerformance.uncollected')
   })
 
   it('distinguishes a measured zero error rate from missing samples', async () => {

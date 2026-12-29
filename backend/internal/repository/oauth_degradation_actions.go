@@ -129,7 +129,7 @@ func (r *accountRepository) evaluateOAuthDegradation(ctx context.Context, id int
 	}
 	// Reuse the exact UI definition and its live global rolling window. This
 	// does not require (or modify) an account_performance_monitors row.
-	metrics, err := readAccountPerformance(ctx, tx, []int64{id}, now)
+	metrics, err := readAccountPerformanceWithSQL(ctx, tx, []int64{id}, now, accountDecisionSQL)
 	if err != nil {
 		return err
 	}

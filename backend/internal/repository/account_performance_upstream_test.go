@@ -71,7 +71,7 @@ func TestAccountPerformanceUpstreamWriterReader(t *testing.T) {
 			mock.ExpectQuery("SELECT value FROM settings").WithArgs("account_performance_window_minutes").WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow("120"))
 			rows := sqlmock.NewRows(performanceColumns)
 			for _, id := range []int64{7, 8, 9} {
-				rows.AddRow(id, nil, 0, nil, 0, nil, 0, "{}", 0, false, 0, nil, "", nil, 0)
+				rows.AddRow(id, nil, 0, nil, 0, nil, 0, "{}", 0, false, 0, nil, "", nil, 0, nil, nil, nil, 0, nil, 0, nil, 0)
 			}
 			mock.ExpectQuery("WITH usage").WithArgs("{7,8,9}", since, now).WillReturnRows(rows)
 			data, err := (&accountPerformanceRepository{db: db}).Read(context.Background(), []int64{7, 8, 9}, now)
@@ -82,6 +82,9 @@ func TestAccountPerformanceUpstreamWriterReader(t *testing.T) {
 				var fields map[string]json.RawMessage
 				require.NoError(t, json.Unmarshal(raw, &fields))
 				require.Contains(t, fields, "upstream_error")
+				for _, key := range []string{"cache_p95_percent", "p25_ttft_ms", "degradation_percent_30m", "degradation_percent_60m", "degradation_percent_180m"} {
+					require.Equal(t, "null", string(fields[key]))
+				}
 				var evidence upstreamstats.Evidence
 				require.NoError(t, json.Unmarshal(fields["upstream_error"], &evidence))
 				require.True(t, evidence.WindowComplete)

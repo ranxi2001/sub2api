@@ -29,8 +29,8 @@ export default {
     accountHint: 'Pools the data of all models on an account. Only suits pools whose accounts offer much the same models.',
   },
   analysis: {
-    notice: 'Uses the same account performance data as account management: average TPS, degradation rate, average TTFT, average request cache rate and process-local upstream HTTP errors. Performance pools all account models/groups within the global performance window; profit retains the selected model, group and usage window. Live capacity is checked during routing.',
-    modelNotice: 'Average TPS, average TTFT, average cache rate and process-local upstream HTTP errors cover this model only, across all groups, so they differ from the whole-account figures in account management. One user counts for at most 20 requests in an average. The degradation rate stays per account. TPS, TTFT and cache use the global performance window, errors use the error window; profit retains the selected model, group and usage window. Live capacity is checked during routing.',
+    notice: 'Uses the same account performance data as account management: average TPS, degradation rate, TTFT (avg/p25), cache (avg/p95) and process-local upstream HTTP errors. Performance pools all account models/groups within the global performance window; profit retains the selected model, group and usage window. Live capacity is checked during routing.',
+    modelNotice: 'Average TPS, TTFT (avg/p25), cache (avg/p95) and process-local upstream HTTP errors cover this model only, across all groups, so they differ from the whole-account figures in account management. One user counts for at most 20 requests in an average. The degradation rate stays per account. TPS, TTFT and cache use the global performance window, errors use the error window; profit retains the selected model, group and usage window. Live capacity is checked during routing.',
     eligible: 'Historical targets met',
     insufficient: 'Insufficient historical data',
     degraded: 'Historical targets missed',

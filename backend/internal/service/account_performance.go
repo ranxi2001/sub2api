@@ -55,7 +55,19 @@ func (c PerformanceConfig) Validate() error {
 	return nil
 }
 
+type PerformanceDisplayMetrics struct {
+	CacheP95Percent        *float64 `json:"cache_p95_percent"`
+	P25TTFTMs              *float64 `json:"p25_ttft_ms"`
+	DegradationPercent30m  *float64 `json:"degradation_percent_30m"`
+	QualitySamples30m      int      `json:"quality_samples_30m"`
+	DegradationPercent60m  *float64 `json:"degradation_percent_60m"`
+	QualitySamples60m      int      `json:"quality_samples_60m"`
+	DegradationPercent180m *float64 `json:"degradation_percent_180m"`
+	QualitySamples180m     int      `json:"quality_samples_180m"`
+}
+
 type AccountPerformance struct {
+	PerformanceDisplayMetrics
 	// Display-only cache state. Safety evaluation always reads live SQL evidence.
 	StatisticsStatus    string                 `json:"statistics_status,omitempty"`
 	StatisticsUpdatedAt *time.Time             `json:"statistics_updated_at,omitempty"`
@@ -94,6 +106,11 @@ func cloneAccountPerformance(in *AccountPerformance) *AccountPerformance {
 	}
 	out.AvgTPS, out.AvgTTFTMs, out.DegradationPercent = clone(in.AvgTPS), clone(in.AvgTTFTMs), clone(in.DegradationPercent)
 	out.AvgCachePercent = clone(in.AvgCachePercent)
+	out.CacheP95Percent = clone(in.CacheP95Percent)
+	out.P25TTFTMs = clone(in.P25TTFTMs)
+	out.DegradationPercent30m = clone(in.DegradationPercent30m)
+	out.DegradationPercent60m = clone(in.DegradationPercent60m)
+	out.DegradationPercent180m = clone(in.DegradationPercent180m)
 	if in.StatisticsUpdatedAt != nil {
 		at := *in.StatisticsUpdatedAt
 		out.StatisticsUpdatedAt = &at

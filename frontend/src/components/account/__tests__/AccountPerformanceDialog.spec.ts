@@ -128,7 +128,9 @@ describe('Account performance dialog',()=>{
  })
  it('uses Chinese probe-round wording and never presents absent samples as zero',async()=>{
   const w=await open('zh');expect(w.text()).toContain('降智率');expect(w.text()).toContain('并非全部业务请求')
-  expect(w.findAll('[data-metric]').every(r=>r.text().includes('未采集'))).toBe(true)
+  expect(w.get('[data-metric="cache"]').text()).toContain('准备统计中')
+  expect(w.get('[data-metric="degradation"]').text()).toContain('— / — / —')
+  expect(w.get('[data-metric="ttft"]').text()).toContain('未采集')
  })
  it.each(['en','zh'])('shows the actual response window in metric labels, bounds and semantics in %s',async(locale)=>{
   api.getPerformance.mockResolvedValue({7:{...structuredClone(metric),window_start:'2026-11-01T22:00:00Z'}})
