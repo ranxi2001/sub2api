@@ -3,7 +3,9 @@ package service
 import (
 	"context"
 	"maps"
+	"regexp"
 	"strings"
+	"unicode"
 )
 
 // The main site's public groups do not implicitly become a subsite's catalog.
@@ -49,19 +51,34 @@ func (s *APIKeyService) activeSubsiteGroups(ctx context.Context, siteID int64) (
 	return out, nil
 }
 
-// A subsite alias applies in every locale. Keep translated descriptions and
-// never change a group or translation map owned by a shared cache.
+var subsiteNameMultiplier = regexp.MustCompile(`[- ]*[0-9]+(\.[0-9]+)?x`)
+
+// Apply the same alias in every locale, or hide cost markers independently.
+// Clone translations before editing names so shared cache entries stay intact.
 func (offer SubsiteGroup) displayName(name string, translations GroupI18n) (string, GroupI18n) {
 	alias := strings.TrimSpace(offer.DisplayName)
-	if alias == "" {
-		return name, translations
+	publicName := func(original string) string {
+		if alias != "" {
+			return alias
+		}
+		clean := subsiteNameMultiplier.ReplaceAllString(original, "")
+		if clean == original {
+			return original
+		}
+		clean = strings.TrimRightFunc(clean, func(r rune) bool { return r == '-' || unicode.IsSpace(r) })
+		for _, r := range clean {
+			if !unicode.IsPunct(r) && !unicode.IsSpace(r) {
+				return clean
+			}
+		}
+		return original
 	}
 	local := maps.Clone(translations)
 	for locale, text := range local {
-		text.Name = alias
+		text.Name = publicName(text.Name)
 		local[locale] = text
 	}
-	return alias, local
+	return publicName(name), local
 }
 
 // SubsitePlaza returns nil rates only for a main-site viewer. An empty subsite
