@@ -2,10 +2,12 @@ package qqbot
 
 import (
 	"bytes"
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"strings"
 	"testing"
 	"time"
 
@@ -123,4 +125,31 @@ func TestAdvertisementExemptionsAndLegacyGate(t *testing.T) {
 	c.GroupAdmins = nil
 	c.Moderation.Ad.Enabled = false
 	require.False(t, adMessageEligible(c, e))
+}
+
+func TestVisionDecisionRequiresCompleteEvidence(t *testing.T) {
+	const valid = `{"verdict":"ad","confidence":0.95,"contact":true,"price_or_rate":false,"recruitment":false}`
+	require.True(t, confirmedPoster(valid, 0.95))
+	for _, bad := range []string{
+		valid + " trailing", valid + valid, `{"verdict":"ad","confidence":1}`,
+		strings.Replace(valid, "true", "false", 1), strings.Replace(valid, "true", "null", 1),
+		strings.Replace(valid, "0.95", "1.01", 1), strings.Replace(valid, "0.95", `"1"`, 1),
+		strings.Replace(valid, "{", `{"verdict":"normal",`, 1), strings.Replace(valid, "{", `{"uncertain":true,`, 1),
+	} {
+		require.False(t, confirmedPoster(bad, 0.95), bad)
+	}
+}
+
+func TestVisionConfigDefaultsAndBounds(t *testing.T) {
+	var c Config
+	require.NoError(t, json.Unmarshal([]byte(`{"moderation":{"ad":{"enabled":true}}}`), &c))
+	require.True(t, c.Moderation.Ad.VisionEnabled)
+	require.Equal(t, 0.95, c.Moderation.Ad.VisionMinConfidence)
+	require.NoError(t, json.Unmarshal([]byte(`{"moderation":{"ad":{"vision_enabled":false,"vision_min_confidence":1}}}`), &c))
+	require.False(t, c.Moderation.Ad.VisionEnabled)
+	require.NoError(t, validateAdModeration(c.Moderation.Ad))
+	for _, value := range []float64{-1, 0, 1.1} {
+		c.Moderation.Ad.VisionMinConfidence = value
+		require.Error(t, validateAdModeration(c.Moderation.Ad))
+	}
 }

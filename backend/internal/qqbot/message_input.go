@@ -10,6 +10,7 @@ import (
 	_ "image/gif"
 	"net/http"
 	"strings"
+	"time"
 
 	_ "golang.org/x/image/webp"
 )
@@ -95,10 +96,7 @@ func (s *Service) chatMessageWithImageProgress(ctx context.Context, c Config, e 
 	uniqueSources := make([]Attachment, 0, len(storedAttachments))
 	sourceURLs := make(map[string]bool)
 	for _, attachment := range storedAttachments {
-		u := attachment.URL
-		if strings.HasPrefix(u, "//") {
-			u = "https:" + u
-		}
+		u := imageURL(attachment.URL)
 		if !sourceURLs[u] {
 			sourceURLs[u] = true
 			uniqueSources = append(uniqueSources, attachment)
@@ -141,24 +139,32 @@ func (s *Service) chatMessageWithImageProgress(ctx context.Context, c Config, e 
 	images = append(storedAttachments, images...)
 	seen := make(map[string]bool)
 	total := len(storedImage)
-	for _, attachment := range images {
-		url := attachment.URL
-		if strings.HasPrefix(url, "//") {
-			url = "https:" + url
+	var files []archiveAttachment
+	if len(images) > 0 {
+		// Reserve time for the actual answer when an expiring CDN stalls.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 8*time.Second)
+		defer cancel()
+		if c.ArchiveEnabled {
+			files = s.inputArchiveFiles(ctx, c, e)
 		}
+	}
+	for _, attachment := range images {
+		url := imageURL(attachment.URL)
 		if seen[url] {
 			continue
 		}
 		seen[url] = true
-		if len(message.Images) >= maxInputImages {
+		if len(seen) > maxInputImages || len(message.Images) >= maxInputImages {
 			return Message{}, errors.New("每条消息最多支持 4 张图片，请分开发送。")
 		}
 		if attachment.Size > 10<<20 {
 			return Message{}, errors.New("单张图片不能超过 10 MB，请压缩后重发。")
 		}
-		data, err := s.imageDownload(ctx, url)
+		data, err := s.imageSource(ctx, files, url)
 		if err != nil {
-			return Message{}, errors.New("图片读取失败，请重新发送图片后再试。")
+			message.Content += "\n" + missingImage
+			continue
 		}
 		total += len(data)
 		if len(data) > 10<<20 || total > 20<<20 {
@@ -177,18 +183,24 @@ func (s *Service) chatMessageWithImageProgress(ctx context.Context, c Config, e 
 }
 
 func inputImageDataURL(data []byte) (string, error) {
+	if err := validateInputImage(data); err != nil {
+		return "", err
+	}
+	return "data:" + http.DetectContentType(data) + ";base64," + base64.StdEncoding.EncodeToString(data), nil
+}
+func validateInputImage(data []byte) error {
 	if len(data) > 10<<20 {
-		return "", errors.New("单张图片不能超过 10 MB，请压缩后重发。")
+		return errors.New("单张图片不能超过 10 MB，请压缩后重发。")
 	}
 	mime := http.DetectContentType(data)
 	switch mime {
 	case "image/jpeg", "image/png", "image/gif", "image/webp":
 	default:
-		return "", errors.New("图片格式不受支持，请发送 JPEG、PNG、GIF 或 WebP 图片。")
+		return errors.New("图片格式不受支持，请发送 JPEG、PNG、GIF 或 WebP 图片。")
 	}
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.Width < 1 || cfg.Height < 1 || int64(cfg.Width)*int64(cfg.Height) > 40_000_000 {
-		return "", errors.New("图片尺寸或内容无效，请压缩后重发。")
+		return errors.New("图片尺寸或内容无效，请压缩后重发。")
 	}
-	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data), nil
+	return nil
 }

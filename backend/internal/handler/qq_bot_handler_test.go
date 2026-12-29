@@ -37,6 +37,7 @@ func TestQQBotBindingManagementRequiresAdmin(t *testing.T) {
 			}
 			c.Next()
 		})
+		r.GET("/messages/image", h.ArchiveImage)
 		r.GET("/bindings", h.ListBindings)
 		r.DELETE("/bindings/:user_id", h.Unbind)
 		r.GET("/config", h.GetConfig)
@@ -50,7 +51,7 @@ func TestQQBotBindingManagementRequiresAdmin(t *testing.T) {
 		r.GET("/activity-templates", h.ActivityTemplates)
 		r.POST("/activity-templates", h.ApplyActivityTemplate)
 		for _, route := range []struct{ method, path string }{
-			{"GET", "/bindings"}, {"DELETE", "/bindings/7"},
+			{"GET", "/messages/image"}, {"GET", "/bindings"}, {"DELETE", "/bindings/7"},
 			{"GET", "/config"}, {"PUT", "/config"},
 			{"GET", "/runtime"}, {"POST", "/probe/qq"},
 			{"GET", "/setup/options"}, {"GET", "/setup/checks"}, {"PUT", "/setup"}, {"POST", "/setup/probe/qq"}, {"GET", "/activity-templates"}, {"POST", "/activity-templates"},

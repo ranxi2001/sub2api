@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -103,6 +104,34 @@ func TestHelpListsAllCommandsInOneMessage(t *testing.T) {
 	}
 }
 
+func TestDisableHelpSkipsExplicitAndBareMentionRequests(t *testing.T) {
+	s, replies := helpTestSender(t)
+	c := DefaultConfig()
+	c.GroupPolicies = []GroupPolicy{{GroupID: "group", DisableHelp: true}}
+	for _, content := range []string{"/帮助", ""} {
+		j := Job{TransientReply: true, EventType: groupAtMessageCreate, GroupID: "group", MessageID: "incoming", CreatedAt: time.Now()}
+		require.NoError(t, s.message(context.Background(), c, &j, Event{Content: content}))
+		require.Equal(t, "skipped", j.Status)
+	}
+	require.Empty(t, *replies)
+}
+
+func TestHelpPayloadContainsCommandInventoryOnce(t *testing.T) {
+	s, replies := helpTestSender(t)
+	c := expectRepairDelivery(t, s, DefaultConfig(), 1)
+	j := Job{TransientReply: true, EventType: groupAtMessageCreate, GroupID: "group", MessageID: "incoming", CreatedAt: time.Now()}
+	require.NoError(t, s.message(context.Background(), c, &j, Event{Content: "/帮助"}))
+	require.Len(t, *replies, 1)
+	payload := (*replies)[0].text()
+	require.Equal(t, 1, strings.Count(payload, "指令帮助"))
+	require.Equal(t, 1, strings.Count(payload, "生图 描述"))
+	require.NotNil(t, (*replies)[0].Keyboard)
+	rawKeyboard, err := json.Marshal((*replies)[0].Keyboard)
+	require.NoError(t, err)
+	require.NotContains(t, string(rawKeyboard), "指令帮助")
+	require.NotContains(t, string(rawKeyboard), "生图 描述")
+}
+
 func TestHelpRejectsArgumentsAndPageCallbacks(t *testing.T) {
 	s, replies := helpTestSender(t)
 	c := DefaultConfig()
@@ -178,4 +207,33 @@ func TestHelpStopsAfterSendFailure(t *testing.T) {
 	c = expectRepairDelivery(t, s, c, 1)
 	require.Error(t, s.sendHelp(context.Background(), c, j, ""))
 	require.Equal(t, []int{1}, sequences, "a failed menu send must be returned to the caller")
+}
+
+type bindingWithoutFrontend struct{ BindingEmailDelivery }
+
+func (bindingWithoutFrontend) FrontendURL(context.Context) string { return "" }
+
+func TestBindingFailurePayloadContainsMessageOnce(t *testing.T) {
+	const want = "邮箱绑定暂不可用，请使用网站绑定码。"
+	s, replies := helpTestSender(t)
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	s.db, s.encryptor, s.bindingEmail = db, repairDeliveryFixtureEncryptor{}, bindingWithoutFrontend{}
+	c := DefaultConfig()
+	c.Enabled, c.AppID, c.AllowedGroups = true, "app", []string{"group"}
+	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM qq_bot_bindings`).WithArgs("app", "member").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	expectRepairDeliverySnapshot(t, mock, c, 1)
+	j := Job{TransientReply: true, EventType: groupMessageCreate, GroupID: "group", MemberID: "member", MessageID: "incoming", CreatedAt: time.Now()}
+	e := Event{GroupID: j.GroupID, Content: "/绑定 member@example.com"}
+	e.Author.MemberID = j.MemberID
+	require.NoError(t, s.message(context.Background(), c, &j, e))
+	require.NoError(t, mock.ExpectationsWereMet())
+	require.Len(t, *replies, 1)
+	reply := (*replies)[0]
+	require.NotNil(t, reply.Markdown)
+	require.Equal(t, 1, strings.Count(reply.Markdown.Content, want), reply.Markdown.Content)
+	require.Contains(t, reply.Markdown.Content, `<qqbot-at-user id="member" />`)
+	require.Empty(t, reply.Content)
+	require.Nil(t, reply.Keyboard)
 }

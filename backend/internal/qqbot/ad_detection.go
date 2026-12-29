@@ -17,6 +17,8 @@ type AdModerationConfig struct {
 	PriceEnabled          bool                `json:"price_enabled"`
 	LinkEnabled           bool                `json:"link_enabled"`
 	ContactEnabled        bool                `json:"contact_enabled"`
+	VisionEnabled         bool                `json:"vision_enabled"`
+	VisionMinConfidence   float64             `json:"vision_min_confidence"`
 	FingerprintEnabled    bool                `json:"fingerprint_enabled"`
 	NewMemberEnabled      bool                `json:"new_member_enabled"`
 	StrictNewMemberImages bool                `json:"strict_new_member_images"`
@@ -37,7 +39,7 @@ type PosterFingerprint struct {
 }
 
 func defaultAdModerationConfig() AdModerationConfig {
-	return AdModerationConfig{TextEnabled: true, PriceEnabled: true, LinkEnabled: true, ContactEnabled: true, FingerprintEnabled: true, NewMemberEnabled: true, Notify: true, Keywords: []string{"不降智", "原生", "官转", "批发", "渠道价", "速刷", "招代理", "开号", "货源"}, Threshold: 2, NotificationLocale: "zh", FingerprintDistance: 6, NewMemberMinutes: 30, NewMemberMessages: 3, Fingerprints: []PosterFingerprint{}}
+	return AdModerationConfig{VisionEnabled: true, VisionMinConfidence: 0.95, TextEnabled: true, PriceEnabled: true, LinkEnabled: true, ContactEnabled: true, FingerprintEnabled: true, NewMemberEnabled: true, Notify: true, Keywords: []string{"不降智", "原生", "官转", "批发", "渠道价", "速刷", "招代理", "开号", "货源"}, Threshold: 2, NotificationLocale: "zh", FingerprintDistance: 6, NewMemberMinutes: 30, NewMemberMessages: 3, Fingerprints: []PosterFingerprint{}}
 }
 
 var (
@@ -87,7 +89,7 @@ func newModerationMember(cfg AdModerationConfig, joined time.Time, count int, no
 }
 
 func validateAdModeration(m AdModerationConfig) error {
-	if len(m.Keywords) > 200 || len(m.Fingerprints) > 500 || m.Threshold < 1 || m.Threshold > 20 || m.FingerprintDistance < 0 || m.FingerprintDistance > 16 || m.NewMemberMinutes < 0 || m.NewMemberMinutes > 1440 || m.NewMemberMessages < 0 || m.NewMemberMessages > 100 || (m.NotificationLocale != "zh" && m.NotificationLocale != "en") {
+	if m.VisionMinConfidence <= 0 || m.VisionMinConfidence > 1 || len(m.Keywords) > 200 || len(m.Fingerprints) > 500 || m.Threshold < 1 || m.Threshold > 20 || m.FingerprintDistance < 0 || m.FingerprintDistance > 16 || m.NewMemberMinutes < 0 || m.NewMemberMinutes > 1440 || m.NewMemberMessages < 0 || m.NewMemberMessages > 100 || (m.NotificationLocale != "zh" && m.NotificationLocale != "en") {
 		return errors.New("广告规则阈值、关键词、指纹或新成员窗口超出范围")
 	}
 	seen := map[string]bool{}
@@ -154,34 +156,13 @@ func (s *Service) moderateAdvertisement(ctx context.Context, snapshot Config, e 
 		}
 		isNew = count == 0 || newModerationMember(cfg, joined, count+1, time.Now())
 		if isNew && cfg.StrictNewMemberImages {
-			return s.recordAdIncident(ctx, snapshot, e, "new_member_image", true)
+			return s.recordAdIncident(ctx, snapshot, e, "new_member_image", true, "")
 		}
 	}
 
-	var imageReason string
-	imageCtx, imageCancel := context.WithTimeout(ctx, 8*time.Second)
-	defer imageCancel()
-	if len(images) > 0 && cfg.FingerprintEnabled {
-		for _, a := range images {
-			data, err := s.imageDownload(imageCtx, a.URL)
-			if err != nil || len(data) > 10<<20 {
-				continue
-			}
-			hash, err := posterHash(data)
-			if err != nil {
-				continue
-			}
-			distance := cfg.FingerprintDistance
-			if isNew {
-				distance = 10
-			}
-			if posterMatches(hash, cfg.Fingerprints, distance) {
-				imageReason = "ad_fingerprint"
-			}
-			if imageReason != "" {
-				break
-			}
-		}
+	var imageReason, hash string
+	if len(images) > 0 {
+		imageReason, hash = s.reviewPosters(ctx, snapshot, e, images, isNew, textHit == "")
 	}
 	if textHit == "" && imageReason == "" && (!cfg.NewMemberEnabled || len(images) == 0 || !isNew || !cfg.TextEnabled) {
 		return false, false, nil
@@ -192,15 +173,15 @@ func (s *Service) moderateAdvertisement(ctx context.Context, snapshot Config, e 
 		reason = textHit
 	}
 	if reason != "" {
-		return s.recordAdIncident(ctx, snapshot, e, reason, false)
+		return s.recordAdIncident(ctx, snapshot, e, reason, false, hash)
 	}
 	if isNew && len(images) > 0 && cfg.TextEnabled && scoreAdText(cfg, strings.Join([]string{e.Content, text}, "\n")).Score >= 1 {
-		return s.recordAdIncident(ctx, snapshot, e, "new_member_image", false)
+		return s.recordAdIncident(ctx, snapshot, e, "new_member_image", false, "")
 	}
 	return false, false, nil
 }
 
-func (s *Service) recordAdIncident(ctx context.Context, snapshot Config, e Event, reason string, recallOnly bool) (bool, bool, error) {
+func (s *Service) recordAdIncident(ctx context.Context, snapshot Config, e Event, reason string, recallOnly bool, learned string) (bool, bool, error) {
 	var sent time.Time
 	var stamp string
 	if json.Unmarshal(e.Timestamp, &stamp) != nil {
@@ -219,12 +200,25 @@ func (s *Service) recordAdIncident(ctx context.Context, snapshot Config, e Event
 		return false, true, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if reason == "ad_vision" {
+		if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(71427101)`); err != nil {
+			return false, true, err
+		}
+	}
 	c, err := s.lockConfig(ctx, tx)
 	if err != nil {
 		return false, true, err
 	}
 	if c.AppID != snapshot.AppID || !c.moderates(e.GroupID) || c.moderationExempt(e.GroupID, e.Author.MemberID) || !c.Moderation.Ad.Enabled {
 		return false, true, nil
+	}
+	if reason == "ad_vision" {
+		if !c.Moderation.Ad.VisionEnabled || moderationPolicy(c) != moderationPolicy(snapshot) || learned == "" {
+			return false, false, nil
+		}
+		if err = learnPoster(ctx, tx, &c, learned); err != nil {
+			return false, true, err
+		}
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO qq_bot_moderation_events(app_id,sandbox,group_id,member_id,message_id,policy_hash,content_hash,sent_at,blocked) VALUES($1,$2,$3,$4,$5,$6,'',$7,TRUE) ON CONFLICT DO NOTHING`, c.AppID, c.Sandbox, e.GroupID, e.Author.MemberID, e.ID, moderationPolicy(c), sent)
 	if err != nil {
@@ -235,6 +229,11 @@ func (s *Service) recordAdIncident(ctx context.Context, snapshot Config, e Event
 		return false, true, err
 	}
 	if inserted == 0 {
+		if reason == "ad_vision" || reason == "ad_fingerprint" {
+			var blocked bool
+			err = tx.QueryRowContext(ctx, `SELECT blocked FROM qq_bot_moderation_events WHERE app_id=$1 AND sandbox=$2 AND group_id=$3 AND message_id=$4`, c.AppID, c.Sandbox, e.GroupID, e.ID).Scan(&blocked)
+			return blocked, true, err
+		}
 		return false, true, nil
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO qq_bot_moderation_members(app_id,sandbox,group_id,member_id,updated_at,first_seen_at,message_count) VALUES($1,$2,$3,$4,NOW(),NOW(),1) ON CONFLICT(app_id,sandbox,group_id,member_id) DO UPDATE SET updated_at=NOW(),message_count=qq_bot_moderation_members.message_count+1`, c.AppID, c.Sandbox, e.GroupID, e.Author.MemberID); err != nil {
