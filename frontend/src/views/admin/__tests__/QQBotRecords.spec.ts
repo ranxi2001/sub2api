@@ -8,7 +8,23 @@ import QQBotRecordsView from '../QQBotRecordsView.vue'
 import type { QQActivityRecord } from '@/api/qqbot'
 
 const api = vi.hoisted(() => ({ activityRecords: vi.fn() }))
-vi.mock('@/components/admin/qqbot/QQCommunityNav.vue', () => ({ default: { template: '<nav />' } }))
+vi.mock('@/components/admin/qqbot/QQBotWorkspaceLayout.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return { default: defineComponent({
+    props: ['selectedChild'], emits: ['select'],
+    setup(props, { emit, slots }) {
+      const keys = ['diagnostics', 'history', 'tasks', 'notifications', 'moderation', 'checkin', 'lottery', 'invite']
+      return () => h('div', [h('nav', keys.map(key => h('button', {
+        id: `records-tab-${key}`, role: 'tab', 'aria-selected': props.selectedChild === key,
+        onClick: () => emit('select', key),
+        onKeydown: (event: KeyboardEvent) => {
+          if (event.key === 'Home') emit('select', keys[0])
+          if (event.key === 'End') emit('select', keys[keys.length - 1])
+        }
+      }, key))), slots.default?.()])
+    }
+  }) }
+})
 vi.mock('@/api/qqbot', () => ({ qqbotAPI: api }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 const participant = { member_id: 'invitee-openid', user_id: 0, email: '', nickname: '', bound: false, user_status: '', user_deleted: false }
@@ -41,7 +57,7 @@ describe('QQ activity records', () => {
   it.each(['zh', 'en'] as const)('%s shows QQ invitation relationships and current bindings', async locale => {
     api.activityRecords.mockResolvedValue(page([invitation]))
     const { wrapper: w, t } = await setup(locale, '?tab=invite')
-    expect(w.findAll('[role="tab"]')).toHaveLength(3)
+    expect(w.findAll('[role="tab"]')).toHaveLength(8)
     expect(api.activityRecords).toHaveBeenCalledWith('invite', '', 1)
     expect(w.text()).toContain(t('qqbot.recordsTitle'))
     expect(w.text()).toContain(t('qqbot.inviteRecordsHelp'))
@@ -131,8 +147,8 @@ describe('QQ activity records', () => {
     api.activityRecords.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
     const { wrapper: w, router } = await setup('zh', '?tab=invite')
     await w.get('#records-tab-invite').trigger('keydown', { key: 'Home' }); await flushPromises()
-    expect(router.currentRoute.value.query.tab).toBe('checkin')
-    expect(w.get('#records-tab-checkin').attributes('aria-selected')).toBe('true')
+    expect(router.currentRoute.value.query.tab).toBe('diagnostics')
+    expect(w.get('#records-tab-diagnostics').attributes('aria-selected')).toBe('true')
     finish(page([invitation])); await flushPromises()
     expect(w.text()).not.toContain('inviter-openid')
     await router.push('/admin/qqbot/records?tab=unknown'); await flushPromises()

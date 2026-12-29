@@ -559,7 +559,10 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			}
 			result, handleErr := s.handleStreamingResponsePassthroughWithImage(ctx, resp, c, account, startTime, reqModel, actualModel, imageBillingModel, effort)
 			if phaseErr := openAIHTTPPhaseError(resp); phaseErr != nil {
-				return nil, handleOpenAIHTTPPhaseError(c, account, phaseErr)
+				handleErr = handleOpenAIHTTPPhaseError(c, account, phaseErr)
+				if !APIKeyGroupFailoverFromContext(ctx).hasResponseWindow() {
+					return nil, handleErr
+				}
 			}
 			if handleErr != nil {
 				if retryBody, _, retry := s.applyOpenAIPassthroughCompactFallbackFromSignal(
@@ -578,9 +581,10 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 					return nil, s.handleErrorResponsePassthrough(ctx, compactResp, c, account, body, compactBody)
 				}
 				_ = resp.Body.Close()
-				if (errors.Is(handleErr, errOpenAISSEIdle) || errors.Is(handleErr, errOpenAISSEFirstOutput)) &&
+				if (errors.Is(handleErr, errOpenAISSEIdle) || errors.Is(handleErr, errOpenAISSEFirstOutput) ||
+					APIKeyGroupFailoverFromContext(ctx).hasResponseWindow()) &&
 					result != nil && result.usage != nil &&
-					(result.usage.InputTokens > 0 || result.usage.OutputTokens > 0 || result.imageCount > 0) {
+					(mediaStreamHasUsage(result.usage) || result.imageCount > 0) {
 					return &OpenAIForwardResult{
 						RequestID: resp.Header.Get("x-request-id"), ResponseID: result.responseID,
 						Usage: *result.usage, Model: reqModel, UpstreamModel: upstreamPassthroughModel,
@@ -2921,7 +2925,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithImage(
 	}
 	streamInterval := s.openAIPassthroughStreamDataInterval(imageBillingModel)
 	heartbeat := func() {
-		if clientDisconnected || (clientOutputStarted && !pluginEarlyCommitted) || semanticOutputSeen || failureDelivered {
+		if clientDisconnected || (clientOutputStarted && !pluginEarlyCommitted) || semanticOutputSeen || failureDelivered || !APIKeyGroupFailoverFromContext(c.Request.Context()).BeginHeartbeat() {
 			return
 		}
 		n, err := w.Write([]byte(": keepalive\n\n"))
@@ -3050,6 +3054,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithImage(
 				// 再打 cyber 标记，否则 mark 记到的是解析前的 0，导致流式 cyber 按 0 token 计费
 				// 而漏记真实用量。对齐 WS V2 / Chat 流式路径（均先解析 usage 再 Mark）。
 				s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
+				APIKeyGroupFailoverFromContext(ctx).observeProgress(usage, false)
 				if hit, code, msg := detectOpenAICyberPolicy(dataBytes); hit {
 					cyberHit = true
 					MarkOpsCyberPolicy(c, CyberPolicyMark{
@@ -3187,6 +3192,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithImage(
 			}
 			if lineStartsClientOutput && trimmedData != "[DONE]" && !openAIStreamEventTypeIsTerminal(eventType) {
 				semanticOutputSeen = true
+				APIKeyGroupFailoverFromContext(ctx).observeProgress(usage, true)
 				budgetProgressPending = true
 			}
 			// OpenAI Responses streams that terminate with an empty
@@ -3218,6 +3224,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithImage(
 				firstTokenMs = &ms
 			}
 			s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
+			APIKeyGroupFailoverFromContext(ctx).observeProgress(usage, false)
 		}
 		if line == "" {
 			earlyMetadataPending = pluginMetadataEvent.boundary() && earlyPluginEvents
@@ -3333,6 +3340,10 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithImage(
 				MarkOpsRequestScopedError(c, openAIUpstreamClientErrorFallbackType)
 			}
 			return resultWithUsage(), fmt.Errorf("upstream response failed: %s", failedMessage)
+		}
+		if failover := groupFailoverSilentStreamError(c, err, usage, semanticOutputSeen); failover != nil {
+			stopKeepalive()
+			return resultWithUsage(), failover
 		}
 		if errors.Is(err, errOpenAISSEIdle) || errors.Is(err, errOpenAISSEFirstOutput) {
 			// The request was already sent. Silence, even before visible output,

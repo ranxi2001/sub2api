@@ -63,6 +63,9 @@ func (p *failoverPinger) start() (stop func()) {
 }
 
 func (p *failoverPinger) ping() bool {
+	if !APIKeyGroupFailoverFromContext(p.c.Request.Context()).BeginHeartbeat() {
+		return true
+	}
 	if !p.c.Writer.Written() {
 		header := p.c.Writer.Header()
 		header.Set("Content-Type", "text/event-stream")

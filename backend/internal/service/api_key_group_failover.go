@@ -32,14 +32,13 @@ type APIKeyGroupFailover struct {
 	upstreamObserved             bool
 	headerTimeoutRetries         int
 	affinity                     *groupFailoverAffinity
+	window                       *apiKeyGroupResponseWindow
+	parent                       context.Context
+	httpBudget                   *openAIHTTPBudget
 }
 
 func NewAPIKeyGroupFailover() *APIKeyGroupFailover {
 	return &APIKeyGroupFailover{visited: make(map[int64]bool)}
-}
-
-func WithAPIKeyGroupFailover(ctx context.Context, state *APIKeyGroupFailover) context.Context {
-	return context.WithValue(ctx, apiKeyGroupFailoverContextKey{}, state)
 }
 
 func APIKeyGroupFailoverFromContext(ctx context.Context) *APIKeyGroupFailover {
@@ -130,6 +129,7 @@ func (s *APIKeyGroupFailover) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true
+	s.window.close()
 }
 
 // OutputStarted includes headers, Flush and keepalives, not just semantic bytes.
@@ -140,6 +140,7 @@ func (s *APIKeyGroupFailover) OutputStarted() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.output = true
+	s.window.close()
 }
 
 // CapacityMiss certifies a real local account-selection capacity failure.
@@ -187,11 +188,12 @@ func (s *APIKeyGroupFailover) observeUpstreamResult(ctx context.Context, resp *h
 	var timeout net.Error
 	var phase *openAIHTTPPhaseTimeout
 	var silent *firstOutputTimeoutError
+	var groupTimeout *apiKeyGroupAttemptTimeout
 	if err != nil && (errors.As(context.Cause(ctx), &phase) || errors.Is(context.Cause(ctx), context.DeadlineExceeded)) {
 		observed = true
 	}
 	if err != nil && !errors.Is(err, context.Canceled) {
-		observed = observed || errors.As(err, &opErr) || errors.As(err, &dnsErr) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, context.DeadlineExceeded) || errors.As(err, &phase) || errors.As(err, &silent) || (errors.As(err, &timeout) && timeout.Timeout())
+		observed = observed || errors.As(err, &opErr) || errors.As(err, &dnsErr) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, context.DeadlineExceeded) || errors.As(err, &phase) || errors.As(err, &silent) || errors.As(err, &groupTimeout) || (errors.As(err, &timeout) && timeout.Timeout())
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -221,7 +223,7 @@ func (s *APIKeyGroupFailover) certifyFailure(ctx context.Context) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.active || s.closed || s.output || s.groupID == 0 || s.visited[s.groupID] {
+	if !s.active || s.closed || s.output || s.groupID == 0 || s.visited[s.groupID] || (s.window != nil && !s.windowOpenLocked()) {
 		return false
 	}
 	s.visited[s.groupID] = true
@@ -245,7 +247,7 @@ func (s *APIKeyGroupFailover) Next(ctx context.Context) []byte {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.miss || s.closed || s.output || len(s.visited) >= s.maxAttempts {
+	if !s.miss || s.closed || s.output || len(s.visited) >= s.maxAttempts || (s.window != nil && !s.windowOpenLocked()) {
 		return nil
 	}
 	s.miss, s.active, s.groupID = false, false, 0
@@ -306,7 +308,7 @@ func GroupFailoverClientSession(h http.Header) (id, kind string, valid bool) {
 	return id, kind, true
 }
 
-func SafeGroupFailoverHeaders(h http.Header) bool {
+func SafeGroupFailoverHeaders(h http.Header, forwardTimeoutHeaders ...bool) bool {
 	if _, _, valid := GroupFailoverClientSession(h); !valid {
 		return false
 	}
@@ -314,6 +316,12 @@ func SafeGroupFailoverHeaders(h http.Header) bool {
 		switch http.CanonicalHeaderKey(name) {
 		case "Session-Id", "Session_id", "X-Session-Id", "X-Session_id", "Conversation-Id", "Conversation_id":
 		case "Authorization", "X-Api-Key", "Content-Type", "Content-Length", "Accept", "Accept-Encoding", "Accept-Language", "User-Agent", "Connection", "Host", "X-Request-Id", "X-Client-Request-Id", "X-Forwarded-For", "X-Forwarded-Proto", "X-Forwarded-Host", "X-Real-Ip", "Cf-Connecting-Ip", "Traceparent", "Tracestate":
+		case "X-Stainless-Lang", "X-Stainless-Package-Version", "X-Stainless-Os", "X-Stainless-Arch",
+			"X-Stainless-Runtime", "X-Stainless-Runtime-Version", "X-Stainless-Async", "X-Stainless-Retry-Count":
+		case "X-Stainless-Read-Timeout":
+			if len(forwardTimeoutHeaders) > 0 && forwardTimeoutHeaders[0] {
+				return false
+			}
 		default:
 			return false
 		}

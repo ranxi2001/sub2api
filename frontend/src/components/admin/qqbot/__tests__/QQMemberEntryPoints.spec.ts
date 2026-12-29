@@ -7,7 +7,6 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import zh from '@/i18n/locales/zh'
 import { defaultModerationConfig, type QQGroupAdmin, type QQMemberOption } from '@/api/qqbot'
 import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
-import QQCommunityNav from '../QQCommunityNav.vue'
 import QQBotGroupAdminSettings from '../QQBotGroupAdminSettings.vue'
 import QQBotModerationSettings from '../QQBotModerationSettings.vue'
 import QQJobRecords from '../QQJobRecords.vue'
@@ -16,7 +15,7 @@ import QQBotOverviewView from '@/views/admin/QQBotOverviewView.vue'
 import QQBotRecordsView from '@/views/admin/QQBotRecordsView.vue'
 
 const api = vi.hoisted(() => ({ members: vi.fn(), jobs: vi.fn(), moderationRecords: vi.fn(), config: vi.fn(), runtime: vi.fn(), overview: vi.fn(), diagnose: vi.fn(), posterPreview: vi.fn() }))
-vi.mock('@/components/admin/qqbot/QQCommunityNav.vue', () => ({ default: { template: '<nav />' } }))
+vi.mock('@/components/admin/qqbot/QQBotWorkspaceLayout.vue', () => ({ default: { template: '<div><slot /></div>' } }))
 vi.mock('@/api/qqbot', async original => ({ ...await original<typeof import('@/api/qqbot')>(), qqbotAPI: api }))
 vi.mock('@/api/client', () => ({ apiClient: { post: api.posterPreview } }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
@@ -91,12 +90,16 @@ describe('QQ member selection entry points', () => {
     expect(config.enabled).toBe(true)
   })
 
-  it('announces advertising moderation beside the QQ configuration entry', () => {
+  it('announces advertising moderation beside the QQ configuration entry', async () => {
     const pinia = createPinia()
     setActivePinia(pinia)
     const notices = useNewFeatureNoticeStore(pinia)
     vi.spyOn(notices, 'isDismissed').mockReturnValue(false)
-    const wrapper = mount(QQCommunityNav, { global: { plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh } }), pinia], stubs: { SmartOpsPageHeader: true, RouterLink: { props: ['to'], template: '<a><slot /></a>' } } } })
+    const { default: QQBotWorkspaceLayout } = await vi.importActual<typeof import('../QQBotWorkspaceLayout.vue')>('@/components/admin/qqbot/QQBotWorkspaceLayout.vue')
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/qqbot/:section', component: { template: '<div />' } }] })
+    await router.push('/admin/qqbot/overview')
+    await router.isReady()
+    const wrapper = mount(QQBotWorkspaceLayout, { global: { plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh } }), pinia, router] } })
     wrappers.push(wrapper)
     const configLink = wrapper.findAll('a').find(item => item.text().includes(zh.qqbot.basicConfig))
     expect(configLink?.element.parentElement?.querySelector('button')).not.toBeNull()

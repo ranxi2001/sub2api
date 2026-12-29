@@ -599,6 +599,11 @@ func (h *ConcurrencyHelper) waitForSlotWithPing(c *gin.Context, slotType string,
 
 // waitForSlotWithPingTimeout waits for a concurrency slot with a custom timeout.
 func (h *ConcurrencyHelper) waitForSlotWithPingTimeout(c *gin.Context, slotType string, id int64, maxConcurrency int, timeout time.Duration, isStream bool, streamStarted *bool, tryImmediate bool) (func(), error) {
+	if slotType == "account" {
+		if deadline, ok := service.APIKeyGroupFailoverFromContext(c.Request.Context()).GroupQueueDeadline(); ok {
+			timeout = min(timeout, max(0, time.Until(deadline)))
+		}
+	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), timeout)
 	defer cancel()
 
@@ -656,6 +661,9 @@ func (h *ConcurrencyHelper) waitForSlotWithPingTimeout(c *gin.Context, slotType 
 			}
 
 		case <-pingCh:
+			if !service.APIKeyGroupFailoverFromContext(c.Request.Context()).BeginHeartbeat() {
+				continue
+			}
 			// Send ping to keep connection alive
 			if !*streamStarted {
 				c.Header("Content-Type", "text/event-stream")
