@@ -29,7 +29,7 @@ func (r *userRepository) GiftRows(ctx context.Context, uid int64) ([]service.Gif
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []service.GiftRow{}
 	for rows.Next() {
 		var x service.GiftRow
@@ -47,7 +47,7 @@ func (r *userRepository) GiftCandidates(ctx context.Context) ([]service.GiftCand
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []service.GiftCandidate{}
 	for rows.Next() {
 		var x service.GiftCandidate
@@ -68,7 +68,7 @@ func (r *userRepository) giftTx(ctx context.Context) (*sql.Tx, error) {
 		return nil, err
 	}
 	if _, err = tx.ExecContext(ctx, "SET LOCAL lock_timeout='3s'"); err != nil {
-		tx.Rollback()
+		_ = tx.Rollback()
 		return nil, err
 	}
 	return tx, nil
@@ -78,7 +78,7 @@ func (r *userRepository) IssueGifts(ctx context.Context, actor int64, in service
 	if err != nil {
 		return false, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,1729))", in.Batch); err != nil {
 		return false, err
 	}
@@ -137,7 +137,7 @@ func (r *userRepository) giftIDs(ctx context.Context, q string) ([]int64, error)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []int64
 	for rows.Next() {
 		var id int64
@@ -163,7 +163,7 @@ func (r *userRepository) CloseGift(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var uid int64
 	var amount, balance, spent decimal.Decimal
 	var start, end time.Time
