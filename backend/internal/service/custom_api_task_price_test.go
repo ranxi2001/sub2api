@@ -42,6 +42,11 @@ func TestCustomAPIFormulaSnapshotAndBalance(t *testing.T) {
 	key := &APIKey{GroupID: &gid, Group: &Group{ID: gid, RateMultiplier: 2}, User: &User{ID: 10}}
 	task := CustomAPITask{ID: 42, API: "video", GroupID: &gid, Model: "cinema", CreatedAt: time.Now(), Data: CustomAPITaskData{Meter: m}}
 	require.NoError(t, gateway.CaptureCustomTaskPricing(ctx, &task, key, &Account{}, nil, nil))
+	gateway.usageBillingRepo = &customTaskUsageLedger{}
+	hold, err := gateway.QuoteCustomTaskHold(ctx, &task, key, nil, 0, 0)
+	require.NoError(t, err)
+	require.NotNil(t, hold)
+	require.InDelta(t, 8.4, hold.Amount, 1e-10, "reserve only the submitted three seconds at 7 CNY/USD and 2x")
 	raw, err := json.Marshal(task.Data)
 	require.NoError(t, err)
 	task.Data = CustomAPITaskData{}
