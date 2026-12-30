@@ -29,6 +29,11 @@ func TestPlazaPerformanceMetricsContract(t *testing.T) {
 	body, err := json.Marshal(window.Summary())
 	require.NoError(t, err)
 	require.JSONEq(t, `{"success_rate":100,"avg_ttft_ms":null,"avg_latency_ms":2000,"output_tokens_per_second":42.5}`, string(body))
+func TestGiftAPIContracts(t *testing.T) {
+	// The member projection never exposes the operator or recipient directory.
+	payload, err := json.Marshal(service.GiftPanel{Rows: []service.GiftRow{{ID: -2, UserID: 2, Kind: "compensation", Label: "migration", Amount: "100", Spent: "11", Left: "89", Reclaimed: "0"}}})
+	require.NoError(t, err)
+	require.JSONEq(t, `{"now":"0001-01-01T00:00:00Z","rows":[{"id":-2,"user_id":2,"label":"migration","kind":"compensation","amount":"100","issued_at":"0001-01-01T00:00:00Z","expires_at":null,"closed_at":null,"used":"11","remaining":"89","reclaimed":"0"}]}`, string(payload))
 }
 
 func TestAPIContracts(t *testing.T) {

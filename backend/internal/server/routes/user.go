@@ -46,6 +46,7 @@ func RegisterUserRoutes(
 		user := authenticated.Group("/user")
 		{
 			user.GET("/profile", h.User.GetProfile)
+			user.GET("/gift-credits", h.User.MyGifts)
 			user.GET("/auto-credit", h.User.GetMyAutoCredit)
 			if h.Admin != nil && h.Admin.Setting != nil {
 				user.GET("/key-risks", h.Admin.Setting.GetMyKeyRisks)

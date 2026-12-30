@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import RedeemView from '../RedeemView.vue'
+vi.mock('@/components/gifts/MyGifts.vue', () => ({ default: { template: '<div />' } }))
 const { refreshLottery } = vi.hoisted(() => ({ refreshLottery: vi.fn() }))
 vi.mock('@/components/user/UserAutoCredit.vue', () => ({ default: { template: '<div data-testid="auto-credit-stub" />' } }))
 
