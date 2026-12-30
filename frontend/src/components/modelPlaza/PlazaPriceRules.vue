@@ -2,7 +2,7 @@
   <section class="my-4 space-y-3 rounded-xl border border-gray-200 px-4 py-3 text-sm dark:border-dark-700" data-plaza-rules>
     <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <h4 class="font-semibold">{{ r('title') }}</h4>
-      <span class="muted">{{ t('modelPlaza.catalog.unscaled') }}</span>
+      <span class="muted">{{ rate == null ? t('modelPlaza.catalog.unscaled') : t('modelPlaza.catalog.sitePrice') }}<template v-if="native"> · {{ native }}</template></span>
       <span v-if="usesClock" class="muted">{{ t('modelPlaza.rules.timezone', { zone: rules.timezone }) }}</span>
     </div>
     <div v-if="rules.tiers?.length" class="space-y-1.5">
@@ -37,9 +37,9 @@
             <span v-if="rule.active" class="ml-2 inline-block whitespace-nowrap rounded bg-emerald-50 px-1.5 py-0.5 text-xs text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-200">{{ r('active') }}</span>
             <span v-if="rule.included" class="muted ml-2">{{ r('included') }}</span>
           </span>
-          <span class="shrink-0 font-mono tabular-nums">{{ adjustmentEffect(rule, priceDisplay, t) }}</span>
+          <span class="shrink-0 font-mono tabular-nums">{{ adjustmentEffect(rule, priceDisplay, t, rate, native) }}</span>
         </li>
-        <li v-if="rules.min_charge != null" class="py-1.5">{{ t('modelPlaza.rules.minCharge', { amount: formatPlazaPrice(rules.min_charge, 1, 'credit', priceDisplay) }) }}</li>
+        <li v-if="rules.min_charge != null" class="py-1.5">{{ t('modelPlaza.rules.minCharge', { amount: money(rules.min_charge, 1) }) }}</li>
       </ul>
       <p v-if="rules.combine === 'first' && (rules.adjustments?.length ?? 0) > 1" class="muted mt-1">{{ r('firstOnly') }}</p>
     </div>
@@ -51,10 +51,10 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { PlazaModel, PlazaPriceRules } from '@/api/modelPlaza'
 import { describeConditions } from '@/utils/priceRules'
-import { formatPlazaPrice, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
+import { formatPlazaNativePrice, formatPlazaPrice, type PlazaCurrency, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
 import { adjustmentEffect } from './plazaCatalog'
 
-const props = defineProps<{ rules: PlazaPriceRules; priceDisplay?: PlazaPriceDisplay; scale: number; unit?: PlazaModel['price_unit'] }>()
+const props = defineProps<{ rules: PlazaPriceRules; priceDisplay?: PlazaPriceDisplay; scale: number; unit?: PlazaModel['price_unit']; native?: PlazaCurrency; rate?: number }>()
 const { t, locale } = useI18n()
 const r = (key: string) => t('modelPlaza.rules.' + key)
 const general: Record<string, string> = {
@@ -75,8 +75,11 @@ const tierRows = computed(() => [
   ...(props.rules.tiers ?? []).map(tier => ({ name: tier.name, when: describeConditions(tier.when, t, locale.value), prices: tier.prices })),
   { name: r('base'), when: '', prices: props.rules.base }
 ])
+const money = (value: number, scale: number) => props.native
+  ? formatPlazaNativePrice(value, scale, props.native)
+  : formatPlazaPrice(value * (props.rate ?? 1), scale, 'credit', props.priceDisplay)
 const price = (prices: Record<string, number>, key: string) =>
-  formatPlazaPrice(prices[key] ?? prices[general[key]] ?? 0, key === 'per_request' ? 1 : props.scale, 'credit', props.priceDisplay)
+  money(prices[key] ?? prices[general[key]] ?? 0, key === 'per_request' ? 1 : props.scale)
 const usesClock = computed(() => [...(props.rules.tiers ?? []), ...(props.rules.adjustments ?? [])]
   .some(rule => rule.when?.some(item => ['time', 'date', 'weekday'].includes(item.field))))
 </script>

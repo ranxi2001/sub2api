@@ -275,9 +275,9 @@ const profitOperationsBase = `WITH ` + profitOperationsCohort + `, event_rows AS
 ), scoped AS (
  SELECT * FROM event_rows WHERE ($11::bigint=0 OR explicit_channel_id=$11) AND ($4='' OR upstream_key=$4)
 ), bases AS (
- SELECT *,CASE WHEN cost_base>=0 AND cost_base<'Infinity'::numeric AND multiplier>=0 AND multiplier<'Infinity'::numeric THEN COALESCE(free_tier_quote,cost_base)*multiplier END AS estimated,
- CASE WHEN total_cost>=0 AND total_cost<'Infinity'::numeric THEN total_cost END AS standard,
- CASE WHEN actual_cost>=0 AND actual_cost<'Infinity'::numeric THEN actual_cost END AS income,
+ SELECT *,CASE WHEN NOT $19::bool AND cost_base>=0 AND cost_base<'Infinity'::numeric AND multiplier>=0 AND multiplier<'Infinity'::numeric THEN COALESCE(free_tier_quote,cost_base)*multiplier END AS estimated,
+ CASE WHEN NOT $19::bool AND total_cost>=0 AND total_cost<'Infinity'::numeric THEN total_cost END AS standard,
+ CASE WHEN NOT $19::bool AND actual_cost>=0 AND actual_cost<'Infinity'::numeric THEN actual_cost END AS income,
  CASE WHEN stream AND first_token_ms>0 AND (actual_cost>0 OR total_cost>0 OR account_stats_cost>0 OR input_tokens>0 OR output_tokens>0 OR cache_read_tokens>0 OR cache_creation_tokens>0) THEN first_token_ms END AS ttft,
  CASE WHEN duration_ms>0 AND (actual_cost>0 OR total_cost>0 OR account_stats_cost>0 OR input_tokens>0 OR output_tokens>0 OR cache_read_tokens>0 OR cache_creation_tokens>0) THEN duration_ms END AS measured_duration
  FROM scoped
@@ -287,7 +287,7 @@ const profitOperationsBase = `WITH ` + profitOperationsCohort + `, event_rows AS
 ), priced AS MATERIALIZED (
  SELECT bases.*,mixed.provider_id IS NOT NULL AS mixed_usd_rate,
  CASE WHEN bases.provider_id IS NULL OR mixed.provider_id IS NOT NULL THEN estimated END AS effective_cost,
- CASE WHEN mixed.provider_id IS NULL THEN
+ CASE WHEN NOT $19::bool AND mixed.provider_id IS NULL THEN
    CASE WHEN provider_site_type='newapi' AND wallet_currency='USD' AND NOT apply_usd_rate THEN wallet_spend/7.0
         ELSE wallet_spend END END AS settled_spend
  FROM bases LEFT JOIN mixed_wallets mixed ON mixed.provider_id=bases.provider_id
@@ -321,9 +321,9 @@ var profitOperationsAggregate = `count(*) AS requests,
  CASE WHEN count(*)=0 THEN 0 WHEN count(effective_cost)=count(*) THEN sum(effective_cost) END AS upstream_cost,
  CASE WHEN count(*)=0 THEN 0 WHEN count(effective_cost)=count(*) AND count(income)=count(*) THEN sum(income)-sum(effective_cost) END AS gross_profit,
  CASE WHEN count(effective_cost)=count(*) AND count(income)=count(*) AND sum(income)>0 THEN (sum(income)-sum(effective_cost))/sum(income) END AS gross_margin,
- count(upstream_reported) AS reported_usage_requests,sum(upstream_reported) AS reported_usage_cost,
- count(upstream_debit) AS reconciled_requests,sum(upstream_debit) AS covered_reconciled_cost,
- CASE WHEN count(upstream_debit)=count(*) THEN sum(upstream_debit) END AS reconciled_cost,
+ count(upstream_reported) AS reported_usage_requests,CASE WHEN NOT $19::bool THEN sum(upstream_reported) END AS reported_usage_cost,
+ count(upstream_debit) AS reconciled_requests,CASE WHEN NOT $19::bool THEN sum(upstream_debit) END AS covered_reconciled_cost,
+ CASE WHEN NOT $19::bool AND count(upstream_debit)=count(*) THEN sum(upstream_debit) END AS reconciled_cost,
  CASE WHEN count(upstream_debit)=count(*) AND count(income)=count(*) THEN sum(income)-sum(upstream_debit) END AS reconciled_profit,
  count(*) FILTER(WHERE attribution IN ('current_config','historical_channel','legacy_channel_estimate','provider_url')) AS attributed_requests,
  count(*) FILTER(WHERE attribution NOT IN ('current_config','historical_channel','legacy_channel_estimate','provider_url')) AS unknown_upstream_requests,
@@ -359,8 +359,12 @@ func (r *channelRepository) ReadProfitOperations(ctx context.Context, f service.
 	if _, err := tx.ExecContext(ctx, `SET LOCAL work_mem = '256MB'`); err != nil {
 		return nil, err
 	}
+	currencyUnknown, err := profitWindowCurrencyUnknown(ctx, tx, f.Until)
+	if err != nil {
+		return nil, err
+	}
 	if f.AccountUsage {
-		return readAccountUsageProfit(ctx, tx, f)
+		return readAccountUsageProfit(ctx, tx, f, currencyUnknown)
 	}
 	raw, err := profitOperationsAccounts(ctx, tx, f)
 	if err != nil {
@@ -390,8 +394,8 @@ func (r *channelRepository) ReadProfitOperations(ctx context.Context, f service.
 	subset := f.AccountID != 0 || f.GroupID != 0 || strings.TrimSpace(f.Model) != ""
 	upstreamDimension := f.Dimension == "upstream"
 	// $14 summary may use the window wallet, $15 subset, $16 rows may show it,
-	// $17 upstream dimension, $18 this window is the consumption day (today card fallback and wallet_today label).
-	queryArgs := append(append([]any{}, args...), dayStart, dayEnd, !subset, subset, !subset && upstreamDimension, upstreamDimension, windowIsToday)
+	// $17 upstream dimension, $18 consumption day, $19 settlement currency unverified.
+	queryArgs := append(append([]any{}, args...), dayStart, dayEnd, !subset, subset, !subset && upstreamDimension, upstreamDimension, windowIsToday, currencyUnknown)
 	syncFrom := ""
 	billJoin := ""
 	billField := ""
@@ -410,7 +414,7 @@ func (r *channelRepository) ReadProfitOperations(ctx context.Context, f service.
 	}
 	// A missing wallet stays unavailable. wallet_not_split is only for a usable
 	// window amount that must not be divided across account or model rows.
-	costSource := `CASE WHEN g.supplier_requests=0 THEN 'estimate' WHEN g.mixed_usd_rate_requests=g.supplier_requests THEN 'estimate_mixed_usd_rate' WHEN NOT g.wallet_usd_ok AND NOT g.wallet_other_currency THEN 'wallet_unavailable' WHEN $16::bool AND g.wallet_usd_ok AND $18::bool THEN 'wallet_today' WHEN $16::bool AND g.wallet_usd_ok THEN 'wallet_window' WHEN $16::bool AND g.wallet_other_currency THEN 'wallet_currency' WHEN NOT $16::bool AND ($15::bool OR NOT $17::bool) THEN 'wallet_not_split' ELSE 'wallet_unavailable' END`
+	costSource := `CASE WHEN $19::bool THEN 'settlement_currency_unknown' WHEN g.supplier_requests=0 THEN 'estimate' WHEN g.mixed_usd_rate_requests=g.supplier_requests THEN 'estimate_mixed_usd_rate' WHEN NOT g.wallet_usd_ok AND NOT g.wallet_other_currency THEN 'wallet_unavailable' WHEN $16::bool AND g.wallet_usd_ok AND $18::bool THEN 'wallet_today' WHEN $16::bool AND g.wallet_usd_ok THEN 'wallet_window' WHEN $16::bool AND g.wallet_other_currency THEN 'wallet_currency' WHEN NOT $16::bool AND ($15::bool OR NOT $17::bool) THEN 'wallet_not_split' ELSE 'wallet_unavailable' END`
 	// Sort and direction are strictly validated before SQL construction.
 	// Rank after the wallet override so upstream_cost sorts by the displayed amount.
 	rowInner := `SELECT (to_jsonb(g) || jsonb_build_object(
@@ -428,7 +432,7 @@ func (r *channelRepository) ReadProfitOperations(ctx context.Context, f service.
  SELECT COALESCE(explicit_channel_id,0) AS roll_channel,count(*) AS requests,count(provider_id) FILTER (WHERE NOT mixed_usd_rate) AS supplier_requests,count(effective_cost) AS estimate_rows,sum(effective_cost) AS estimate_sum` + profitWalletColumns + ` FROM priced GROUP BY COALESCE(explicit_channel_id,0)), wallet_total AS (
  SELECT COALESCE(sum(requests),0) AS requests,COALESCE(bool_or(supplier_requests>0 AND NOT wallet_usd_ok),false) AS blocked,COALESCE(bool_or(supplier_requests>0 AND wallet_other_currency),false) AS other_currency,COALESCE(bool_or(supplier_requests=0 AND estimate_rows IS DISTINCT FROM requests),false) AS estimate_incomplete,COALESCE(sum(wallet_spend) FILTER (WHERE supplier_requests>0 AND wallet_usd_ok),0) AS wallet_sum,COALESCE(sum(estimate_sum) FILTER (WHERE supplier_requests=0 AND estimate_rows=requests),0) AS estimate_sum FROM channel_roll)
  SELECT jsonb_build_object('summary',(SELECT to_jsonb(s) || jsonb_build_object(
- 'cost_source',to_jsonb(CASE WHEN COALESCE(s.supplier_requests,0)=0 THEN 'estimate' WHEN s.mixed_usd_rate_requests=s.supplier_requests THEN 'estimate_mixed_usd_rate' WHEN w.blocked AND w.other_currency THEN 'wallet_currency' WHEN w.blocked OR w.estimate_incomplete THEN 'wallet_unavailable' WHEN $15::bool THEN 'wallet_not_split' WHEN s.mixed_usd_rate_requests>0 OR s.supplier_requests<s.requests THEN 'mixed' WHEN $18::bool THEN 'wallet_today' ELSE 'wallet_window' END),
+ 'cost_source',to_jsonb(CASE WHEN $19::bool THEN 'settlement_currency_unknown' WHEN COALESCE(s.supplier_requests,0)=0 THEN 'estimate' WHEN s.mixed_usd_rate_requests=s.supplier_requests THEN 'estimate_mixed_usd_rate' WHEN w.blocked AND w.other_currency THEN 'wallet_currency' WHEN w.blocked OR w.estimate_incomplete THEN 'wallet_unavailable' WHEN $15::bool THEN 'wallet_not_split' WHEN s.mixed_usd_rate_requests>0 OR s.supplier_requests<s.requests THEN 'mixed' WHEN $18::bool THEN 'wallet_today' ELSE 'wallet_window' END),
  'wallet_basis',to_jsonb(CASE WHEN $18::bool THEN 'wallet_today' ELSE 'wallet_window' END),
  'upstream_cost',CASE WHEN $14::bool AND NOT $15::bool THEN CASE WHEN w.requests=0 THEN to_jsonb(0::numeric) WHEN w.blocked OR w.estimate_incomplete THEN 'null'::jsonb ELSE to_jsonb(w.wallet_sum+w.estimate_sum) END ELSE to_jsonb(s.upstream_cost) END,
  'gross_profit',CASE WHEN $14::bool AND NOT $15::bool THEN CASE WHEN w.requests=0 THEN to_jsonb(0::numeric) WHEN NOT (w.blocked OR w.estimate_incomplete) AND s.request_income IS NOT NULL THEN to_jsonb(s.request_income-(w.wallet_sum+w.estimate_sum)) ELSE 'null'::jsonb END ELSE to_jsonb(s.gross_profit) END,
@@ -452,6 +456,9 @@ func (r *channelRepository) ReadProfitOperations(ctx context.Context, f service.
  'standard_source','persisted usage_logs.total_cost; historical model/cache/per-request pricing is not recalculated',
  'account_rate_multiplier_used',false,'error_rate',NULL)`
 	out := &service.ProfitOperationsSnapshot{UpstreamOperationsSnapshot: service.UpstreamOperationsSnapshot{Scope: f, QueriedAt: time.Now().UTC(), Attribution: "historical_channel_then_current_provider_url; manual_unlink_falls_back_to_unique_site; oauth_uses_provider_binding; supplier_uses_window_spend; unbound_uses_estimates"}, Currency: "USD billing units; bound cost uses the window wallet currency and only USD is subtracted"}
+	if currencyUnknown {
+		out.Currency = profitUnverifiedCurrency
+	}
 	if err = tx.QueryRowContext(ctx, query, queryArgs...).Scan(&out.Usage); err != nil {
 		return nil, fmt.Errorf("read upstream usage: %w", err)
 	}

@@ -235,6 +235,7 @@ export interface LoginAgreementDocument {
 export type ModelPlazaMode = 'v1' | 'v2'
 
 export interface PublicSettings {
+  billing_settlement_currency?: 'USD' | 'CNY'
  teams_enabled?:boolean
  subsites_enabled?:boolean
  subsite_id?:number|null

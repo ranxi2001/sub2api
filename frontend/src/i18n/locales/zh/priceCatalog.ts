@@ -1,4 +1,9 @@
+import workbench from './priceCatalogWorkbench'
+import editorWorkspace from './priceCatalogEditor'
+
 export default {
+  workbench,
+  editorWorkspace,
   title: '全局模型配置',
   desc: '管理模型广场展示资料、基础价格和扩展计费规则。',
   catalog: '模型列表',
@@ -147,7 +152,7 @@ export default {
   audioOutput: '音频输出',
   storagePerHour: '存储（每小时）',
   timeZone: 'IANA 时区',
-  expression: '价格表达式（账本币种）',
+  expression: '价格表达式（原价币种）',
   expressionHelp: 'base 是按量小计，ctx 是含缓存的全部输入，out 是全部输出，单位都是 Token。结果是整个请求的金额，存储费单独计算。请求没有的参数按 0 处理。',
   peakTemplate: '填入峰谷示例',
   quoteTitle: '试算与校验',
@@ -165,7 +170,7 @@ export default {
   write30m: '缓存写入 30 分钟',
   write12h: '缓存写入 12 小时',
   otherCacheWrite: 'cc 仅指未细分的其他缓存写入。',
-  ledgerCurrency: '模型账本币种',
+  ledgerCurrency: '原价币种',
   profileAndPricing: '资料与计费',
   tokenUnit: '每百万 Token',
   requestUnit: '次',
@@ -208,8 +213,8 @@ export default {
     sample: '载入分档示例',
     apply: '替换公式草稿',
     undo: '撤销导入',
-    currency: '此模型使用人民币账本。确认源公式已用人民币定价后才可导入，金额保持原值，无自动换汇。',
-    confirmCny: '我确认源公式中的金额已是人民币账本单价。',
+    currency: '此模型的原价币种为人民币。确认源公式已用人民币定价后才可导入。导入保持原值，结算按站点汇率设置。',
+    confirmCny: '我确认源公式中的金额已按人民币定价。',
     timezone: '公式中的时钟函数须与价卡的 IANA 时区一致。使用 hour("UTC") 或 weekday("UTC") 时，请将上方时区设为 UTC。',
     rules: '含有请求倍率规则，无法整条转换。请在规则编辑器中配置这些条件。',
     size: '公式过长或嵌套过深，请先简化。原草稿未变动。',

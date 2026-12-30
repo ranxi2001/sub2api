@@ -11,6 +11,7 @@
         <p>{{ t(error) }} <span v-if="stats">{{ t('dashboard.retainedSnapshot') }}</span></p>
         <button class="btn btn-secondary" :disabled="loading" @click="refresh(true)">{{ t('dashboard.retryLoad') }}</button>
       </div>
+      <p v-if="appStore.cachedPublicSettings?.billing_settlement_currency === 'CNY'" class="text-sm text-gray-500">{{ t('usage.historyCurrencyUnknown') }}</p>
       <UserDashboardStats v-if="stats" :stats="stats" :balance="user?.balance || 0" :is-simple="authStore.isSimpleMode" :platform-quotas="quotas" />
       <div v-if="quotaError" role="alert" class="card flex flex-wrap items-center justify-between gap-3 p-4" data-testid="quota-error">
         <p>{{ t('dashboard.quotaLoadError') }}</p>
@@ -46,6 +47,7 @@ import MyGifts from '@/components/gifts/MyGifts.vue'
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
+import { useAppStore } from '@/stores/app'
 import { usageAPI } from '@/api/usage'
 import { getMyPlatformQuotas } from '@/api/user'
 import { useCustomerSummary } from '@/composables/useCustomerSummary'
@@ -61,6 +63,7 @@ import UserDashboardQuickActions from '@/components/user/dashboard/UserDashboard
 
 const { t } = useI18n()
 const authStore = useAuthStore()
+const appStore = useAppStore()
 const user = computed(() => authStore.user)
 const { stats, loading, error, refresh } = useCustomerSummary()
 const rankExpanded = ref(false)

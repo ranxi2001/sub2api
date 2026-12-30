@@ -48,7 +48,7 @@ func (r *BatchImageModelPricingResolver) BatchImageUnitPrice(ctx context.Context
 		}
 	case BillingModeToken:
 		if resolved.BasePricing != nil && (resolved.BasePricing.ImageOutputPriceExplicit || resolved.BasePricing.ImageOutputPricePerToken > 0) {
-			return resolved.BasePricing.ImageOutputPricePerToken, nil
+			return r.Resolver.billingService.SettlePrice(ctx, resolved.BasePricing.ImageOutputPricePerToken, resolved.BasePricing.OriginalCurrency()), nil
 		}
 	}
 	return 0, ErrBatchImageSettlementPricingMissing
@@ -305,7 +305,8 @@ func (s *BatchImageSettlementService) settlementUnitPrice(ctx context.Context, j
 		}
 		return job.BillableUnitPrice, nil
 	}
-	unitPrice, err := s.Pricing.BatchImageUnitPrice(ctx, job)
+	// Legacy jobs did not snapshot a unit price and already hold a legacy-unit amount.
+	unitPrice, err := s.Pricing.BatchImageUnitPrice(withBillingSettlement(ctx, BillingSettlementConfig{Currency: "USD"}), job)
 	if err != nil {
 		return 0, err
 	}

@@ -39,7 +39,8 @@ type ResolvedPricing struct {
 	SupportsCacheBreakdown bool
 
 	// 渠道定价原始配置（用于区间模式下获取 ImageOutputPrice）
-	channelPricing *ChannelModelPricing
+	channelPricing     *ChannelModelPricing
+	catalogBasePricing *ModelPricing // Inherited rates before explicit wallet-unit overrides.
 
 	longContextPricingEnabled bool
 }
@@ -330,6 +331,7 @@ func intervalHasConcreteTokenRate(iv *PricingInterval) bool {
 
 // applyTokenOverrides 应用 token 模式的渠道覆盖
 func (r *ModelPricingResolver) applyTokenOverrides(chPricing *ChannelModelPricing, resolved *ResolvedPricing) {
+	resolved.catalogBasePricing = resolved.BasePricing
 	if chPricing.CacheWrite1hPrice != nil {
 		resolved.SupportsCacheBreakdown = true
 	}

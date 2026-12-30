@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
 )
 
@@ -49,29 +48,46 @@ func plazaHostedClaudeAlias(key plazaModelKey) bool {
 		strings.Contains(strings.ToLower(key.name), "claude")
 }
 
-func (s *ModelPlazaService) plazaDefaultPrice(g *Group, key plazaModelKey, memo plazaDefaultPrices) *ChannelModelPricing {
+func (s *ModelPlazaService) plazaDefaultPrice(ctx context.Context, g *Group, key plazaModelKey, memo plazaDefaultPrices) *ChannelModelPricing {
 	if plazaHostedClaudeAlias(key) {
 		return nil
 	}
-	if video := s.plazaVideoDefault(g, key); video != nil {
+	if video := s.plazaVideoDefault(ctx, g, key); video != nil {
 		return video
 	}
-	if price, found := memo[key.name]; found {
-		return price
+	price, found := memo[key.name]
+	if !found {
+		price = s.lookupPlazaDefaultPrice(key.name)
+		memo[key.name] = price
 	}
-	price := s.lookupPlazaDefaultPrice(key.name)
-	memo[key.name] = price
+	if price != nil && price.BillingMode == BillingModeImage && s.billingService != nil {
+		return plazaMediaPrice(BillingModeImage, []string{ImageBillingSize1K, ImageBillingSize2K, ImageBillingSize4K}, func(label string) float64 {
+			return s.billingService.getSettledImageUnitPrice(ctx, key.name, label, nil)
+		})
+	}
+	if price != nil && price.BillingMode == BillingModeToken && s.billingService.BillingSettlement(ctx).Currency == "CNY" {
+		factor := s.billingService.SettlePrice(ctx, 1, s.billingService.CatalogPriceCurrency(key.name))
+		if factor != 1 {
+			settled := price.Clone()
+			scalePlazaCard(&settled, factor)
+			return &settled
+		}
+	}
 	return price
 }
 
-func (s *ModelPlazaService) plazaVideoDefault(g *Group, key plazaModelKey) *ChannelModelPricing {
+func (s *ModelPlazaService) plazaVideoDefault(ctx context.Context, g *Group, key plazaModelKey) *ChannelModelPricing {
 	if key.platform == PlatformGrok && s.billingService != nil && strings.Contains(key.name, "video") {
 		switch xai.DefaultModelMapping()[key.name] {
 		case xai.DefaultImagineVideoModel, xai.DefaultImagineVideo15Model:
 			model := xai.CanonicalImagineVideoModel(key.name)
 			cfg := g.VideoPriceConfig()
 			return plazaMediaPrice(BillingModeVideo, []string{VideoBillingResolution480P, VideoBillingResolution720P, VideoBillingResolution1080P}, func(label string) float64 {
-				return s.billingService.getVideoUnitPrice(model, label, cfg)
+				// Without a group, this is the original vendor price, not a wallet quote.
+				if g == nil {
+					return s.billingService.getVideoUnitPrice(model, label, nil)
+				}
+				return s.billingService.getSettledVideoUnitPrice(ctx, model, label, cfg)
 			})
 		}
 	}
@@ -124,20 +140,24 @@ func plazaMediaPrice(mode BillingMode, labels []string, price func(string) float
 	return card
 }
 
-// FillVisibleDefaultPricing runs after group visibility is known. A request
-// caches both hits and misses by public model and platform. No mapped name,
-// group multiplier or channel rule enters this independent price lookup.
+// FillVisibleDefaultPricing fills public catalog prices after model visibility
+// is known. No mapped name, group multiplier or channel rule enters this lookup.
 func (s *ModelPlazaService) FillVisibleDefaultPricing(ctx context.Context, groups []PlazaGroup, denied map[int64][]string) {
+	s.fillVisibleOriginalPricing(ctx, groups, denied, false)
+}
+
+// FillVisibleTariffPricing adds the original dynamic tariffs to the classic view.
+func (s *ModelPlazaService) FillVisibleTariffPricing(ctx context.Context, groups []PlazaGroup, denied map[int64][]string) {
+	s.fillVisibleOriginalPricing(ctx, groups, denied, true)
+}
+
+func (s *ModelPlazaService) fillVisibleOriginalPricing(ctx context.Context, groups []PlazaGroup, denied map[int64][]string, dynamicOnly bool) {
 	if s == nil || s.billingService == nil {
 		return
 	}
-	type quote struct {
-		rates   *PlazaTokenRates
-		pricing *ChannelModelPricing
-		basis   ContextPricingBasis
-	}
-	memo := make(map[plazaModelKey]quote)
-	at := timezone.Now()
+	ctx = s.plazaPricingContext(ctx)
+	at := plazaPricingTime(ctx)
+	memo := make(map[plazaModelKey]plazaOriginalPrice)
 	resolver := NewModelPricingResolver(nil, s.billingService)
 	for _, group := range groups {
 		if ctx.Err() != nil {
@@ -151,39 +171,76 @@ func (s *ModelPlazaService) FillVisibleDefaultPricing(ctx context.Context, group
 			key := plazaModelKey{platform: m.Platform, name: m.Name}
 			q, ok := memo[key]
 			if !ok {
-				q.pricing, q.basis = s.publicDefaultPricing(key, resolver, at)
-				if q.pricing != nil && q.pricing.BillingMode == BillingModeToken {
-					q.rates = publicTokenRates(s.pricingService.GetIdentifiedModelPricing(key.name))
-				}
+				q = s.plazaOriginalPricing(key, resolver, at, dynamicOnly)
 				memo[key] = q
 			}
 			m.DefaultPricing, m.DefaultLongContextBasis, m.DefaultTokenRates = q.pricing, q.basis, q.rates
+			m.DefaultPriceRules, m.DefaultExpressionPricing = q.rules, q.expression
+			m.DefaultPriceCurrency, m.DefaultPriceUnit = q.currency, q.unit
 		}
 	}
 }
 
-func (s *ModelPlazaService) publicDefaultPricing(key plazaModelKey, resolver *ModelPricingResolver, at time.Time) (*ChannelModelPricing, ContextPricingBasis) {
+type plazaOriginalPrice struct {
+	rates      *PlazaTokenRates
+	pricing    *ChannelModelPricing
+	basis      ContextPricingBasis
+	rules      *PlazaPriceRules
+	expression *PlazaExpressionPricing
+	currency   string
+	unit       string
+}
+
+func (s *ModelPlazaService) plazaOriginalPricing(key plazaModelKey, resolver *ModelPricingResolver, at time.Time, dynamicOnly bool) plazaOriginalPrice {
+	var q plazaOriginalPrice
 	if plazaHostedClaudeAlias(key) {
-		return nil, ""
+		return q
 	}
+	card := s.pricingService.GetIdentifiedModelPricing(key.name)
+	if card != nil && card.operatorRule != nil && card.operatorRule.err == nil {
+		rule := card.operatorRule
+		switch rule.tariff.Mode {
+		case "rules":
+			q.rules = rule.publicRules(card.basePricing(), at)
+		case "expression":
+			q.expression = rule.publicExpression(card.basePricing(), at)
+		}
+		q.unit = rule.tariff.Unit
+	}
+	if dynamicOnly && q.rules == nil && q.expression == nil {
+		return plazaOriginalPrice{}
+	}
+	q.pricing, q.basis, q.currency = s.publicDefaultPricing(key, resolver, at)
+	if q.pricing != nil && q.pricing.BillingMode == BillingModeToken {
+		q.rates = publicTokenRates(card)
+	}
+	return q
+}
+
+func (s *ModelPlazaService) publicDefaultPricing(key plazaModelKey, resolver *ModelPricingResolver, at time.Time) (*ChannelModelPricing, ContextPricingBasis, string) {
 	name := strings.ToLower(strings.TrimSpace(key.name))
 	// Keep the media schedule in sync with ordinary group quotes. Token
 	// defaults below are independent of all group and channel overrides.
-	if video := s.plazaVideoDefault(nil, key); video != nil {
-		return video, ""
+	if video := s.plazaVideoDefault(context.Background(), nil, key); video != nil {
+		return video, "", "USD"
 	}
 	catalog := s.pricingService.GetIdentifiedModelPricing(name)
 	if catalog != nil && catalog.operatorRule != nil {
+		if catalog.operatorRule.err != nil {
+			return nil, "", ""
+		}
 		switch catalog.operatorRule.tariff.Mode {
 		case "expression":
-			return nil, ""
+			return nil, "", catalog.OriginalCurrency()
 		case "rules":
-			return catalog.operatorRule.displayPrices(catalog.basePricing())
+			card, basis := catalog.operatorRule.displayPrices(catalog.basePricing())
+			return card, basis, catalog.OriginalCurrency()
 		}
-		return catalogDisplayCard(catalog), ""
+		return catalogDisplayCard(catalog), "", catalog.OriginalCurrency()
 	}
 	if image := s.plazaImageDefault(name, catalog); image != nil {
-		return image, ""
+		_, currency := s.billingService.defaultImageUnitPrice(name, ImageBillingSize1K)
+		return image, "", currency
 	}
 
 	// Never re-enter fuzzy family matching after identifying a public ID.
@@ -204,29 +261,33 @@ func (s *ModelPlazaService) publicDefaultPricing(key plazaModelKey, resolver *Mo
 	if domestic := billing.domesticFallbackPrices[name]; catalog == nil && domestic != nil && name == strings.ToLower(strings.TrimSpace(key.name)) {
 		price = billing.applyModelSpecificPricingPolicyEx(name, domestic, true, at)
 	} else if err != nil {
-		return nil, ""
+		return nil, "", ""
 	}
 	if price.InputPricePerToken <= 0 && price.OutputPricePerToken <= 0 && price.ImageInputPricePerToken <= 0 && price.ImageOutputPricePerToken <= 0 {
-		return nil, ""
+		return nil, "", ""
 	}
+	currency := catalogOriginalCurrency(price.OriginalCurrency(), price.domesticLedgerModel)
 	resolved := &ResolvedPricing{Mode: BillingModeToken, BasePricing: price, longContextPricingEnabled: true}
-	plan := billing.contextPricingBreakpoints(resolver, resolved, name)
-	schedule, err := probeContextSchedule(plan, resolved, func(tokens UsageTokens) (*CostBreakdown, error) {
-		return billing.computeTokenBreakdown(price, tokens, 1, "", true), nil
-	})
+	schedule, err := billing.plazaOriginalTokenSchedule(resolver, resolved, name)
 	if err != nil || len(schedule.Tiers) == 0 {
-		return nil, ""
+		return nil, "", ""
 	}
 	card := plazaPricingFromSchedule(nil, schedule)
 	card.ImageInputPrice = nonZeroPtr(price.ImageInputPricePerToken)
 	card.ImageOutputPrice = nonZeroPtr(price.ImageOutputPricePerToken)
 	if !channelModelPricingHasExplicitRate(card) {
-		return nil, ""
+		return nil, "", ""
 	}
 	if len(schedule.Tiers) > 1 {
-		return card, schedule.Basis
+		return card, schedule.Basis, currency
 	}
-	return card, ""
+	return card, "", currency
+}
+
+func (s *BillingService) plazaOriginalTokenSchedule(resolver *ModelPricingResolver, resolved *ResolvedPricing, name string) (*ContextPricingSchedule, error) {
+	return probeContextSchedule(s.contextPricingBreakpoints(resolver, resolved, name), resolved, func(tokens UsageTokens) (*CostBreakdown, error) {
+		return s.computeTokenBreakdown(resolved.BasePricing, tokens, 1, "", true), nil
+	})
 }
 
 // Catalog expressions are private. The public mode indicates a variable

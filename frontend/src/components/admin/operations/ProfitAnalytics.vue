@@ -148,6 +148,7 @@ function walletText(m: ProfitMetrics) {
  return t(m.cost_source === 'wallet_window' || m.wallet_basis === 'wallet_window' ? 'profitOps.walletWindow' : 'profitOps.walletToday')
 }
 function sourceLabel(m: ProfitMetrics) {
+ if (m.cost_source === 'settlement_currency_unknown') return t('profitOps.settlementCurrencyUnknown')
  if (m.cost_source === 'procurement_coverage') return t('profitOps.pricedRequests', { known: m.cost_covered_requests, total: m.requests })
  if (m.cost_source === 'account_procurement') return t('profitOps.accountProcurementSource')
  if (m.cost_source === 'account_usage') return t('profitOps.accountUsageCost')
@@ -175,6 +176,7 @@ function tone(metrics: ProfitMetrics, key: Metric) {
  return value > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'
 }
 function formatMetric(m: ProfitMetrics, key: Metric) {
+ if (key !== 'requests' && m.cost_source === 'settlement_currency_unknown') return t('profitOps.amountUnavailable')
  if (isCostMetric(key) && (m.cost_source === 'wallet_unavailable' || m.cost_source === 'wallet_not_split' || m.cost_source === 'wallet_currency')) return t('profitOps.amountUnavailable')
  if (key === 'gross_margin') return m.gross_margin == null || !Number.isFinite(m.gross_margin) ? t('profitOps.unknown') : `${(m.gross_margin * 100).toFixed(2)}%`
  return number(m[key], key === 'requests' ? 0 : 2)

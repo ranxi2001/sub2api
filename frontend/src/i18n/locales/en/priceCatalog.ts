@@ -1,4 +1,9 @@
+import workbench from './priceCatalogWorkbench'
+import editorWorkspace from './priceCatalogEditor'
+
 export default {
+  workbench,
+  editorWorkspace,
   title: 'Global model settings',
   desc: 'Manage model profiles, base prices and advanced billing rules.',
   catalog: 'Model list',
@@ -150,7 +155,7 @@ export default {
   audioOutput: 'Audio output',
   storagePerHour: 'Storage (per hour)',
   timeZone: 'IANA time zone',
-  expression: 'Price expression (ledger currency)',
+  expression: 'Price expression (original currency)',
   expressionHelp: "base is the subtotal at the card's prices. ctx is all input including cache and out is all output, both in tokens. The result is the amount of the whole request, and storage is separate. A parameter that the request does not have counts as 0.",
   peakTemplate: 'Use peak/off-peak example',
   quoteTitle: 'Quote and validate',
@@ -168,7 +173,7 @@ export default {
   write30m: 'Cache write 30 minutes',
   write12h: 'Cache write 12 hours',
   otherCacheWrite: 'cc is only the remaining unbucketed cache write.',
-  ledgerCurrency: 'Model ledger currency',
+  ledgerCurrency: 'Original price currency',
   profileAndPricing: 'Profiles and pricing',
   tokenUnit: 'Per 1M tokens',
   requestUnit: 'request',
@@ -211,8 +216,8 @@ export default {
     sample: 'Load tier example',
     apply: 'Replace draft',
     undo: 'Undo import',
-    currency: 'This model has a CNY ledger. Confirm the source is priced in CNY to import the original amounts. No currency conversion is applied.',
-    confirmCny: 'I confirm that the source amounts are already CNY ledger prices.',
+    currency: 'This model is priced in CNY. Confirm the source amounts are also CNY. Import keeps the original amounts, and settlement follows the site’s exchange-rate settings.',
+    confirmCny: 'I confirm that the original amounts in the formula are priced in CNY.',
     timezone: 'The clock functions must use the price card’s IANA time zone. If the formula uses hour("UTC") or weekday("UTC"), set the time zone to UTC above.',
     rules: 'The expression includes request multipliers. Set up these conditions in the rules editor.',
     size: 'The expression is too long or too deeply nested. Simplify it and try again.',

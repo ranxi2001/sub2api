@@ -25,6 +25,7 @@ type customAPITaskPrice struct {
 	Kind          string                   `json:"kind"`
 	Unit          string                   `json:"unit,omitempty"`
 	Rate          *float64                 `json:"rate"`
+	Settlement    *BillingSettlementConfig `json:"settlement,omitempty"`
 	HasCustomRate bool                     `json:"has_custom_rate,omitempty"`
 	Candidates    []customAPITaskPriceCard `json:"candidates"`
 }
@@ -32,6 +33,7 @@ type customAPITaskPrice struct {
 type customAPITaskPriceCard struct {
 	Model           string                   `json:"model"`
 	Mode            BillingMode              `json:"mode"`
+	Currency        string                   `json:"currency,omitempty"`
 	Base            *ModelPricing            `json:"base,omitempty"`
 	Tariff          *CatalogTariff           `json:"tariff,omitempty"`
 	Tiers           []customAPITaskPriceTier `json:"tiers,omitempty"`
@@ -46,6 +48,14 @@ type customAPITaskPriceTier struct {
 	MaxTokens    *int          `json:"max_tokens,omitempty"`
 	Tokens       *ModelPricing `json:"tokens,omitempty"`
 	RequestPrice float64       `json:"request_price,omitempty"`
+}
+
+func (p *customAPITaskPrice) billingSettlement() BillingSettlementConfig {
+	if p != nil && p.Settlement != nil {
+		return *p.Settlement
+	}
+	// A task accepted before settlement configuration retains its legacy price.
+	return BillingSettlementConfig{Currency: "USD"}
 }
 
 // CaptureCustomTaskPricing resolves prices before the selected account submits
@@ -63,7 +73,9 @@ func (s *OpenAIGatewayService) CaptureCustomTaskPricing(ctx context.Context, tas
 	}
 	base := s.openAICustomerBaseMultiplier(ctx, key, key.User, account)
 	rate, _ := computePeakAwareMultipliers(key, base, task.CreatedAt)
-	p := customAPITaskPrice{Version: customAPITaskPricingVersion, Kind: task.Data.Meter.Kind, Unit: task.Data.Meter.Unit, Rate: &rate}
+	settlement := s.billingService.BillingSettlement(ctx)
+	ctx = withBillingSettlement(ctx, settlement)
+	p := customAPITaskPrice{Version: customAPITaskPricingVersion, Kind: task.Data.Meter.Kind, Unit: task.Data.Meter.Unit, Rate: &rate, Settlement: &settlement}
 	result := CustomAPIResult(task.Model, task.UpstreamModel, task.Data.Meter)
 	_, _, models := s.openAIRecordUsageBillingModels(ctx, account, key, result, customAPITaskChannelUsageFields(task))
 	settings := s.settingService.modelBillingConfigForUsage(ctx)
@@ -104,6 +116,7 @@ func (s *OpenAIGatewayService) freezeCustomTaskPriceCard(ctx context.Context, ke
 			return nil, false
 		}
 		card.Base, card.LongContext = price, true
+		card.Currency = price.OriginalCurrency()
 		if price.operatorRule != nil {
 			card.Tariff = price.operatorRule.tariff
 		}
@@ -114,6 +127,7 @@ func (s *OpenAIGatewayService) freezeCustomTaskPriceCard(ctx context.Context, ke
 		gid = &key.Group.ID
 	}
 	resolved := s.resolver.Resolve(ctx, PricingInput{Model: model, GroupID: gid, Group: key.Group})
+	resolved = s.billingService.settledResolvedPricing(ctx, resolved, s.resolver)
 	configured := resolved.Source == PricingSourceGroup || resolved.Source == PricingSourceChannel
 	card.Mode = resolved.Mode
 	switch resolved.Mode {
@@ -154,6 +168,7 @@ func (s *OpenAIGatewayService) freezeCustomTaskPriceCard(ctx context.Context, ke
 	if card.Base == nil && len(card.Tiers) == 0 {
 		return nil, configured
 	}
+	card.Currency = card.Base.OriginalCurrency()
 	return card, configured
 }
 
@@ -182,7 +197,7 @@ func (p *customAPITaskPrice) cost(ctx context.Context, billing *BillingService, 
 	if p.Version != customAPITaskPricingVersion || p.Rate == nil || !validFrozenCustomAmount(*p.Rate) || billing == nil {
 		return nil, errInvalidCustomAPITaskPrice
 	}
-	input := CostInput{Ctx: ctx, Tokens: tokens, RequestCount: 1, RateMultiplier: *p.Rate, PricingAt: at, Resolver: &ModelPricingResolver{}}
+	input := CostInput{Ctx: withBillingSettlement(ctx, p.billingSettlement()), Tokens: tokens, RequestCount: 1, RateMultiplier: *p.Rate, PricingAt: at, Resolver: &ModelPricingResolver{}}
 	if meter.Kind == CustomAPIPerUnit {
 		input.MeteredUnits, input.UsageUnits = meter.Units, meter.Units
 	}
@@ -242,6 +257,7 @@ func (card customAPITaskPriceCard) cost(billing *BillingService, input CostInput
 			return nil, errInvalidCustomAPITaskPrice
 		}
 		rates := *price
+		rates.sourceCurrency = card.Currency
 		if card.Tariff != nil {
 			rates.operatorRule = card.Tariff.compile()
 		}

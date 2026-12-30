@@ -26,6 +26,7 @@ type catalogCard struct {
 	Tariff  *CatalogTariff  `json:"tariff,omitempty"`
 	LiteLLMModelPricing
 	Source         string `json:"source"`
+	Currency       string `json:"currency,omitempty"`
 	ImageOnly      bool   `json:"image_only,omitempty"`
 	ExplicitWrite  bool   `json:"explicit_write,omitempty"`
 	Domestic       string `json:"domestic,omitempty"`
@@ -41,7 +42,7 @@ func snapshotCard(p *LiteLLMModelPricing) catalogCard {
 	if source == "" {
 		source = "builtin"
 	}
-	c := catalogCard{LiteLLMModelPricing: *p, Source: source, ImageOnly: p.TokenPricingAbsent, ExplicitWrite: p.CacheCreationInputTokenCostExplicit, Domestic: p.domesticLedgerModel, OverrideInput: p.priceOverrides.input, OverrideOutput: p.priceOverrides.output, OverrideRead: p.priceOverrides.cacheRead, Managed: p.managedTokenRates}
+	c := catalogCard{LiteLLMModelPricing: *p, Source: source, Currency: p.sourceCurrency, ImageOnly: p.TokenPricingAbsent, ExplicitWrite: p.CacheCreationInputTokenCostExplicit, Domestic: p.domesticLedgerModel, OverrideInput: p.priceOverrides.input, OverrideOutput: p.priceOverrides.output, OverrideRead: p.priceOverrides.cacheRead, Managed: p.managedTokenRates}
 	// Only the exported representation participates in comparisons and persistence.
 	c.Profile = p.operatorProfile
 	if p.operatorRule != nil {
@@ -49,6 +50,7 @@ func snapshotCard(p *LiteLLMModelPricing) catalogCard {
 	}
 	c.operatorRule, c.operatorProfile = nil, nil
 	c.catalogSource = ""
+	c.sourceCurrency = ""
 	c.ExactModel, c.exactModelPrice = p.exactModelPrice, false
 	c.managedTokenRates = false
 	c.domesticLedgerModel = ""
@@ -60,6 +62,7 @@ func snapshotCard(p *LiteLLMModelPricing) catalogCard {
 func (c catalogCard) price() *LiteLLMModelPricing {
 	p := c.LiteLLMModelPricing
 	p.catalogSource = c.Source
+	p.sourceCurrency = c.Currency
 	p.exactModelPrice = c.ExactModel
 	// A remote catalog can supply prices, never executable rules or presentation metadata.
 	if c.Source == "manual" {
@@ -426,6 +429,7 @@ type CatalogEdit struct {
 	Revision     int64           `json:"revision"`
 	Model        string          `json:"model"`
 	Provider     string          `json:"provider"`
+	Currency     string          `json:"currency"`
 	Input        *float64        `json:"input"`
 	Output       *float64        `json:"output"`
 	Read         *float64        `json:"read"`
@@ -451,7 +455,7 @@ func (s *PricingService) EditPriceCatalog(ctx context.Context, actor int64, edit
 		before.Profile = profile
 	}
 	if edit.ProfileOnly {
-		if !found || edit.Reset || edit.Tariff != nil || edit.ClearTariff || edit.Input != nil || edit.Output != nil || edit.Read != nil || edit.Write != nil || edit.Provider != "" || (edit.Profile != nil) == edit.ClearProfile {
+		if !found || edit.Reset || edit.Tariff != nil || edit.ClearTariff || edit.Input != nil || edit.Output != nil || edit.Read != nil || edit.Write != nil || edit.Provider != "" || edit.Currency != "" || (edit.Profile != nil) == edit.ClearProfile {
 			return invalidCatalog("A display-only edit needs an existing model and either profile or clear_profile, without pricing fields.")
 		}
 		if edit.Profile != nil {
@@ -550,6 +554,9 @@ func (st *catalogState) effectiveCards() catalogCards {
 	return c
 }
 func (b *BillingService) catalogFallback(name string) (catalogCard, bool) {
+	if p := domesticDefaultPricing(name); p != nil {
+		return snapshotCard(p), true
+	}
 	p := b.fallbackPrices[name]
 	if p == nil {
 		return catalogCard{}, false
@@ -691,14 +698,20 @@ func (s *PricingService) PriceCatalog(ctx context.Context, billing *BillingServi
 			cards[n], _ = billing.catalogFallback(n)
 		}
 	}
+	for n := range billing.domesticFallbackPrices {
+		if _, ok := cards[n]; !ok {
+			cards[n], _ = billing.catalogFallback(n)
+		}
+	}
 	rows := make([]catalogRow, 0, len(cards))
 	for n, c := range cards {
+		c.Currency = catalogOriginalCurrency(c.Currency, c.Domestic)
 		if profile := st.Active.Profiles[n]; profile != nil {
 			c.Profile = profile
 		}
 		facts := s.automaticModelFacts(n)
 		facts.Scores = nil
-		rows = append(rows, catalogRow{n, facts, c})
+		rows = append(rows, catalogRow{Model: n, Facts: facts, catalogCard: c})
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Model < rows[j].Model })
 	return map[string]any{"status": st, "reference_sources": st.referenceStatus(), "reference_urls": defaultCatalogReferences(st.URL), "managed": managed, "rows": rows, "changes": st.changes()}, nil

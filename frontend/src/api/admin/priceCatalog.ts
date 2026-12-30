@@ -2,6 +2,7 @@ import { apiClient } from '../client'
 import type { ModelFacts } from '../modelPlaza'
 import type { PriceRules } from '@/utils/priceRules'
 import type { CustomApiUnit } from './customUpstream'
+import type { BillingCurrency } from './settlementSettings'
 
 export type PriceSource = 'builtin' | 'synced' | 'manual' | 'file'
 export interface PriceProfile {
@@ -45,6 +46,7 @@ export interface PriceCard {
   profile?: PriceProfile
   tariff?: PriceTariff
   source: PriceSource
+  currency?: BillingCurrency
   domestic?: string
   litellm_provider: string
   input_cost_per_token: number
@@ -89,6 +91,7 @@ export interface PriceEdit {
   clear_tariff?: boolean
   profile?: PriceProfile
   tariff?: PriceTariff
+  currency?: BillingCurrency
   model: string
   provider: string
   input: number
@@ -120,6 +123,8 @@ export interface PriceQuote {
   base: number
   storage?: number
   currency: 'USD' | 'CNY'
+  source_amount?: number
+  source_currency?: 'USD' | 'CNY'
   matched?: string[]
   steps?: PriceQuoteStep[]
   compare?: PriceQuoteRow[]

@@ -90,6 +90,7 @@ func TestPlazaV2DefaultPricingMediaAndMissingDependencies(t *testing.T) {
 		"example-image": {Mode: "image_generation", TokenPricingAbsent: true, OutputCostPerImage: 0.034},
 	})
 	svc := newPlazaServiceWithBilling(nil, nil, nil, catalog)
+	settlement := enableSettlementCNY(svc.billingService)
 	svc.FillVisibleDefaultPricing(t.Context(), groups, nil)
 	image := groups[0].Models[0].DefaultPricing
 	require.NotNil(t, image)
@@ -101,8 +102,15 @@ func TestPlazaV2DefaultPricingMediaAndMissingDependencies(t *testing.T) {
 	require.NotNil(t, video)
 	require.Equal(t, BillingModeVideo, video.BillingMode)
 	require.Len(t, video.Intervals, 3)
-	for _, tier := range video.Intervals {
-		require.Equal(t, svc.billingService.getDefaultVideoPrice("grok-imagine-video-1.5", tier.TierLabel), *tier.PerRequestPrice)
+	key := plazaModelKey{platform: PlatformGrok, name: "grok-imagine-video-1.5"}
+	groupVideo := svc.plazaDefaultPrice(t.Context(), &Group{ID: 10}, key, plazaDefaultPrices{})
+	require.NotNil(t, groupVideo)
+	require.Len(t, groupVideo.Intervals, len(video.Intervals))
+	for i, tier := range video.Intervals {
+		price, currency := svc.billingService.defaultVideoUnitPrice("grok-imagine-video-1.5", tier.TierLabel)
+		require.Equal(t, "USD", currency)
+		require.Equal(t, price, *tier.PerRequestPrice, "public list prices remain in native USD")
+		require.InDelta(t, price*settlement.USDToCNYRate, *groupVideo.Intervals[i].PerRequestPrice, 1e-12)
 	}
 }
 

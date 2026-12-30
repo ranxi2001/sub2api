@@ -14,7 +14,8 @@
         <p class="text-sm text-gray-600 dark:text-gray-300">{{ t('usage.troubleshooting.billing') }}</p>
         <p v-if="errorViewEnabled" class="text-sm text-gray-600 dark:text-gray-300">{{ t('usage.troubleshooting.hint') }}</p>
       </section>
-      <UsageStatsCards v-if="showUsageControls && usageStats" :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
+      <p v-if="appStore.cachedPublicSettings?.billing_settlement_currency === 'CNY'" class="text-sm text-gray-500">{{ t('usage.historyCurrencyUnknown') }}</p>
+      <UsageStatsCards v-if="showUsageControls && usageStats" :stats="usageStats" :cost-prefix="historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency)" :show-account-cost="false" :strike-standard-cost="true" />
       <p v-else-if="showUsageControls" class="card p-4 text-sm text-gray-500" role="status">
         {{ endpointStatsLoading ? t('common.loading') : t('usage.statsUnavailable') }}
       </p>
@@ -49,6 +50,7 @@
             :show-metric-toggle="true"
             :enable-breakdown="false"
             :show-account-cost="false"
+            :cost-prefix="historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency)"
             :start-date="startDate"
             :end-date="endDate"
           />
@@ -59,6 +61,7 @@
             :show-metric-toggle="true"
             :enable-breakdown="false"
             :show-account-cost="false"
+            :cost-prefix="historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency)"
             :start-date="startDate"
             :end-date="endDate"
           />
@@ -76,11 +79,12 @@
             :show-metric-toggle="true"
             :enable-breakdown="false"
             :show-account-cost="false"
+            :cost-prefix="historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency)"
             :title="t('usage.endpointDistribution')"
             :start-date="startDate"
             :end-date="endDate"
           />
-          <TokenUsageTrend :trend-data="trendData" :loading="chartsLoading" />
+          <TokenUsageTrend :cost-prefix="historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency)" :trend-data="trendData" :loading="chartsLoading" />
         </div>
       </div>
 
@@ -256,6 +260,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { useAppStore } from '@/stores/app'
+import { historicalAmountPrefix } from '@/utils/settlementCurrency'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import { keysAPI, usageAPI, userGroupsAPI } from '@/api'
 import AppLayout from '@/components/layout/AppLayout.vue'

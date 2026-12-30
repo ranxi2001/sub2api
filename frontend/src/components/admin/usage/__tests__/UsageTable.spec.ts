@@ -7,7 +7,7 @@ const ipGeoMocks = vi.hoisted(() => ({
 const appStoreMocks = vi.hoisted(() => ({
   showSuccess: vi.fn(),
   showError: vi.fn(),
-  cachedPublicSettings: undefined as { usage_show_long_context_badge?: boolean; usage_show_cache_rate?: boolean; usage_show_cache_rate_to_users?: boolean; usage_show_upstream_response_model_to_users?: boolean } | undefined,
+  cachedPublicSettings: undefined as { billing_settlement_currency?: 'USD' | 'CNY'; usage_show_long_context_badge?: boolean; usage_show_cache_rate?: boolean; usage_show_cache_rate_to_users?: boolean; usage_show_upstream_response_model_to_users?: boolean } | undefined,
 }))
 
 vi.mock('@/utils/ipGeoLookup', () => ipGeoMocks)
@@ -1589,6 +1589,24 @@ for (const language of ['en', 'zh'] as const) {
   })
 }
 
+
+describe('CNY settlement with untagged historical usage', () => {
+  it('renders user cost and derived unit prices without a currency symbol', async () => {
+    appStoreMocks.cachedPublicSettings = { billing_settlement_currency: 'CNY' }
+    const wrapper = mount(UsageTable, {
+      props: { data: [freeFastCustomerCostFixture], columns: [], showAccountBilling: false, cacheRateAudience: 'user' },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+    })
+    try {
+      await wrapper.get('button[aria-label="Cost Breakdown"]').trigger('click')
+      const text = wrapper.get('[role="tooltip"]').text()
+      expect(text).toContain('0.08345000')
+      expect(text).toContain('10.0000')
+      expect(text).not.toContain('$')
+      expect(text).not.toContain('¥')
+    } finally { wrapper.unmount(); appStoreMocks.cachedPublicSettings = undefined }
+  })
+})
 
 describe('Free Fast customer cost snapshot', () => {
   it.each(['priority', 'ultrafast'])('renders saved Standard costs with an image minimum for %s', async (serviceTier) => {

@@ -13,6 +13,54 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestProfitOperationsGuardsWindowsAfterCNYCutover(t *testing.T) {
+	f := newChannelOperationsFixture(t)
+	ctx := t.Context()
+	settings := &settingRepository{client: integrationEntClient}
+	t.Cleanup(func() {
+		_ = settings.Delete(context.Background(), service.SettingKeyBillingFirstCNY)
+		_ = settings.Delete(context.Background(), service.SettingKeyBillingSettlement)
+	})
+	now := time.Now().UTC().Truncate(time.Second)
+	_, err := integrationDB.ExecContext(ctx, `INSERT INTO usage_logs(user_id,api_key_id,account_id,request_id,model,total_cost,actual_cost,created_at)
+ VALUES($1,$2,$3,'fx-profit-fixture','fixture',10,4,$4)`, f.user, f.key, f.account, now.Add(-time.Hour))
+	require.NoError(t, err)
+	const cny = `{"billing_settlement_currency":"CNY","billing_usd_to_cny_rate":7.2}`
+	const usd = `{"billing_settlement_currency":"USD"}`
+	require.NoError(t, settings.SetBillingSettlement(ctx, cny, "CNY"))
+	q := service.UpstreamOperationsFilter{From: now.Add(-2 * time.Hour), Until: now, AccountID: f.account,
+		Dimension: "account", ModelScope: "public", Sort: "requests", Direction: "desc", Page: 1, PageSize: 20}
+	read := func() map[string]any {
+		t.Helper()
+		out, err := f.repo.ReadProfitOperations(ctx, q)
+		require.NoError(t, err)
+		var data map[string]any
+		require.NoError(t, json.Unmarshal(out.Usage, &data))
+		return data
+	}
+	oldSummary := read()["summary"].(map[string]any)
+	require.Equal(t, 4.0, oldSummary["request_income"])
+	require.NotNil(t, oldSummary["gross_profit"])
+	q.Until = now.Add(time.Minute)
+	checkProtected := func() {
+		t.Helper()
+		data := read()
+		rows := data["rows"].([]any)
+		require.Len(t, rows, 1)
+		for _, metric := range []map[string]any{data["summary"].(map[string]any), rows[0].(map[string]any)} {
+			require.Equal(t, 1.0, metric["requests"])
+			require.Equal(t, "settlement_currency_unknown", metric["cost_source"])
+			for _, key := range []string{"standard_charge", "request_income", "estimated_cost", "upstream_cost", "gross_profit", "gross_margin"} {
+				require.Contains(t, metric, key)
+				require.Nil(t, metric[key], key)
+			}
+		}
+	}
+	checkProtected()
+	require.NoError(t, settings.SetBillingSettlement(ctx, usd, "USD"))
+	checkProtected()
+}
+
 func TestProfitOperationsPersistedProfitIndependentFromAccountDebit(t *testing.T) {
 	f := newChannelOperationsFixture(t)
 	now := time.Now().UTC().Truncate(time.Second)

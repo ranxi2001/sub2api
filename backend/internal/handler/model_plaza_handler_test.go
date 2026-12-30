@@ -363,6 +363,43 @@ func TestModelPlazaHandler_ModePreservesOffersAndSelectsPriceDetails(t *testing.
 	}
 }
 
+func TestModelPlazaHandler_SettlementQuoteAndOriginalCurrency(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cfg := &config.Config{}
+	settings := &settingHandlerPublicRepoStub{values: map[string]string{
+		service.SettingKeyModelPlazaEnabled: "true",
+		service.SettingKeyBillingSettlement: `{"billing_settlement_currency":"CNY","billing_usd_to_cny_rate":7.3}`,
+		"model_plaza_usd_to_cny_rate":       "8.4",
+	}}
+	groups := plazaVaryGroupRepo{groups: []service.Group{{
+		ID: 10, Platform: service.PlatformAnthropic, RateMultiplier: 0.5,
+		ModelPricing: []service.ChannelModelPricing{{
+			Models: []string{"claude-sonnet-4"}, BillingMode: service.BillingModeToken, InputPrice: testPtr(2e-6),
+		}},
+	}}}
+	gateway := newGatewayModelsHandlerForTest(plazaCatalogRepo{}).gatewayService
+	billing := service.NewBillingService(cfg, nil)
+	h := NewModelPlazaHandler(
+		service.NewModelPlazaService(plazaVaryChannelRepo{}, groups, nil, billing, service.NewModelPricingResolver(nil, billing), gateway),
+		nil, service.NewSettingService(settings, cfg), nil,
+	)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/model-plaza", nil)
+	h.Get(c)
+	require.Equal(t, http.StatusOK, w.Code)
+	data := gjson.GetBytes(w.Body.Bytes(), "data")
+	require.Equal(t, 8.4, data.Get("usd_to_cny_rate").Float())
+	require.JSONEq(t, `{"currency":"CNY","usd_to_cny_rate":7.3}`, data.Get("billing_settlement").Raw)
+	require.Equal(t, 0.5, data.Get("groups.0.rate_multiplier").Float())
+	model := data.Get("groups.0.models.0")
+	require.Equal(t, "USD", model.Get("official_pricing.currency").String())
+	require.Equal(t, "USD", model.Get("default_price_currency").String())
+	require.InDelta(t, 15e-6, model.Get("default_pricing.output_price").Float(), 1e-15)
+	require.InDelta(t, 2e-6, model.Get("pricing.input_price").Float(), 1e-15)
+	require.InDelta(t, 109.5e-6, model.Get("pricing.output_price").Float(), 1e-15)
+}
+
 func TestModelPlazaHandler_VaryKeepsCORSOrigin(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	h := NewModelPlazaHandler(

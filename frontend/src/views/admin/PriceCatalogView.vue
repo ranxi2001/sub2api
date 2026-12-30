@@ -1,71 +1,83 @@
 <template>
   <AppLayout>
-    <main class="space-y-5">
+    <main class="space-y-4">
       <header class="flex flex-wrap items-center justify-between gap-4">
         <div>
           <div class="flex items-center gap-2">
             <h1 class="text-2xl font-semibold">{{ p('title') }}</h1>
-            <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.globalPriceCatalog" :user-id="auth.user?.id" />
+            <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.pricingWorkbench" :user-id="auth.user?.id" />
           </div>
           <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ p('desc') }}</p>
         </div>
         <button class="btn btn-primary" :disabled="busy || !catalog" aria-haspopup="dialog" @click="openEdit()">
-          {{ p('add') }}
+          <Icon name="plus" size="sm" class="mr-1.5" />{{ p('add') }}
         </button>
       </header>
       <p v-if="error && !dialog" role="alert" class="alert-error">{{ error }}</p>
       <p v-if="message" role="status" class="text-sm text-emerald-700 dark:text-emerald-300">{{ message }}</p>
-      <section v-if="catalog" class="card p-4" :aria-label="p('source')">
-        <div class="grid items-center gap-4 lg:grid-cols-[minmax(0,1fr)_auto]">
-          <div class="min-w-0">
-            <h2 class="text-xs text-gray-500 dark:text-dark-300">{{ p('source') }}</h2>
-            <strong class="font-semibold">{{ activeSourceName }}</strong>
-            <p v-if="catalog.status.url" class="break-all text-xs text-gray-500 dark:text-dark-300">{{ catalog.status.url }}</p>
-          </div>
-          <div class="flex flex-wrap gap-2">
-            <button class="btn btn-secondary max-sm:grow" :disabled="busy" aria-haspopup="dialog" @click="openSource">{{ p('choose') }}</button>
-            <button class="btn btn-secondary max-sm:grow" :disabled="busy || !catalog.status.url" @click="checkSource">
-              {{ busy ? p('ongoing') : p('check') }}
-            </button>
-          </div>
+      <div class="grid gap-3 xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
+        <div class="card p-4">
+          <BillingSettlementPanel :settings="settlement" :user-id="auth.user?.id"
+            @loaded="settlement = $event" @saved="settlementSaved" />
         </div>
-        <dl class="mt-4 grid grid-cols-2 gap-3 border-t pt-3 text-sm dark:border-dark-700 lg:grid-cols-4">
-          <div>
-            <dt>{{ p('version') }}</dt>
-            <dd class="font-mono" :title="catalog.status.hash">
-              {{ catalog.status.hash.slice(0, 12) || '—' }}
-            </dd>
+        <section v-if="catalog" class="card p-4" :aria-label="p('source')">
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div class="flex min-w-0 flex-1 items-center gap-3">
+              <div class="hidden size-9 shrink-0 place-items-center rounded-lg bg-gray-100 text-gray-600 dark:bg-dark-700 dark:text-dark-200 sm:grid">
+                <Icon name="refresh" size="md" />
+              </div>
+              <div class="min-w-0">
+                <h2 class="text-sm font-semibold text-gray-950 dark:text-white">{{ p('source') }}</h2>
+                <p class="truncate text-xs text-gray-500 dark:text-dark-300" :title="catalog.status.url">
+                  {{ activeSourceName }}<span v-if="catalog.status.url"> · {{ catalog.status.url }}</span>
+                </p>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button class="btn btn-secondary max-sm:grow" :disabled="busy" aria-haspopup="dialog" @click="openSource">{{ p('choose') }}</button>
+              <button class="btn btn-secondary max-sm:grow" :disabled="busy || !catalog.status.url" @click="checkSource">{{ busy ? p('ongoing') : p('check') }}</button>
+            </div>
           </div>
-          <div>
-            <dt>{{ p('checked') }}</dt>
-            <dd>{{ date(catalog.status.checked_at) }}</dd>
-          </div>
-          <div>
-            <dt>{{ p('applied') }}</dt>
-            <dd>{{ date(catalog.status.applied_at) }}</dd>
-          </div>
-          <div>
-            <dt>{{ p('interval') }}</dt>
-            <dd>
-              {{
-                !catalog.managed
-                  ? p('legacy')
-                  : catalog.status.minutes
-                    ? t('priceCatalog.minutes', { n: catalog.status.minutes })
-                    : p('off')
-              }}
-            </dd>
-          </div>
-        </dl>
-        <p
-          v-if="catalog.status.result"
-          class="mt-3 text-sm"
-          :class="!catalog.status.result.startsWith('OK') && 'text-red-600'"
-        >
-          {{ checkResult }}
-        </p>
-      </section>
-      <BenchmarkSyncCard v-if="catalog" @updated="refresh" />
+          <details class="mt-2 text-xs text-gray-500 dark:text-dark-300">
+            <summary class="cursor-pointer hover:text-primary-700 dark:hover:text-primary-300">{{ p('workbench.syncDetails') }}</summary>
+            <dl class="mt-4 grid grid-cols-2 gap-3 border-t pt-3 text-sm dark:border-dark-700 lg:grid-cols-4">
+              <div>
+                <dt>{{ p('version') }}</dt>
+                <dd class="font-mono" :title="catalog.status.hash">
+                  {{ catalog.status.hash.slice(0, 12) || '—' }}
+                </dd>
+              </div>
+              <div>
+                <dt>{{ p('checked') }}</dt>
+                <dd>{{ date(catalog.status.checked_at) }}</dd>
+              </div>
+              <div>
+                <dt>{{ p('applied') }}</dt>
+                <dd>{{ date(catalog.status.applied_at) }}</dd>
+              </div>
+              <div>
+                <dt>{{ p('interval') }}</dt>
+                <dd>
+                  {{
+                    !catalog.managed
+                      ? p('legacy')
+                      : catalog.status.minutes
+                        ? t('priceCatalog.minutes', { n: catalog.status.minutes })
+                        : p('off')
+                  }}
+                </dd>
+              </div>
+            </dl>
+            <p
+              v-if="catalog.status.result"
+              class="mt-3 text-sm"
+              :class="!catalog.status.result.startsWith('OK') && 'text-red-600'"
+            >
+              {{ checkResult }}
+            </p>
+          </details>
+        </section>
+      </div>
       <div class="flex flex-wrap items-center gap-2 border-b dark:border-dark-700">
         <button
           v-for="key in tabs"
@@ -74,11 +86,11 @@
           :class="
             tab === key ? 'border-primary-500 text-primary-600 dark:text-primary-400' : 'border-transparent'
           "
-          :data-testid="key + '-tab'"
+          :data-testid="key + '-tab'" :aria-pressed="tab === key"
           @click="tab = key"
         >
-          {{ p(key) }}
-          <span class="ml-1 tabular-nums text-gray-500">{{
+          {{ p(key === 'benchmarks' ? 'workbench.benchmarks' : key) }}
+          <span v-if="key !== 'benchmarks'" class="ml-1 tabular-nums text-gray-500">{{
             key === 'catalog' ? catalog?.rows.length : catalog?.changes.length
           }}</span>
         </button>
@@ -86,86 +98,13 @@
           {{ p('reload') }}
         </button>
       </div>
-      <section v-if="catalog && tab === 'catalog'" class="space-y-3">
-        <div class="flex flex-wrap items-center gap-2">
-          <input
-            v-model="search"
-            type="search"
-            class="input max-w-sm"
-            :placeholder="p('search')"
-            :aria-label="p('search')"
-          /><select v-model="sourceFilter" class="input w-auto" :aria-label="p('source')">
-            <option value="">{{ p('all') }}</option>
-            <option v-for="key in sourceTypes" :key="key" :value="key">{{ p(key) }}</option></select
-          >
-          <div v-if="missingCount || missingOnly" class="flex items-center gap-2 text-sm">
-            <label class="flex items-center gap-2">
-              <input v-model="missingOnly" type="checkbox" data-testid="missing-facts" />{{ p('missingFacts') }}
-              <span class="tabular-nums text-gray-500 dark:text-dark-300">{{ missingCount }}</span>
-            </label>
-            <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.modelPlazaDetails" :user-id="auth.user?.id" />
-          </div>
-          <div class="ml-auto flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-dark-300">
-            <span>{{ p('profileAndPricing') }}</span>
-            <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.catalogProfiles" :user-id="auth.user?.id" />
-            <span class="ml-2">{{ p('rules.feature') }}</span>
-            <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.priceRules" :user-id="auth.user?.id" />
-          </div>
-        </div>
-        <div class="card overflow-x-auto">
-          <table class="w-full text-sm">
-            <thead>
-              <tr>
-                <th>{{ p('model') }}</th>
-                <th>{{ p('source') }}</th>
-                <th v-for="k in rates" :key="k" class="numeric">
-                  {{ p(k) }} <span class="block text-[11px] font-normal">{{ p('tokenUnit') }}</span>
-                </th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="row in visibleRows" :key="row.model" :data-model="row.model" class="hover:bg-gray-50 dark:hover:bg-dark-700/30">
-                <td>
-                  <div class="min-w-44 max-w-sm [overflow-wrap:anywhere]">
-                    <strong class="font-mono font-medium">{{ row.model }}</strong>
-                    <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-gray-500 dark:text-dark-300">
-                      <span v-if="row.profile?.display_name">{{ row.profile.display_name }}</span>
-                      <span>{{ row.profile?.provider || row.litellm_provider }}</span>
-                      <span v-if="row.profile?.status" class="rounded bg-gray-100 px-1.5 dark:bg-dark-700">{{ p(profileLabels[row.profile.status]) }}</span>
-                      <span v-if="row.tariff?.mode === 'token'">{{ p('tokenMode') }}</span>
-                      <span v-else-if="row.tariff?.mode === 'rules'" class="max-w-xs truncate rounded bg-primary-50 px-1.5 text-primary-800 dark:bg-primary-500/10 dark:text-primary-200" :title="ruleNames(row)" data-testid="rules-summary">{{ p('rulesMode') }} · {{ ruleNames(row) }}</span>
-                      <span>{{ row.domestic ? 'CNY' : 'USD' }}</span>
-                    </div>
-                  </div>
-                </td>
-                <td>
-                  <span class="chip" :class="tone(row.source)">{{ p(row.source) }}</span>
-                </td>
-                <td v-if="row.tariff?.mode === 'per_request'" :colspan="rates.length" class="numeric">
-                  <strong class="font-medium">{{ row.domestic ? 'CNY' : 'USD' }} {{ row.tariff.per_request?.toLocaleString(locale, { maximumSignificantDigits: 12 }) }}</strong>
-                  <span class="ml-1 text-xs text-gray-500 dark:text-dark-300">/ {{ row.tariff.unit ? t('customUpstream.units.' + row.tariff.unit) : p('requestUnit') }}</span>
-                </td>
-                <td v-else-if="row.tariff?.mode === 'expression'" :colspan="rates.length" class="numeric">
-                  <span class="chip bg-primary-50 text-primary-800 dark:bg-primary-500/10 dark:text-primary-200">{{ p('expressionMode') }}</span>
-                  <span class="ml-2 text-xs text-gray-500 dark:text-dark-300">{{ row.tariff.timezone }}</span>
-                </td>
-                <template v-else>
-                  <td v-for="k in rates" :key="k" class="numeric">
-                    {{ row.image_only ? '—' : amount(row, k) }}
-                  </td>
-                </template>
-                <td>
-                  <button class="link" :disabled="busy" aria-haspopup="dialog" @click="openEdit(row)">{{ p('edit') }}</button>
-                </td>
-              </tr>
-              <tr v-if="!filteredRows.length">
-                <td colspan="7" class="text-center text-gray-500">{{ p('noRows') }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <div v-if="catalog" v-show="tab === 'catalog'">
+        <PriceCatalogModels :rows="catalog.rows" :revision="catalog.status.revision" :busy="busy"
+          :settlement="settlement" :user-id="auth.user?.id" :apply-batch="applyBatch" @edit="openEdit" />
+      </div>
+      <div v-if="!catalog && busy" class="card space-y-4 p-5" role="status" :aria-label="p('workbench.loadingCatalog')">
+        <div v-for="row in 4" :key="row" class="h-8 animate-pulse rounded-lg bg-gray-100 dark:bg-dark-800" />
+      </div>
       <section v-if="catalog && tab === 'diff'" class="space-y-3">
         <div v-if="!catalog.status.pending_hash" class="card p-8 text-center">
           <h2 class="font-medium">{{ p('noPreview') }}</h2>
@@ -284,13 +223,14 @@
           </div>
         </template>
       </section>
-      <footer v-if="pageCount > 1" class="flex items-center justify-end gap-3 text-sm">
+      <footer v-if="tab === 'diff' && pageCount > 1" class="flex items-center justify-end gap-3 text-sm">
         <button class="btn btn-secondary" :disabled="page <= 1" @click="page--">{{ p('prev') }}</button
         ><span>{{ t('priceCatalog.page', { page, total: pageCount }) }}</span
         ><button class="btn btn-secondary" :disabled="page >= pageCount" @click="page++">
           {{ p('next') }}
         </button>
       </footer>
+      <BenchmarkSyncCard v-if="catalog && tab === 'benchmarks'" @updated="refresh" />
     </main>
     <BaseDialog :show="dialog === 'source'" :title="p('choose')" width="extra-wide" @close="close">
       <div class="space-y-4">
@@ -355,7 +295,8 @@
       >
     </BaseDialog>
     <PriceCatalogEditor
-      v-if="dialog === 'edit'" :row="editing" :rows="catalog?.rows" :error="error" :busy="busy"
+      v-if="dialog === 'edit'" :key="editing?.model" :row="editing" :rows="catalog?.rows" :error="error" :busy="busy"
+      :settlement="settlement" :initial-section="editingSection"
       @save="saveModel" @reset="resetModel" @close="close"
     />
   </AppLayout>
@@ -364,13 +305,19 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import Icon from '@/components/icons/Icon.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAuthStore } from '@/stores/auth'
+import { useAppStore } from '@/stores/app'
 import PriceCatalogEditor from '@/components/admin/PriceCatalogEditor.vue'
 import BenchmarkSyncCard from '@/components/admin/BenchmarkSyncCard.vue'
+import BillingSettlementPanel from '@/components/admin/priceCatalogWorkbench/BillingSettlementPanel.vue'
+import PriceCatalogModels from '@/components/admin/priceCatalogWorkbench/PriceCatalogModels.vue'
+import { modelCurrency, rateFields as fields, rates, runPriceBatch, type BatchPriceAction } from '@/components/admin/priceCatalogWorkbench/catalogWorkspace'
+import type { SettlementSettings } from '@/api/admin/settlementSettings'
 import { priceErrorText } from '@/components/admin/priceRules/priceErrors'
 import {
   priceCatalogAPI as api,
@@ -389,55 +336,26 @@ const catalog = ref<PriceCatalog | null>(null)
 const error = ref(''),
   message = ref(''),
   busy = ref(false)
-const tabs = ['catalog', 'diff'] as const
+const settlement = ref<SettlementSettings>()
+const tabs = ['catalog', 'diff', 'benchmarks'] as const
 const tab = ref<(typeof tabs)[number]>('catalog')
-const rates = ['input', 'output', 'read', 'write'] as const
-const fields = {
-  input: 'input_cost_per_token',
-  output: 'output_cost_per_token',
-  read: 'cache_read_input_token_cost',
-  write: 'cache_creation_input_token_cost',
-} as const
-const sourceTypes = ['builtin', 'synced', 'manual', 'file']
-const search = ref(''),
-  sourceFilter = ref(''),
-  diffFilter = ref(''),
-  page = ref(1)
+const diffFilter = ref('')
+const page = ref(1)
 const kinds = ['', 'added', 'changed', 'removed', 'conflict', 'different', 'unverified']
 const matches = (d: CatalogChange, k: string) =>
   !k || (k === 'conflict' ? d.conflict : d.kind === k || d.verification === k)
 const count = (k: string) => catalog.value?.changes.filter((d) => matches(d, k)).length ?? 0
-const missingOnly = ref(false)
-// Rows without facts come from an older backend and are not reported.
-const missingFacts = (r: PriceRow) =>
-  !!r.facts && ![r.profile, r.facts].some((facts) => facts?.context_tokens || facts?.output?.length)
-const missingCount = computed(() => catalog.value?.rows.filter(missingFacts).length ?? 0)
-const filteredRows = computed(() =>
-  (catalog.value?.rows ?? []).filter(
-    (r) =>
-      (!missingOnly.value || missingFacts(r)) &&
-      (!sourceFilter.value || r.source === sourceFilter.value) &&
-      [r.model, r.litellm_provider, r.profile?.provider, r.profile?.display_name,
-        ...(r.profile?.tags ?? []), ...(r.profile?.endpoints ?? [])]
-        .join(' ').toLowerCase().includes(search.value.trim().toLowerCase()),
-  ),
-)
 const filteredDiff = computed(() =>
   (catalog.value?.changes ?? []).filter((d) => matches(d, diffFilter.value)),
 )
-const pageCount = computed(() =>
-  Math.max(1, Math.ceil((tab.value === 'catalog' ? filteredRows.value : filteredDiff.value).length / 40)),
-)
-const visibleRows = computed(() => filteredRows.value.slice((page.value - 1) * 40, page.value * 40))
+const pageCount = computed(() => Math.max(1, Math.ceil(filteredDiff.value.length / 40)))
 const visibleDiff = computed(() => filteredDiff.value.slice((page.value - 1) * 40, page.value * 40))
-watch([tab, search, sourceFilter, diffFilter, missingOnly], () => {
-  page.value = 1
-})
+watch([tab, diffFilter], () => { page.value = 1 })
 watch(pageCount, (n) => {
   page.value = Math.min(page.value, n)
 })
 const amount = (card: PriceCard | null, k: keyof typeof fields) =>
-  card ? (card[fields[k]] * 1e6).toLocaleString(locale.value, { maximumSignificantDigits: 12 }) : '—'
+  card ? modelCurrency(card) + ' ' + (card[fields[k]] * 1e6).toLocaleString(locale.value, { maximumSignificantDigits: 12 }) : '—'
 const changedRates = (d: CatalogChange) =>
   rates.filter((k) => d.before?.[fields[k]] !== chosenCard(d)?.[fields[k]])
 const sameField = (left: unknown, right: unknown) =>
@@ -461,7 +379,7 @@ const checkResult = computed(() => {
 })
 const dialog = ref<'' | 'source' | 'edit'>(''),
   editing = ref<PriceRow | null>(null)
-const profileLabels = { active: 'profileActive', preview: 'profilePreview', hidden: 'profileHidden' }
+const editingSection = ref<'quoteTitle'>()
 const revision = ref(0)
 const selections = ref(new Map<string, string>())
 function chooseQuote(model: string, source: string) {
@@ -543,20 +461,21 @@ function openSource() {
   minutes.value = catalog.value.managed ? st.minutes : 60
   dialog.value = 'source'
 }
-function openEdit(row?: PriceRow) {
+function openEdit(row?: PriceRow, section?: 'quoteTitle') {
   if (!catalog.value) return
   error.value = ''
   message.value = ''
   revision.value = catalog.value.status.revision
   editing.value = row ?? null
+  editingSection.value = section
   dialog.value = 'edit'
 }
 function failure(e: unknown) {
   return priceErrorText(e, t)
 }
-function ruleNames(row: PriceRow) {
-  const { tiers = [], adjustments = [], min_charge } = row.tariff?.rules ?? {}
-  return [...tiers, ...adjustments].map(rule => rule.name).concat(min_charge == null ? [] : p('rules.minCharge')).join(' · ')
+function settlementSaved() {
+  message.value = p('workbench.settlementSaved')
+  void useAppStore().fetchPublicSettings(true)
 }
 async function load() {
   const next = await api.get()
@@ -595,6 +514,22 @@ async function mutate(action: () => Promise<unknown>, success: string) {
     } catch {
       /* Keep the original action error. */
     }
+  } finally {
+    busy.value = false
+  }
+}
+async function applyBatch(batch: BatchPriceAction) {
+  busy.value = true
+  error.value = ''
+  message.value = ''
+  try {
+    const outcome = await runPriceBatch(api, batch)
+    try {
+      await load()
+    } catch (cause) {
+      error.value = failure(cause)
+    }
+    return outcome
   } finally {
     busy.value = false
   }

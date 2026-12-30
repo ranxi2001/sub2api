@@ -1,10 +1,27 @@
 import { formatScaled } from './pricing'
-import type { PlazaModel, PlazaCurrencySettings } from '@/api/modelPlaza'
+import type { PlazaModel, PlazaCurrencySettings, PlazaBillingSettlement } from '@/api/modelPlaza'
 
 export type PlazaCurrency = 'CNY' | 'USD'
 export interface PlazaPriceDisplay {
   usdToCny: number
   settings: PlazaCurrencySettings
+  settlement?: PlazaBillingSettlement
+}
+
+export function plazaCustomerCurrency(display?: PlazaPriceDisplay) {
+  return display?.settlement?.currency ?? display?.settings.customer_currency
+}
+
+export function formatPlazaNativePrice(value: number | null | undefined, scale: number, currency: PlazaCurrency): string {
+  return formatScaled(value ?? null, scale, 2, currency === 'CNY' ? '¥' : '$')
+}
+
+/** Put an official comparison on the same currency basis as the public customer rate. */
+export function plazaComparableOfficial(value: number | null | undefined, currency?: string, settlement?: PlazaBillingSettlement) {
+  if (value == null || !settlement) return value
+  const source = currency === 'CNY' ? 'CNY' : 'USD'
+  if (source === settlement.currency) return value
+  return settlement.currency === 'CNY' ? value * settlement.usd_to_cny_rate : value / settlement.usd_to_cny_rate
 }
 
 export function defaultPlazaCurrencySettings(): PlazaCurrencySettings {
@@ -29,6 +46,7 @@ export function plazaOfficialCurrency(model: Pick<PlazaModel, 'name' | 'platform
 /** Wallet reference values, official prices and display FX remain separate. */
 export function formatPlazaPrice(value: number | null | undefined, scale: number, source: 'credit' | 'usd', display?: PlazaPriceDisplay, officialCurrency: PlazaCurrency = 'USD', valueCurrency: PlazaCurrency = 'USD'): string {
   if (value == null) return '-'
+  if (source === 'credit' && display?.settlement) return formatPlazaNativePrice(value, scale, display.settlement.currency)
   if (!display || !hasPlazaCurrencyRates(display.usdToCny, display.settings)) return formatScaled(value, scale, 2)
   const settings = display.settings
   // Official prices carry their own denomination: a domestic model's CNY

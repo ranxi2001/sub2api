@@ -1,14 +1,14 @@
 <template>
   <div class="rounded-2xl border border-gray-200 px-3 pt-3 text-sm shadow-sm text-gray-900 dark:border-dark-700 dark:text-dark-50 sm:px-4 sm:pt-4" :class="{ tiered }">
-    <div class="z-10 flow-root bg-white dark:bg-dark-800" :class="{ pinned: !base?.expanded && !rules }">
+    <div class="z-10 flow-root bg-white dark:bg-dark-800" :class="{ pinned: !base?.expanded }">
       <section data-plaza-default :class="{ 'has-base': base }" class="mb-2">
         <div class="base-title flex flex-wrap items-center gap-x-2 gap-y-1">
           <h3 class="inline-flex items-center gap-1.5 font-semibold">
-            <Icon name="dollar" size="sm" />{{ t(base ? 'modelPlaza.catalog.defaultPrice' : 'modelPlaza.catalog.groupPrices') }}
+            <Icon name="dollar" size="sm" />{{ t(base?.currency ? 'modelPlaza.catalog.originalCatalog' : base ? 'modelPlaza.catalog.defaultPrice' : 'modelPlaza.catalog.groupPrices') }}
           </h3>
           <span v-if="base" class="text-xs text-primary-700 dark:text-primary-300">{{ t('modelPlaza.catalog.unscaled') }}</span>
-          <span v-else class="muted">{{ t(hasExpression ? 'modelPlaza.catalog.rulePricing' : 'modelPlaza.catalog.defaultUnavailable') }}</span>
-          <span class="muted ml-auto">{{ currency }}<template v-if="hasTokens"> · {{ t('modelPlaza.catalog.tokenUnit', { unit: tokenUnit }) }}</template></span>
+          <span v-else-if="!hasTaskOnly" class="muted">{{ t(hasExpression ? 'modelPlaza.catalog.rulePricing' : 'modelPlaza.catalog.defaultUnavailable') }}</span>
+          <span class="muted ml-auto">{{ base?.currency ?? currency }}<template v-if="hasTokens"> · {{ t('modelPlaza.catalog.tokenUnit', { unit: tokenUnit }) }}</template></span>
         </div>
         <div v-if="base" class="base-body mt-2 flex items-center gap-3">
           <label v-if="base.tiers.length" class="flex min-w-0 shrink-0 items-center gap-2 text-xs md:flex-col md:items-start md:gap-0.5">
@@ -26,9 +26,8 @@
           </dl>
         </div>
       </section>
-      <PlazaPriceRules v-if="rules" :rules="rules" :price-display="priceDisplay" :scale="scale" :unit="ruled?.price_unit" />
       <div aria-hidden="true" class="heading offer muted border-b border-gray-200 py-2 font-medium dark:border-dark-700">
-        <span>{{ t('modelPlaza.filters.groupLabel') }}</span>
+        <span>{{ t('modelPlaza.catalog.groupPrices') }} · {{ currency }}</span>
         <div class="quote">
           <span>{{ t('modelPlaza.filters.rateLabel') }}</span>
           <span v-if="tiered">{{ t('modelPlaza.catalog.context') }}</span>
@@ -40,7 +39,7 @@
       </div>
     </div>
     <article
-      v-for="row in rows" :key="row.group.id" data-plaza-offer
+      v-for="(row, rowIndex) in rows" :key="row.group.id" data-plaza-offer
       class="offer border-b border-gray-200 py-4 last:border-b-0 hover:bg-gray-50 dark:border-dark-700 dark:hover:bg-dark-700/25"
     >
       <div class="min-w-0">
@@ -53,7 +52,7 @@
         <PlazaFactsLine v-if="row.stats" class="mt-1" :measured="row.stats" />
         <p v-if="row.group.description" class="muted col-span-full mt-1">{{ row.group.description }}</p>
         <p v-if="row.zone" class="muted col-span-full mt-1">{{ row.zone }}</p>
-        <PlazaRuleBadges v-if="rules" class="mt-1" :rules="row.rules" :price-display="priceDisplay" />
+        <PlazaRuleBadges v-if="row.rules" class="mt-1" :rules="row.rules" :price-display="priceDisplay" :rate="row.rate" />
         <p v-for="note in row.notes" :key="note" class="mt-1 text-xs text-amber-700 dark:text-amber-300">{{ note }}</p>
         <span v-for="[effort, multiplier] in row.efforts" :key="effort"
           class="mr-1 text-xs text-amber-700 dark:text-amber-300"
@@ -69,20 +68,33 @@
               <del v-if="!index && row.oldRate != null" class="muted mr-1">{{ row.oldRate }}×</del>
               <span class="font-semibold tabular-nums text-primary-700 dark:text-primary-300">{{ period.rate }}×</span>
             </div>
-            <template v-for="(tier, i) in period.tiers" :key="i">
-              <span v-if="tiered" class="context muted" :title="row.hint">{{ tier.label || '—' }}</span>
-              <dl class="amounts">
-                <div v-for="price in tier.prices" :key="price.label" :class="{ 'col-span-full': price.suffix, 'extra-rate': price.extraRate }">
-                  <dt class="muted">{{ t(price.label) }}</dt>
-                  <dd><PlazaPriceLines :price="price" /></dd>
-                </div>
-                <div v-if="!tier.prices.length" class="muted col-span-full">{{ t(row.expression ? 'modelPlaza.catalog.rulePricing' : 'modelPlaza.detail.noPricing') }}</div>
-              </dl>
+            <PlazaExpressionRates v-if="row.model.expression_pricing" class="pricing-supplement" :pricing="row.model.expression_pricing"
+              :scale="scale" :unit="row.model.price_unit" :rate="period.rate" :price-display="priceDisplay"
+              :conditions="index === 0 && (rowIndex === 0 || row.expressionConditions !== rows[rowIndex - 1].expressionConditions)" />
+            <template v-else>
+              <template v-for="(tier, i) in period.tiers" :key="i">
+                <span v-if="tiered" class="context muted" :title="row.hint">{{ tier.label || '—' }}</span>
+                <dl class="amounts">
+                  <div v-for="price in tier.prices" :key="price.label" :class="{ 'col-span-full': price.suffix, 'extra-rate': price.extraRate }">
+                    <dt class="muted">{{ t(price.label) }}</dt>
+                    <dd><PlazaPriceLines :price="price" /></dd>
+                  </div>
+                  <div v-if="!tier.prices.length && !row.task" class="muted col-span-full">{{ t(row.expression ? 'modelPlaza.catalog.rulePricing' : 'modelPlaza.detail.noPricing') }}</div>
+                </dl>
+              </template>
             </template>
           </div>
         </div>
+        <PlazaPriceRules v-if="row.rules" :rules="row.rules" :price-display="priceDisplay" :scale="scale" :unit="row.model.price_unit" :rate="row.rate" />
+        <PlazaTaskRates v-if="row.model.task_pricing?.length" :prices="row.model.task_pricing"
+          :rate="row.group.user_rate_multiplier ?? row.group.rate_multiplier" :price-display="priceDisplay" />
       </div>
     </article>
+    <PlazaExpressionRates v-if="original?.default_expression_pricing && original.default_price_currency" class="my-3 border-t border-gray-200 pt-3 dark:border-dark-700"
+      :pricing="original.default_expression_pricing" :native="original.default_price_currency" :scale="scale" :unit="original.default_price_unit ?? original.price_unit" />
+    <PlazaPriceRules v-if="original?.default_price_rules && original.default_price_currency" :rules="original.default_price_rules"
+      :native="original.default_price_currency" :scale="scale" :unit="original.default_price_unit ?? original.price_unit" />
+    <PlazaOfficialRates v-if="officialModel" :model="officialModel" :scale="scale" class="my-3" />
   </div>
 </template>
 
@@ -94,9 +106,12 @@ import { useI18n } from 'vue-i18n'
 import type { PlazaModel } from '@/api/modelPlaza'
 import { useAppStore } from '@/stores/app'
 import { formatPeakRateWindow, hasPeakRate, serverTimezoneLabel } from '@/utils/peak-rate'
-import { formatPlazaPrice, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
+import { formatPlazaNativePrice, formatPlazaPrice, plazaCustomerCurrency, type PlazaCurrency, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
 import PlazaRuleBadges from './PlazaRuleBadges.vue'
 import PlazaFactsLine from './PlazaFactsLine.vue'
+import PlazaOfficialRates from './PlazaOfficialRates.vue'
+import PlazaExpressionRates from './PlazaExpressionRates.vue'
+import PlazaTaskRates from './PlazaTaskRates.vue'
 import PlazaPriceLines from './PlazaPriceLines.vue'
 import PlazaPriceRules from './PlazaPriceRules.vue'
 import {
@@ -108,14 +123,15 @@ const props = defineProps<{ offers: PlazaOffer[]; priceDisplay?: PlazaPriceDispl
 const { t } = useI18n()
 const appStore = useAppStore()
 const scale = computed(() => props.tokenUnit === '1K' ? 1_000 : 1_000_000)
-const currency = computed(() => props.priceDisplay?.settings.customer_currency ?? t('modelPlaza.currency.credits'))
+const currency = computed(() => plazaCustomerCurrency(props.priceDisplay) ?? t('modelPlaza.currency.credits'))
+const officialModel = computed(() => props.offers.find(({ model }) => model.official_pricing)?.model)
 const tierIndex = ref(0)
 
 // Media rates use the same token unit. Storage also includes one hour.
-function detailPrices(model: PlazaModel, rate: number, index: number) {
+function detailPrices(model: PlazaModel, rate: number, index: number, native?: PlazaCurrency) {
   if (model.tariff_mode === 'expression') return []
   const prices: (CatalogPrice & { extraRate?: boolean })[] =
-    summarizePricing(model, rate, scale.value, props.priceDisplay, index)
+    summarizePricing(model, rate, scale.value, props.priceDisplay, index, native)
   const pricing = model.pricing
   if (pricing?.billing_mode !== 'token') return prices
   for (const [label, value] of [
@@ -129,27 +145,26 @@ function detailPrices(model: PlazaModel, rate: number, index: number) {
   ] as const) {
     if (value == null || !Number.isFinite(value)) continue
     prices.push({ label, extraRate: true, lines: [
-      { value: formatPlazaPrice(value * rate, scale.value, 'credit', props.priceDisplay) }
+      { value: native ? formatPlazaNativePrice(value, scale.value, native) : formatPlazaPrice(value * rate, scale.value, 'credit', props.priceDisplay) }
     ] })
   }
   return prices
 }
 
 const hasExpression = computed(() => props.offers.some(offer => offer.model.tariff_mode === 'expression'))
+const hasTaskOnly = computed(() => props.offers.every(offer => offerMode(offer) === 'task'))
 const base = computed(() => {
   if (hasExpression.value) return null
   const model = props.offers.find(o => o.model.default_pricing)?.model
   if (!model?.default_pricing) return null
-  const unscaled = { ...model, pricing: model.default_pricing, token_rates: model.default_token_rates }
+  const unscaled = { ...model, pricing: model.default_pricing, token_rates: model.default_token_rates, price_unit: model.default_price_unit ?? model.price_unit }
   const tiers = unscaled.pricing.billing_mode === 'token' ? tokenIntervals(unscaled).map(tierLabel) : []
-  const prices = detailPrices(unscaled, 1, tierIndex.value)
+  const prices = detailPrices(unscaled, 1, tierIndex.value, model.default_price_currency)
   const expanded = prices.length > 6 || prices.some(price => price.lines.length > 2)
-  return prices.length ? { tiers, prices, expanded, marginal: model.default_long_context_basis === 'marginal' } : null
+  return prices.length ? { tiers, prices, expanded, currency: model.default_price_currency, marginal: model.default_long_context_basis === 'marginal' } : null
 })
 
-// The rules belong to the model's price card, so every group that has them shows the same ones.
-const ruled = computed(() => props.offers.find(offer => offer.model.price_rules)?.model)
-const rules = computed(() => ruled.value?.price_rules)
+const original = computed(() => props.offers.find(({ model }) => model.default_expression_pricing || model.default_price_rules)?.model)
 const hasTokens = computed(() => props.offers.some(o => offerMode(o) === 'token' || o.model.default_pricing?.billing_mode === 'token'))
 const tiered = computed(() => props.offers.some(o => offerMode(o) === 'token' && o.model.pricing?.intervals?.length))
 const rows = computed(() => props.offers.map(offer => {
@@ -185,7 +200,8 @@ const rows = computed(() => props.offers.map(offer => {
     (mode === 'video' && group.video_rate_independent)
   const marginal = model.long_context_basis === 'marginal'
   return {
-    group, stats: model.stats, periods, notes, marginal, expression: mode === 'expression', rules: model.price_rules,
+    group, model, rate, stats: model.stats, periods, notes, marginal, expression: mode === 'expression', task: mode === 'task', rules: model.price_rules,
+    expressionConditions: JSON.stringify(model.expression_pricing?.tiers?.map(tier => [tier.name, tier.when])),
     oldRate: !independent && hasRateDiscount(group.rate_multiplier, rate) ? group.rate_multiplier : null,
     zone: schedule?.weekdays_only ? t('modelPlaza.table.timePricingWeekdays') + ' · ' + schedule.timezone : schedule?.timezone,
     hint: t(marginal ? 'modelPlaza.table.tierHintMarginal' : 'modelPlaza.table.tierHint'),
@@ -218,6 +234,7 @@ const rows = computed(() => props.offers.map(offer => {
 .quote { grid-template-columns: 12% minmax(0, 1fr); }
 .tiered .quote { grid-template-columns: 12% 11% minmax(0, 1fr); }
 .amounts { grid-column: -2 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.55fr); }
+.pricing-supplement { grid-column: 2 / -1; }
 .context { grid-column: 2; }
 .extra-rate { grid-column: span 2; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .375rem; }
 @media (min-width: 768px) {
@@ -235,6 +252,7 @@ const rows = computed(() => props.offers.map(offer => {
   .offer { grid-template-columns: minmax(0, 1fr); padding-inline: .25rem; }
   .quote, .tiered .quote { grid-template-columns: max-content minmax(0, 1fr); }
   .quote .amounts { grid-column: 1 / -1; }
+  .pricing-supplement { grid-column: 1 / -1; }
   .context { justify-self: end; }
   .base-body { align-items: stretch; flex-direction: column; gap: .5rem; }
   .has-base { margin-bottom: .625rem; padding: .625rem .75rem; }

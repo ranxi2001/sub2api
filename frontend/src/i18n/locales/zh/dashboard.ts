@@ -441,6 +441,7 @@ export default {
 
   // Usage
   usage: {
+    historyCurrencyUnknown: '站内额度：历史记录未保存币种信息，金额不显示货币符号。',
     troubleshooting: {
       retry: '重试',
       title: '用量与自助排障',
@@ -468,6 +469,7 @@ export default {
     description: '查看和分析您的 API 使用历史',
     costDetails: '费用明细',
     discountApplied: '倍率 {actual}x（用量优惠，原 {original}x）',
+    discountSavedCredits: '本次节省 {amount} 站内额度',
     discountSaved: '本次节省 ${amount}',
     imageSafetyRejected: '生成失败 · 安全审核拒绝',
     imageGenerationFailed: '生成失败',
@@ -880,6 +882,20 @@ export default {
 
   // Model Plaza (public group/model pricing showcase)
   modelPlaza: {
+    expression: {
+      title: '条件价', original: '条件原价', fixed: '每次固定费用', peak: '峰时', off_peak: '谷时',
+      conditional: '条件档位', variable: '最终价格取决于实际请求和用量。',
+      notCondition: '不满足（{condition}）', outside: '{period} 以外',
+      clock: { hour: '小时', minute: '分钟', weekday: '星期', month: '月份', day: '日', minute_of_day: '时间', date: '日期' }
+    },
+    taskPricing: {
+      title: '自定义任务计费', estimate: '默认估算', usageBased: '按任务实际用量',
+      original: '任务原价 · {currency}', groupRate: '分组倍率 {rate}×', exchange: '1 {from} = {rate} {to}',
+      formula: '公式和计费字段', exampleFact: '估算取值 {value}', true: '是', false: '否',
+      more: '还有 {count} 个任务接口',
+      hint: '任务价格按 API Key 映射后的模型选择。最终按任务完成后的实际用量与适用优惠或峰谷倍率结算。',
+      units: { second: '秒', count: '数量', token: 'Token', credit: '额度', number: '数字', boolean: '是 / 否', enum: '选项' }
+    },
     rules: {
       title: '计费规则',
       tiers: '分段价',
@@ -917,7 +933,7 @@ export default {
         input: '输入', output: '输出', read: '缓存读取', write: '缓存写入',
         write_5m: '缓存写入 5 分钟', write_30m: '缓存写入 30 分钟', write_1h: '缓存写入 1 小时', write_12h: '缓存写入 12 小时',
         image_input: '图片输入', image_cached: '图片缓存读取', image_output: '图片输出',
-        audio_input: '音频输入', audio_cached: '音频缓存读取', audio_output: '音频输出',
+        audio_input: '音频输入', audio_cached: '音频缓存读取', audio_output: '音频输出', storage_per_hour: '缓存存储/小时',
       },
     },
     performance: {
@@ -1022,6 +1038,9 @@ export default {
       videoPrompt: '海浪轻轻拍打沙滩，镜头缓慢推进'
     },
     catalog: {
+      officialNative: '官方原价',
+      originalCatalog: '目录原价',
+      officialMoreTiers: '详情中可查看其余官方阶梯',
       rulePricing: '按公式计费',
       modelDescription: '模型说明',
       supportedEndpoints: '支持的端点',
@@ -1078,6 +1097,8 @@ export default {
     noSearchResult: '没有匹配的模型',
     anonymousHint: '登录后可查看你的专属分组与专属倍率',
     currency: {
+      settlementRate: '计费汇率 · 1 USD = {rate} CNY',
+      settlementExplanation: '分组实付以 {currency} 结算。美元目录价按计费汇率换算，官方原价保留原币种。',
       customerLabel: '客户参考价：{currency}（折后）', credits: '站内额度',
       reference: '展示参考汇率：1 USD = {rate} CNY',
       explanation: '站内额度参考价值：1 额度 = {value} {currency}。客户价与官方参考价的币种由站点设置，官方价可按平台／模型不同；以金额符号和列标题为准。参考换算不改变实际扣费，也不代表充值优惠后的成本。',

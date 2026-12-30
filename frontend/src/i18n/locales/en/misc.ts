@@ -543,6 +543,7 @@ export default {
     amountTooHigh: 'Maximum amount is {max}',
 		amountPrecision: 'Enter an amount with no more than {digits} decimal places for {currency}.',
     amountNoMethod: 'No payment method available for this amount',
+    rechargeRatePreviewSettlement: 'Current rate: 1 {currency} = {amount} {settlement}',
     rechargeRatePreview: 'Current rate: 1 {currency} = {usd} USD',
     refundReason: 'Refund Reason',
     refundReasonPlaceholder: 'Please describe your refund reason',

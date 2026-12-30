@@ -3,17 +3,17 @@
     <div class="signal-stat-strip" :class="{ 'signal-stat-strip--simple': isSimple }">
       <div v-if="!isSimple" class="signal-metric signal-metric--balance">
         <p class="signal-label"><Icon name="dollar" size="sm" />{{ t('dashboard.balance') }}</p>
-        <p class="signal-value">${{ formatBalance(balance) }}</p>
+        <p class="signal-value">{{ settlementSymbol(appStore.cachedPublicSettings?.billing_settlement_currency) }}{{ formatBalance(balance) }}</p>
         <p class="signal-detail">{{ t('common.available') }}</p>
       </div>
       <div class="signal-metric signal-metric--cost">
         <p class="signal-label"><Icon name="dollar" size="sm" />{{ t('dashboard.todayCost') }}</p>
-        <p class="signal-value" :title="t('dashboard.actual')">${{ formatCost(stats?.today_actual_cost || 0) }}</p>
-        <p class="signal-detail"><span>{{ t('dashboard.standard') }}</span> <span>${{ formatCost(stats?.today_cost || 0) }}</span></p>
+        <p class="signal-value" :title="t('dashboard.actual')">{{ historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency) }}{{ formatCost(stats?.today_actual_cost || 0) }}</p>
+        <p class="signal-detail"><span>{{ t('dashboard.standard') }}</span> <span>{{ historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency) }}{{ formatCost(stats?.today_cost || 0) }}</span></p>
         <p class="signal-detail signal-detail--wrap">
           <span>{{ t('common.total') }}:</span>
-          <span class="signal-spend" :title="t('dashboard.actual')">${{ formatCost(stats?.total_actual_cost || 0) }}</span>
-          <span :title="t('dashboard.standard')">/ ${{ formatCost(stats?.total_cost || 0) }}</span>
+          <span class="signal-spend" :title="t('dashboard.actual')">{{ historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency) }}{{ formatCost(stats?.total_actual_cost || 0) }}</span>
+          <span :title="t('dashboard.standard')">/ {{ historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency) }}{{ formatCost(stats?.total_cost || 0) }}</span>
         </p>
       </div>
       <div class="signal-metric">
@@ -72,10 +72,10 @@
               <PlatformIcon v-else :platform="item.platform as GroupPlatform" size="lg" />
               <span>{{ item.isOther ? t('dashboard.platformOther') : platformLabel(item.platform) }}</span>
             </span>
-            <span class="signal-spend" :title="t('dashboard.actual')">${{ formatCost(item.total_actual_cost) }}</span>
+            <span class="signal-spend" :title="t('dashboard.actual')">{{ historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency) }}{{ formatCost(item.total_actual_cost) }}</span>
           </header>
           <dl class="signal-platform-ledger">
-            <div><dt>{{ t('dashboard.todayCost') }}</dt><dd>${{ formatCost(item.today_actual_cost) }}</dd></div>
+            <div><dt>{{ t('dashboard.todayCost') }}</dt><dd>{{ historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency) }}{{ formatCost(item.today_actual_cost) }}</dd></div>
             <div><dt>{{ t('dashboard.requests') }}</dt><dd>{{ item.total_requests > 0 ? formatNumber(item.total_requests) : '-' }}</dd></div>
             <div><dt>{{ t('dashboard.tokens') }}</dt><dd>{{ item.total_tokens > 0 ? formatTokens(item.total_tokens) : '-' }}</dd></div>
           </dl>
@@ -109,6 +109,8 @@
 </template>
 
 <script setup lang="ts">
+import { useAppStore } from '@/stores/app'
+import { settlementSymbol, historicalAmountPrefix } from '@/utils/settlementCurrency'
 import './signal-dashboard.css'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -135,6 +137,7 @@ const props = defineProps<{
   platformQuotas?: PlatformQuotaItem[] | null
 }>()
 const { t } = useI18n()
+const appStore = useAppStore()
 
 const PLATFORM_LABELS: Record<string, string> = {
   anthropic: 'Claude',

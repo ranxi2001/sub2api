@@ -17,12 +17,12 @@ import type { PlazaPriceDisplay } from '@/utils/plazaCurrency'
 import { adjustmentEffect } from './plazaCatalog'
 
 /** The rules that the listed prices do not show: discounts, fees and special tiers. */
-const props = defineProps<{ rules?: PlazaPriceRules; priceDisplay?: PlazaPriceDisplay }>()
+const props = defineProps<{ rules?: PlazaPriceRules; priceDisplay?: PlazaPriceDisplay; rate?: number }>()
 const { t, locale } = useI18n()
 const badges = computed(() => {
   const { tiers = [], adjustments = [] } = props.rules ?? {}
   return [
-    ...adjustments.filter(rule => !rule.included || rule.fee != null).map(rule => ({ ...rule, effect: adjustmentEffect(rule, props.priceDisplay) })),
+    ...adjustments.filter(rule => !rule.included || rule.fee != null).map(rule => ({ ...rule, effect: adjustmentEffect(rule, props.priceDisplay, undefined, props.rate) })),
     ...tiers.filter(tier => tier.when.some(item => item.field !== 'context')).map(tier => ({ ...tier, active: false, effect: '' }))
   ].map(rule => ({ name: rule.name, effect: rule.effect, active: rule.active, when: describeConditions(rule.when, t, locale.value) }))
     .sort((a, b) => Number(b.active ?? false) - Number(a.active ?? false))

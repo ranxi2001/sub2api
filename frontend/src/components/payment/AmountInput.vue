@@ -76,6 +76,7 @@ import { useI18n } from 'vue-i18n'
 import type { RechargeBonusTier } from '@/types/payment'
 import { formatRechargeBonusNumber, quoteRechargeBonus, type RechargeBonusMode } from '@/utils/rechargeBonus'
 import { formatPaymentAmount, paymentCurrencyFractionDigits } from './currency'
+import { settlementSymbol } from '@/utils/settlementCurrency'
 
 const props = withDefaults(defineProps<{
   fixedOnly?: boolean
@@ -91,6 +92,7 @@ const props = withDefaults(defineProps<{
   multiplier?: number
   /** 支付币种（折扣模式第二行实付金额的币种与精度） */
   currency?: string
+  settlementCurrency?: string
 }>(), {
   amounts: () => [10, 20, 50, 100, 200, 500, 1000, 2000, 5000],
   min: 0,
@@ -139,7 +141,7 @@ function secondLine(amt: number): string {
   if (props.bonusMode === 'discount') {
     return t('payment.rechargeBonus.payShort', { amount: formatPaymentAmount(quote.payBase, props.currency) })
   }
-  return t('payment.rechargeBonus.creditedShort', { amount: '$' + quote.credited.toFixed(2) })
+  return t('payment.rechargeBonus.creditedShort', { amount: settlementSymbol(props.settlementCurrency) + quote.credited.toFixed(2) })
 }
 
 const placeholderText = computed(() => {

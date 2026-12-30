@@ -65,7 +65,7 @@ func ParseMiniMaxH3Request(body []byte) (GrokMediaRequestInfo, error) {
 }
 
 // Reuse the group's versioned media JSONB: one per_second tariff, or a fixed
-// request_<seconds>s tariff. No currency conversion or resolution fallback.
+// request_<seconds>s tariff. Group amounts are already in wallet units.
 func miniMaxH3RequestSeconds(key string) (int, bool) {
 	if !strings.HasPrefix(key, "request_") || !strings.HasSuffix(key, "s") {
 		return 0, false

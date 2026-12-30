@@ -559,6 +559,8 @@ type PublicSettings struct {
 	PublicTransitEnabled     bool `json:"public_transit_enabled"`
 	PublicTransitPageEnabled bool `json:"public_transit_page_enabled"`
 
+	BillingSettlementCurrency string `json:"billing_settlement_currency"`
+
 	ModelPlazaEnabled       bool   `json:"model_plaza_enabled"`
 	ModelPlazaMode          string `json:"model_plaza_mode"`
 	ModelPlazaRequireAuth   bool   `json:"model_plaza_require_auth"`

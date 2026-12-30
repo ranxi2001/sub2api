@@ -7,13 +7,44 @@ import zh from '@/i18n/locales/zh/priceCatalog'
 import dashboard from '@/i18n/locales/en/dashboard'
 import { describe, expect, it, vi } from 'vitest'
 import PriceCatalogView from '../PriceCatalogView.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 
 const api = vi.hoisted(() => ({ get: vi.fn(), apply: vi.fn(), check: vi.fn(), configure: vi.fn(), edit: vi.fn(), quote: vi.fn() }))
 vi.mock('@/api/admin/priceCatalog', () => ({ priceCatalogAPI: api }))
+vi.mock('@/api/admin/settlementSettings', () => ({ settlementSettingsAPI: { get: async () => ({ currency: 'USD', usdToCnyRate: 0 }) } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 } }) }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<div><slot /></div>' } }))
 
 describe('PriceCatalogView', () => {
+  it('keeps the new pricing and settlement notices independent across remounts', async () => {
+    const key = 'sub2api:new-feature-notices:v1:1'
+    const { globalPriceCatalog, pricingWorkbench, billingSettlement } = NEW_FEATURE_NOTICES
+    localStorage.setItem(key, JSON.stringify([globalPriceCatalog]))
+    api.get.mockResolvedValue({ managed: true, status: { revision: 1, url: '', minutes: 0, hash: '', pending_hash: '', result: '' }, rows: [], changes: [], reference_sources: [] })
+    const show = () => mount(PriceCatalogView, { global: {
+      plugins: [createPinia(), createI18n({ legacy: false, locale: 'en', messages: { en: {
+        priceCatalog: en, common: { newFeature: 'New', dismissNewFeature: 'Dismiss' },
+      } } })],
+      stubs: { teleport: true },
+    } })
+    let page = show()
+    const badge = (id: string) => page.findAllComponents(NewFeatureBadge).find(item => item.props('noticeId') === id)!.find('button')
+    await flushPromises()
+    expect(badge(pricingWorkbench).exists()).toBe(true)
+    await badge(pricingWorkbench).trigger('click')
+    expect(badge(pricingWorkbench).exists()).toBe(false)
+    expect(badge(billingSettlement).exists()).toBe(true)
+    await badge(billingSettlement).trigger('click')
+    page.unmount()
+    page = show()
+    await flushPromises()
+    expect(badge(pricingWorkbench).exists()).toBe(false)
+    expect(badge(billingSettlement).exists()).toBe(false)
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual([globalPriceCatalog, pricingWorkbench, billingSettlement])
+    page.unmount()
+    localStorage.removeItem(key)
+  })
+
   it.each([
     { locale: 'zh', messages: zh, title: '全局模型配置', list: '模型列表', edit: '编辑模型', url: 'https://models.dev/api.json' },
     { locale: 'en', messages: en, title: 'Global model settings', list: 'Model list', edit: 'Edit model', url: '' },

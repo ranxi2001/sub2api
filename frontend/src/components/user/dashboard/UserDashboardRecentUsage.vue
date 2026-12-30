@@ -26,8 +26,8 @@
             <span class="signal-request-label">tokens</span>
           </div>
           <div class="signal-request-cost">
-            <div><span class="signal-request-label">{{ t('dashboard.actual') }}</span><span class="signal-actual">${{ formatCost(log.actual_cost) }}</span></div>
-            <div><span class="signal-request-label">{{ t('dashboard.standard') }}</span><span class="signal-standard">${{ formatCost(log.total_cost) }}</span></div>
+            <div><span class="signal-request-label">{{ t('dashboard.actual') }}</span><span class="signal-actual">{{ historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency) }}{{ formatCost(log.actual_cost) }}</span></div>
+            <div><span class="signal-request-label">{{ t('dashboard.standard') }}</span><span class="signal-standard">{{ historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency) }}{{ formatCost(log.total_cost) }}</span></div>
           </div>
         </li>
       </ol>
@@ -37,6 +37,7 @@
 </template>
 
 <script setup lang="ts">
+import { historicalAmountPrefix } from '@/utils/settlementCurrency'
 import './signal-dashboard.css'
 import { useI18n } from 'vue-i18n'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'

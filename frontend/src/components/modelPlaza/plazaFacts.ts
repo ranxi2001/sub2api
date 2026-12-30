@@ -39,7 +39,10 @@ export function filterValues(entry: CatalogEntry, offer: PlazaOffer, key: Choice
     case 'group': return [String(offer.group.id)]
     case 'platform': return [entry.platform]
     case 'vendor': return entry.vendor ? [entry.vendor] : []
-    case 'billing': return [offerMode(offer)]
+    case 'billing': {
+      const mode = offerMode(offer)
+      return mode !== 'task' && offer.model.task_pricing?.length ? [mode, 'task'] : [mode]
+    }
     case 'api': return offer.model.apis ?? []
     // Text input is not a distinction between models.
     case 'input': return (entry.facts?.input ?? []).filter(value => value !== 'text')
