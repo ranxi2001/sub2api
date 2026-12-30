@@ -130,7 +130,7 @@ describe('PriceCatalogView', () => {
     expect(wrapper.text()).not.toContain('CNY 0.1')
     wrapper.unmount()
   })
-  it('sends explicit clear flags when existing profile and tariff are unchecked', async () => {
+  it('requires explicit removal for saved settings and supports undo before saving', async () => {
     api.edit.mockClear()
     const row = {model:'saved-model', source:'manual', litellm_provider:'openai', input_cost_per_token:0, output_cost_per_token:0, cache_read_input_token_cost:0, cache_creation_input_token_cost:0, profile:{display_name:'Saved'}, tariff:{mode:'per_request',per_request:0.1}}
     api.get.mockResolvedValue({managed:true, status:{revision:4,url:'',hash:'',pending_hash:'',minutes:0,result:''},rows:[row],changes:[],reference_sources:[]})
@@ -141,8 +141,14 @@ describe('PriceCatalogView', () => {
     } })
     await flushPromises()
     await wrapper.findAll('button').find(button => button.text() === en.edit)!.trigger('click')
-    await wrapper.get('[data-testid="catalog-profile-editor"] input[type="checkbox"]').setValue(false)
-    await wrapper.get('[data-testid="catalog-tariff-editor"] input[type="checkbox"]').setValue(false)
+    const clearProfile = wrapper.get('[data-testid="clear-profile"]')
+    await clearProfile.trigger('click')
+    expect(wrapper.get('[role=status][data-clear-warning]').text()).toContain('profile')
+    await clearProfile.trigger('click')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="profile-name"]').element.value).toBe('Saved')
+    await clearProfile.trigger('click')
+    await wrapper.get('[data-testid="catalog-tab-tariffTitle"]').trigger('click')
+    await wrapper.get('[data-testid="clear-tariff"]').trigger('click')
     await wrapper.get('#global-price-edit').trigger('submit'); await flushPromises()
     expect(api.edit).toHaveBeenCalledWith(4, expect.objectContaining({model:'saved-model',clear_profile:true,clear_tariff:true}))
     expect(api.edit.mock.calls[0][1]).not.toHaveProperty('profile')
@@ -265,6 +271,63 @@ describe('PriceCatalogView', () => {
     expect(wrapper.text()).toContain(en.storageSubtotal)
     wrapper.unmount()
   })
+  it('reopens the saved profile and explicit zero, keeping inherited fields live and out of the payload', async () => {
+    api.edit.mockClear()
+    const row = {
+      model: 'demo', source: 'synced', litellm_provider: 'openai', facts: { vendor: 'Google', context_tokens: 8000 },
+      input_cost_per_token: 2e-6, output_cost_per_token: 8e-6, input_cost_per_image_token: 7e-6,
+      cache_read_input_token_cost: 0.5e-6, cache_creation_input_token_cost: 3e-6,
+    }
+    const profile = { display_name: 'My demo', status: 'active' }
+    const tariff = { mode: 'token', write_5m: 0, audio_output: 4 }
+    const catalog = { managed: true, status: { revision: 8, url: '', hash: '', result: '' }, rows: [row], changes: [] }
+    api.get.mockResolvedValueOnce(catalog).mockResolvedValue({
+      ...catalog, status: { ...catalog.status, revision: 9 }, rows: [{ ...row, source: 'manual', profile, tariff }],
+    })
+    api.edit.mockResolvedValue({ saved: true })
+    const wrapper = mount(PriceCatalogView, { global: {
+      plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { ...dashboard, priceCatalog: en } } })],
+      stubs: { NewFeatureBadge: true, BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' } },
+    } })
+    const open = () => wrapper.get('[data-model="demo"] button').trigger('click')
+    const field = (id: string) => wrapper.get<HTMLInputElement>(`[data-testid="${id}"]`)
+    await flushPromises()
+    await open()
+    await wrapper.get('[data-testid="catalog-profile-editor"] input[type="checkbox"]').setValue(true)
+    expect(field('profile-name').element.value).toBe('demo')
+    expect(field('profile-provider').element.value).toBe('Google')
+    await field('profile-name').setValue('My demo')
+    await field('catalog-tab-tariffTitle').trigger('click')
+    await wrapper.get('[data-testid="catalog-tariff-editor"] input[type="checkbox"]').setValue(true)
+    for (const [key, expected] of Object.entries({ write_5m: 3, image_input: 2, audio_cached: 0.5, audio_output: 8 })) {
+      expect(field('tariff-' + key).element.value).toBe(String(expected))
+    }
+    await field('tariff-write_5m').setValue('0')
+    await field('tariff-audio_output').setValue('4')
+    await wrapper.get('#global-price-edit').trigger('submit')
+    await flushPromises()
+    expect(api.edit.mock.lastCall).toEqual([8, { model: 'demo', provider: 'openai', input: 2, output: 8, read: 0.5, write: 3, profile, tariff }])
+    await open()
+    expect(field('profile-name').element.value).toBe('My demo')
+    expect(field('profile-provider').element.value).toBe('Google')
+    await field('catalog-tab-tariffTitle').trigger('click')
+    expect(field('tariff-write_5m').element.value).toBe('0')
+    expect(field('tariff-audio_output').element.value).toBe('4')
+    await field('base-output').setValue('9')
+    expect(field('tariff-image_output').element.value).toBe('9')
+    expect(field('tariff-audio_output').element.value).toBe('4')
+    await field('tariff-audio_output').setValue('')
+    await field('tariff-audio_output').trigger('blur')
+    expect(field('tariff-audio_output').element.value).toBe('9')
+    await wrapper.get(`button[aria-label*="${en.write5m}"]`).trigger('click')
+    expect(field('tariff-write_5m').element.value).toBe('3')
+    await wrapper.get('#global-price-edit').trigger('submit')
+    await flushPromises()
+    expect(api.edit.mock.lastCall).toEqual([9, {
+      model: 'demo', provider: 'openai', input: 2, output: 9, read: 0.5, write: 3, profile, tariff: { mode: 'token' },
+    }])
+    wrapper.unmount()
+  })
   it('shows detected specifications, stores only changed ones and finds models without any', async () => {
     api.edit.mockClear()
     const card = { source: 'synced', litellm_provider: 'demo', input_cost_per_token: 1e-6, output_cost_per_token: 2e-6, cache_read_input_token_cost: 0, cache_creation_input_token_cost: 0 }
@@ -284,11 +347,11 @@ describe('PriceCatalogView', () => {
     await wrapper.get('[data-testid="missing-facts"]').setValue(false)
 
     await wrapper.get('[data-model="known"] button').trigger('click')
-    expect(wrapper.get('[data-testid="profile-context_tokens"]').attributes('placeholder')).toBe('Detected: 200,000')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="profile-context_tokens"]').element.value).toBe('200000')
     expect(wrapper.get<HTMLInputElement>('[data-testid="profile-max_output_tokens"]').element.value).toBe('5')
-    expect(wrapper.get('[data-testid="profile-provider"]').attributes('placeholder')).toBe('Demo')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="profile-provider"]').element.value).toBe('Demo')
     expect(wrapper.get<HTMLInputElement>('[data-testid="tariff-write_5m"]').element.value).toBe('0')
-    expect(wrapper.get('[data-testid="tariff-image_input"]').attributes('placeholder')).toBe('Detected: 2')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="tariff-image_input"]').element.value).toBe('1')
     const tools = wrapper.get('[data-testid="profile-capabilities-tools"]')
     expect(tools.attributes('aria-pressed')).toBe('true')
     await wrapper.get('[data-testid="profile-capabilities-reasoning"]').trigger('click')

@@ -15,6 +15,10 @@
         >{{ p(item) }}</button>
       </div>
 
+      <div v-if="(initialProfile && !profileEnabled) || (initialTariff && !tariffEnabled)" role="status" data-clear-warning class="rounded-lg bg-amber-50 px-3 py-2 text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+        <p v-if="initialProfile && !profileEnabled">{{ p('removingProfile') }}</p>
+        <p v-if="initialTariff && !tariffEnabled">{{ p('removingTariff') }}</p>
+      </div>
       <div v-show="section === 'profileTitle'" class="space-y-4">
         <div class="grid gap-3 sm:grid-cols-2">
           <label>
@@ -27,23 +31,23 @@
           </label>
         </div>
         <section class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-700" data-testid="catalog-profile-editor">
-          <label class="flex items-center gap-2 font-medium">
+          <div v-if="initialProfile" class="flex flex-wrap items-center justify-between gap-2">
+            <strong class="font-medium">{{ p('savedProfile') }}</strong>
+            <button type="button" class="link" data-testid="clear-profile" @click="profileEnabled = !profileEnabled">{{ p(profileEnabled ? 'removeProfile' : 'undoRemoval') }}</button>
+          </div>
+          <label v-else class="flex items-center gap-2 font-medium">
             <input v-model="profileEnabled" type="checkbox" />{{ p('profileEnable') }}
           </label>
           <p class="hint">{{ p('profileHint') }}</p>
           <div v-if="profileEnabled" class="grid gap-3 sm:grid-cols-2">
-            <label>
-              {{ p('displayName') }}
-              <input v-model.trim="profile.display_name" data-testid="profile-name" :placeholder="form.model" class="input mt-1 w-full" maxlength="128" />
-            </label>
-            <label>
-              {{ p('displayProvider') }}
-              <input v-model.trim="profile.provider" data-testid="profile-provider" :placeholder="automatic.vendor || form.provider" class="input mt-1 w-full" maxlength="128" />
-            </label>
+            <CatalogOverrideField v-model="profile.display_name" :label="p('displayName')" data-testid="profile-name" maxlength="128"
+              :saved="initialProfile?.display_name" :fallback="form.model" :source="p('model')" />
+            <CatalogOverrideField v-model="profile.provider" :label="p('displayProvider')" data-testid="profile-provider" maxlength="128"
+              :saved="initialProfile?.provider" :fallback="automatic.vendor || form.provider" :source="automatic.vendor ? p('factsAuto') : p('provider')" />
             <label>
               {{ p('icon') }}
               <div class="mt-1 flex items-center gap-2">
-                <PlazaModelIcon :platform="profile.provider || automatic.vendor || form.provider || 'openai'" :icon="profile.icon" class="shrink-0" />
+                <PlazaModelIcon :platform="form.provider" :vendor="profile.provider || automatic.vendor" :icon="profile.icon" class="shrink-0" />
                 <input v-model.trim="profile.icon" data-testid="profile-icon" list="catalog-icons" class="input min-w-0 flex-1" maxlength="40" />
               </div>
               <datalist id="catalog-icons"><option v-for="icon in platformOptions" :key="icon.id" :value="icon.id">{{ icon.display_name }}</option></datalist>
@@ -75,13 +79,10 @@
               </legend>
               <p class="hint clear-both">{{ p('factsHint') }}</p>
               <div class="grid gap-3 sm:grid-cols-2">
-                <label v-for="key in limitKeys" :key="key">
-                  {{ p(limitLabels[key]) }}
-                  <input
-                    v-model="limits[key]" :data-testid="'profile-' + key" type="number" min="1" max="1000000000" step="1" class="input mt-1 w-full"
-                    :placeholder="automatic[key] ? t('priceCatalog.factsAutomatic', { value: number(automatic[key]!) }) : p('factsUnknown')"
-                  />
-                </label>
+                <CatalogOverrideField
+                  v-for="key in limitKeys" :key="key" v-model="limits[key]" :label="p(limitLabels[key])" :data-testid="'profile-' + key"
+                  type="number" min="1" max="1000000000" step="1" :saved="initialProfile?.[key]" :fallback="automatic[key]" :placeholder="p('factsUnknown')"
+                />
               </div>
               <div v-for="list in factLists" :key="list.key" role="group" :aria-label="p(list.label)">
                 <div class="flex items-center gap-2">
@@ -107,7 +108,11 @@
       <div v-show="section === 'tariffTitle'" class="space-y-4" data-testid="catalog-tariff-editor">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
-            <label class="flex items-center gap-2 font-medium">
+            <template v-if="initialTariff">
+              <strong class="font-medium">{{ p('savedTariff') }}</strong>
+              <button type="button" class="link" data-testid="clear-tariff" @click="tariffEnabled = !tariffEnabled">{{ p(tariffEnabled ? 'removeTariff' : 'undoRemoval') }}</button>
+            </template>
+            <label v-else class="flex items-center gap-2 font-medium">
               <input v-model="tariffEnabled" type="checkbox" />{{ p('tariffEnable') }}
             </label>
             <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.priceRules" :user-id="auth.user?.id" />
@@ -148,7 +153,7 @@
             <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <label v-for="key in baseKeys" :key="key" class="min-w-0">
                 {{ p(key) }}
-                <input v-model.number="form[key]" required type="number" min="0" max="1000000000" step="any" class="input mt-1 w-full" />
+                <input v-model.number="form[key]" :data-testid="'base-' + key" required type="number" min="0" max="1000000000" step="any" class="input mt-1 w-full" />
               </label>
             </div>
             <label v-if="tariffEnabled && mode === 'rules'" class="mt-3 block sm:w-1/2">
@@ -169,10 +174,12 @@
             <component :is="usesClock ? 'details' : 'fieldset'" v-for="group in rateGroups" :key="group.label" :open="usesClock ? group.fields.some(key => amounts[key] !== '') : undefined">
               <component :is="usesClock ? 'summary' : 'legend'" class="mb-2 font-medium" :class="{ 'cursor-pointer': usesClock }">{{ p(group.label) }}</component>
               <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                <label v-for="key in group.fields" :key="key" class="min-w-0 text-xs">
-                  {{ p(rateLabels[key]) }}
-                  <input v-model="amounts[key]" :data-testid="'tariff-' + key" class="input mt-1 w-full" type="number" min="0" step="any" :placeholder="rateHint(key)" />
-                </label>
+                <CatalogOverrideField
+                  v-for="key in group.fields" :key="key" v-model="amounts[key]" :label="p(rateLabels[key])" :data-testid="'tariff-' + key"
+                  type="number" min="0" step="any" :saved="initialTariff?.[key]" :placeholder="p('flatNone')"
+                  :fallback="key === 'storage_per_hour' ? undefined : form[rateBase[key]]"
+                  :source="key === 'storage_per_hour' ? undefined : t('priceCatalog.inheritedFrom', { field: p(rateBase[key]) })"
+                />
               </div>
             </component>
             <PriceExpressionField v-if="mode === 'expression'" v-model="expression" :problem="expressionIssue" />
@@ -288,11 +295,12 @@ import {
   type PriceProfileEdit, type PriceTariff, type PriceQuote, type PriceQuoteRequest, type PriceQuoteStep,
 } from '@/api/admin/priceCatalog'
 import { units } from './customUpstream/customApiDraft'
+import CatalogOverrideField from './CatalogOverrideField.vue'
 import PriceExpressionField from './priceRules/PriceExpressionField.vue'
 import PriceQuoteTable from './priceRules/PriceQuoteTable.vue'
 import PriceRulesEditor from './priceRules/PriceRulesEditor.vue'
 import { expressionProblem, priceErrorText, type ExpressionProblem } from './priceRules/priceErrors'
-import { efforts, fromDraft, RuleProblem, serviceTiers, toDraft, type RuleKind } from './priceRules/rulesDraft'
+import { efforts, fromDraft, rateBase, rateGroups, rateLabels, RuleProblem, serviceTiers, toDraft, type RuleKind } from './priceRules/rulesDraft'
 
 const props = defineProps<{ row: PriceRow | null; rows?: PriceRow[]; error: string; busy: boolean }>()
 const emit = defineEmits<{ close: []; reset: []; save: [edit: PriceEdit | PriceProfileEdit] }>()
@@ -366,33 +374,10 @@ const expressionIssue = ref<ExpressionProblem | null>(null)
 watch(usesClock, uses => {
   if (uses && !timezone.value) timezone.value = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 })
-const rateLabels = {
-  write_5m: 'write5m', write_30m: 'write30m', write_1h: 'write1h', write_12h: 'write12h',
-  storage_per_hour: 'storagePerHour', image_input: 'imageInput', image_cached: 'imageCached',
-  image_output: 'imageOutput', audio_input: 'audioInput', audio_cached: 'audioCached', audio_output: 'audioOutput',
-} as const
-const rateGroups = [
-  { label: 'cacheRates', fields: ['write_5m', 'write_30m', 'write_1h', 'write_12h', 'storage_per_hour'] },
-  { label: 'mediaRates', fields: ['image_input', 'image_cached', 'image_output', 'audio_input', 'audio_cached', 'audio_output'] },
-] as const
-type OptionalRate = keyof typeof rateLabels | 'per_request'
+type OptionalRate = keyof typeof rateLabels
 const amounts = reactive<Partial<Record<OptionalRate, number | string>>>({})
 const allRates = [...rateGroups.flatMap(group => [...group.fields]), 'per_request'] as const
 for (const key of allRates) amounts[key] = initialTariff?.[key] ?? ''
-function rateHint(key: keyof typeof rateLabels) {
-  const fields: Partial<Record<keyof typeof rateLabels, string>> = {
-    image_input: 'input_cost_per_image_token',
-    image_cached: 'cache_read_input_image_token_cost',
-    image_output: 'output_cost_per_image_token',
-    write_12h: 'cache_creation_input_token_cost_12h',
-    write_1h: 'cache_creation_input_token_cost_above_1hr',
-  }
-  const field = fields[key]
-  const value = field && props.row?.[field]
-  return typeof value === 'number' && (value > 0 || key === 'write_12h')
-    ? t('priceCatalog.factsAutomatic', { value: number(perMillion(value)) })
-    : p('inherit')
-}
 const priceUnit = ref<PriceTariff['unit'] | ''>(initialTariff?.unit ?? '')
 const inheritedPrices = computed(() => {
   const { input, output, read, write } = form
