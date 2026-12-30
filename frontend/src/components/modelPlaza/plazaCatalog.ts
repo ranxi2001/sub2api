@@ -154,6 +154,8 @@ export interface CatalogPrice {
   label: string
   lines: { value: string; qualifier?: string }[]
   suffix?: string
+  extraRate?: boolean
+  generated?: string
 }
 
 // Keep one group and one context tier throughout a quote. A duration is a
@@ -162,7 +164,9 @@ export function summarizeOffer(
   offer: PlazaOffer, scale: number, display?: PlazaPriceDisplay, tierIndex = 0, period?: PlazaTimePricingPeriod
 ): CatalogPrice[] {
   if (offerMode(offer) === 'unknown' || offerMode(offer) === 'expression') return []
-  return summarizePricing(offer.model, offerRate(offer) * (period?.multiplier ?? 1), scale, display, tierIndex)
+  const factor = period?.multiplier ?? 1
+  const imageRate = offer.group.image_rate_independent ? Math.max(0, offer.group.image_rate_multiplier ?? 1) * factor : undefined
+  return summarizePricing(offer.model, offerRate(offer) * factor, scale, display, tierIndex, undefined, imageRate)
 }
 
 // List and detail should attribute measured performance to the same quoted group.
@@ -172,7 +176,7 @@ export function featuredOffer(offers: PlazaOffer[], scale: number, display?: Pla
 
 // The default card uses the same units and formatting, with a rate of one.
 export function summarizePricing(
-  model: PlazaModel, rate: number, scale: number, display?: PlazaPriceDisplay, tierIndex = 0, native?: PlazaCurrency
+  model: PlazaModel, rate: number, scale: number, display?: PlazaPriceDisplay, tierIndex = 0, native?: PlazaCurrency, imageRate?: number
 ): CatalogPrice[] {
   const { pricing } = model
   if (!pricing || model.tariff_mode === 'expression') return []
@@ -199,5 +203,25 @@ export function summarizePricing(
       ? catalogCacheWrites(model.platform, row, model.token_rates).flatMap(write => line(write.price, write.duration))
       : line(row[field])
   }))
-  return prices.some(price => price.lines.length) ? prices : []
+  const result: CatalogPrice[] = prices.some(price => price.lines.length) ? prices : []
+  // Media and storage are independent of the four text columns. A configured
+  // zero is still an offer and must not send the customer to a different group.
+  for (const [label, value] of [
+    ['imageTokenInput', pricing.image_input_price],
+    ['imageTokenCached', model.token_rates?.image_cached],
+    ['imageTokenOutput', pricing.image_output_price],
+    ['audioTokenInput', model.token_rates?.audio_input],
+    ['audioTokenCached', model.token_rates?.audio_cached],
+    ['audioTokenOutput', model.token_rates?.audio_output],
+    ['storageTokenHour', model.token_rates?.storage_per_hour]
+  ] as const) {
+    if (value == null || !Number.isFinite(value)) continue
+    // The gateway splits image input/output from the ordinary rate only
+    // when images were produced. Cache reads keep the ordinary rate.
+    const split = label === 'imageTokenInput' || label === 'imageTokenOutput'
+    const generated = split && imageRate != null && imageRate !== rate && value !== 0
+      ? formatPlazaPrice(value * imageRate, unit, 'credit', display) : undefined
+    result.push({ label: 'modelPlaza.catalog.' + label, extraRate: true, lines: line(value), generated })
+  }
+  return result
 }

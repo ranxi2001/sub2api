@@ -103,7 +103,7 @@ describe('Catalog profile and tariff visibility', () => {
     m.default_token_rates = { write_30m: 1e-6, write_12h: 8e-6, audio_input: 1e-6 }
     const wrapper = render([group(2, [m])])
     const card = wrapper.get('[data-model-card]')
-    expect(compact(card.findAll('dl dd').at(-1)!.text())).toBe('$6.00$0.00（5分钟）$14.00（1小时）')
+    expect(compact(card.get('dl.catalog-period').findAll('dd').at(-1)!.text())).toBe('$6.00$0.00（5分钟）$14.00（1小时）')
     await card.get('button[aria-label*="voice"].w-full').trigger('click')
     const base = compact(wrapper.get('[data-plaza-default]').text())
     const offer = compact(wrapper.get('[data-plaza-offer]').text())
@@ -518,7 +518,7 @@ describe('Model Plaza V2', () => {
     const wrapper = render([group(1, [empty]), group(2, [priced, { ...model('unpriced'), pricing: null }])])
     const cards = wrapper.findAll('[data-model-card]')
     expect(cards[0].text()).toContain('Group 2')
-    expect(cards[0].text()).toContain('单次最低 $0.25')
+    expect(cards[0].text()).toContain('每张最低 $0.25')
     expect(cards[0].text()).toContain('$8.00')
     expect(cards[1].text()).toContain('未配置定价')
     expect(cards[1].text()).not.toContain('$0.00')

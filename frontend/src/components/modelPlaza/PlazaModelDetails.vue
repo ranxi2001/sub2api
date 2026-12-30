@@ -26,7 +26,7 @@
             <PlazaFactsLine v-if="featured.model.stats" :group="featured.group.name" :measured="featured.model.stats" />
             <PlazaBenchmarks v-if="scoreSource" layout="overview" :facts="entry.facts" :source="scoreSource" />
           </div>
-          <PlazaPriceComparison :offers="offers" :price-display="priceDisplay" :token-unit="tokenUnit" />
+          <PlazaPriceComparison :offers="offers" :selected-group="initialGroup" :price-display="priceDisplay" :token-unit="tokenUnit" />
           <p v-if="longDescription" class="whitespace-pre-wrap leading-relaxed text-gray-600 dark:text-dark-200">{{ profile?.description }}</p>
           <PlazaModelFacts :entry="entry" />
           <PlazaBenchmarks v-if="scoreSource && breakdown" layout="full" :facts="entry.facts" :source="scoreSource" />
@@ -70,7 +70,7 @@ const props = defineProps<{
 /** Kept by the parent for the address. An unknown or unavailable tab shows prices. */
 const requested = defineModel<string>('tab', { default: '' })
 const { t } = useI18n()
-const profile = computed(() => props.entry.offers[0]?.model.profile)
+const profile = computed(() => offers.value[0]?.model.profile)
 // Keep long descriptions in the same pane without displacing the first quote.
 const longDescription = computed(() => {
   const text = profile.value?.description ?? ''
@@ -103,7 +103,8 @@ const offers = computed(() => {
 watch(() => props.performanceEnabled, enabled => { if (!enabled) visited.value.delete('status') })
 
 const featured = computed(() =>
-  featuredOffer(offers.value, props.tokenUnit === '1K' ? 1_000 : 1_000_000, props.priceDisplay))
+  offers.value.find(offer => offer.group.id === props.initialGroup)
+  ?? featuredOffer(offers.value, props.tokenUnit === '1K' ? 1_000 : 1_000_000, props.priceDisplay))
 
 function select(tab: PlazaTab) {
   requested.value = tab

@@ -1,3 +1,5 @@
+import offerLabels from './plazaOffers'
+
 export default {
   webChat: {
     cc: '导入到 CC Switch',
@@ -1077,14 +1079,8 @@ export default {
       groupPrices: '分组报价',
       defaultPrice: '默认价格',
       peakNote: '所列价格未含高峰倍率（{window}）',
-      imageTokenInput: '图片输入 Token',
-      imageTokenCached: '图片缓存读取',
-      audioTokenInput: '音频输入 Token',
-      audioTokenCached: '音频缓存读取',
-      audioTokenOutput: '音频输出 Token',
-      storageTokenHour: '缓存存储 / 小时',
+      ...offerLabels,
       ruleHint: '费用按实际用量和计费公式计算',
-      imageTokenOutput: '图片输出 Token',
       unscaled: '未乘倍率',
       defaultUnavailable: '暂无全局默认价',
       offers: '{count} 个分组'
@@ -1103,7 +1099,7 @@ export default {
       reference: '展示参考汇率：1 USD = {rate} CNY',
       explanation: '站内额度参考价值：1 额度 = {value} {currency}。客户价与官方参考价的币种由站点设置，官方价可按平台／模型不同；以金额符号和列标题为准。参考换算不改变实际扣费，也不代表充值优惠后的成本。',
       unavailable: '暂未取得换算配置：客户价显示站内额度，官方参考价显示美元。',
-      minimumCharge: '单次最低 {amount}',
+      minimumCharge: '每张最低 {amount}',
     },
     filters: {
       platformLabel: '平台',
