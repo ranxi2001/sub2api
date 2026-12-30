@@ -2,6 +2,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import LoadBalancerView from '../LoadBalancerView.vue'
+import OpsSideTabs from '@/components/admin/operations/OpsSideTabs.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { getClusterState, getClusterReleases, createClusterTask, decideClusterDrain } from '@/api/admin/loadBalancer'
@@ -21,6 +22,7 @@ async function render(pinia = createPinia()) {
       stubs: {
         AppLayout: { template: '<div><slot /></div>' },
         SmartOpsNav: true,
+        OpsSideTabs,
         BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' },
       },
     },

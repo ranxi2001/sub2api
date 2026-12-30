@@ -16,9 +16,7 @@
         <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <div v-for="card in summary" :key="card.label" class="card p-4"><p class="text-xs text-gray-500">{{ card.label }}</p><p class="mt-2 text-2xl font-semibold tabular-nums">{{ card.value }}</p></div>
         </div>
-        <div class="flex flex-wrap gap-2 border-b border-gray-200 pb-3 dark:border-dark-700" role="tablist" :aria-label="t('loadBalancer.title')">
-          <button v-for="name in tabs" :key="name" :id="'lb-tab-'+name" role="tab" :aria-controls="'lb-panel-'+name" :aria-selected="tab === name" :class="['rounded-lg px-4 py-2 text-sm font-medium', tab === name ? 'bg-primary-500/10 text-primary-600' : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-dark-800']" @click="tab = name">{{ t('loadBalancer.tabs.'+name) }}</button>
-        </div>
+        <OpsSideTabs v-model="tab" id-prefix="lb" :items="sideTabItems" :aria-label="t('loadBalancer.title')">
         <section v-if="activeDrain?.drain_progress && ['tasks', 'upgrades', 'routing'].includes(tab)" class="card space-y-3 border-l-4 border-amber-500 p-5 text-sm" data-testid="drain-progress">
           <div class="flex flex-wrap items-center gap-2">
             <h2 class="font-semibold">{{ t('loadBalancer.drainProgress', { node: nodeName(activeDrain.drain_progress.node_id) }) }}</h2>
@@ -134,6 +132,7 @@
             <button v-if="!terminal.has(task.state) && task.state !== 'drain_timeout_waiting'" class="btn btn-secondary mt-4" :disabled="task.cancel_requested || sending" @click="cancel(task)">{{ task.cancel_requested ? t('loadBalancer.cancelling') : t('loadBalancer.cancel') }}</button>
           </article>
         </section>
+        </OpsSideTabs>
       </template>
       <BaseDialog :show="!!confirmation" :title="t('loadBalancer.confirmTitle')" @close="confirmation = null">
         <p v-if="autoMigrations && ['upgrade', 'force_upgrade'].includes(confirmation?.kind || '')" role="alert" class="mb-3 text-sm text-amber-700 dark:text-amber-300">{{ t('loadBalancer.autoApplyMigrations') }}</p><p v-if="confirmation?.apply_migrations" role="alert" class="mb-3 text-sm text-amber-700 dark:text-amber-300">{{ t('loadBalancer.upgradeSchemaWarning') }}</p><p v-if="confirmation?.apply_migrations && confirmation.preview_id" class="mb-3 break-all text-xs">{{ t('loadBalancer.pendingSchema', { count: schemaPreview?.schema_plan?.pending.length ?? 0 }) }} <code>{{ schemaPreview?.schema_plan?.pending.join(', ') }}</code></p>
@@ -154,6 +153,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
+import OpsSideTabs from '@/components/admin/operations/OpsSideTabs.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
@@ -166,6 +166,7 @@ const error = ref(''), catalogError = ref('')
 const loading = ref(false), refreshing = ref(false), catalogLoading = ref(false), sending = ref(false)
 const tabs = ['overview', 'routing', 'upgrades', 'network', 'dependencies', 'tasks'] as const
 const tab = ref<typeof tabs[number]>('overview')
+const sideTabItems = computed(() => tabs.map(key => ({ key, label: t('loadBalancer.tabs.' + key) })))
 const releases = ref<ClusterRelease[]>([]), version = ref(''), selection = ref<string[]>([])
 const drainTimeout = ref(300), drainTimeoutChanged = ref(false)
 const supportsDrainOptions = computed(() => state.value?.drain_timeout_seconds != null)
