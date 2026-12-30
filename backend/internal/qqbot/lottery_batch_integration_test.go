@@ -30,6 +30,27 @@ func lotteryBatchTotals(t *testing.T, db *sql.DB, uid int64, wantDraws int, want
 	require.Equal(t, wantBalance, balance)
 }
 
+func TestLotteryBatchLimitAndAllOrNothing(t *testing.T) {
+	ctx := context.Background()
+	s, db, c, uid, _ := lotteryFixture(t, 1000)
+
+	result, err := s.drawLotteryCount(ctx, c, Job{ID: "exactly-one-hundred", GroupID: "group", MemberID: "member"}, 100)
+	require.NoError(t, err)
+	require.Contains(t, result, "连抽结果（100次）")
+	lotteryBatchTotals(t, db, uid, 100, 100)
+
+	result, err = s.drawLotteryCount(ctx, c, Job{ID: "over-limit", GroupID: "group", MemberID: "member"}, 101)
+	require.NoError(t, err)
+	require.Equal(t, lotteryDrawUsage, result)
+	lotteryBatchTotals(t, db, uid, 100, 100)
+
+	s, db, c, uid, _ = lotteryFixture(t, 90)
+	result, err = s.drawLotteryCount(ctx, c, Job{ID: "insufficient-batch", GroupID: "group", MemberID: "member"}, 10)
+	require.NoError(t, err)
+	require.Contains(t, result, "抽奖次数不足")
+	lotteryBatchTotals(t, db, uid, 0, 0)
+}
+
 func TestLotteryBatchAdvancesLifetimeGuaranteeAndReplaysImmutableResult(t *testing.T) {
 	ctx := context.Background()
 	s, db, c, uid, cfg := lotteryFixture(t, 80)
@@ -264,7 +285,7 @@ func TestLotteryBatchCommandRoutesCountAndKeepsDefaultSingleDraw(t *testing.T) {
 			require.Contains(t, replies[0], persisted)
 			lotteryBatchTotals(t, db, uid, 5, 5)
 
-			for i, command := range []string{"抽奖 0", "抽奖 11", "抽奖 错误", "抽奖 2 3"} {
+			for i, command := range []string{"抽奖 0", "抽奖 101", "抽奖 错误", "抽奖 2 3"} {
 				enqueue(fmt.Sprintf("invalid-%d", i), command)
 				s.runOne(ctx)
 				require.Len(t, replies, i+2)
