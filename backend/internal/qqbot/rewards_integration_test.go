@@ -49,12 +49,12 @@ func TestQQBotMyRewardsSummarizesHistoryByCategory(t *testing.T) {
 
 	info, err = s.myRewards(ctx, c, Job{MemberID: "unbound"})
 	require.NoError(t, err)
-	require.Equal(t, bindFirst, info)
+	require.Equal(t, defaultBindingGuidance, info)
 	_, err = db.Exec(`UPDATE users SET status='disabled' WHERE id=$1`, uid)
 	require.NoError(t, err)
 	info, err = s.myRewards(ctx, c, job)
 	require.NoError(t, err)
-	require.Equal(t, bindFirst, info)
+	require.Equal(t, defaultBindingGuidance, info)
 }
 
 func TestQQBotMyRewardsCommandSettlesInvitesWithoutDuplicatePayouts(t *testing.T) {

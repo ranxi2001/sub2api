@@ -1,6 +1,6 @@
 # 区域额度账本基础（未接入模型入口）
 
-`internal/regional/ledger` 提供主站和区域 PostgreSQL 的事务核心。已有未注册的后台 mTLS Handler/Client，但还没有启动监听/自动领额度任务、模型准入接线或主站定价验证器；模型入口仍保持 503。不得以这些库测试通过为依据开放 `us.tosky.io`。
+`internal/regional/ledger` 提供主站和区域 PostgreSQL 的事务核心。已有未注册的后台 mTLS Handler/Client，但还没有启动监听/自动领额度任务、模型准入接线或主站定价验证器；模型入口仍保持 503。不得以这些库测试通过为依据开放 区域站点。
 
 ## 资金与精度
 

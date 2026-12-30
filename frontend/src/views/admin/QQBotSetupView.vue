@@ -15,6 +15,7 @@
             <h2 class="text-lg font-semibold">{{ t('qqbot.simple.credentials') }}</h2>
             <label class="block">App ID<input v-model.trim="form.app_id" class="input" required maxlength="128" data-testid="setup-app-id" /></label>
             <label class="block">App Secret<input v-model="form.app_secret" type="password" autocomplete="new-password" class="input" :required="!form.app_secret_set" :placeholder="t(form.app_secret_set ? 'qqbot.secretStored' : 'qqbot.secretEmpty')" data-testid="setup-secret" /></label>
+            <QQBotSitePublicURL v-model="form.site_public_url" />
             <label class="flex items-center gap-2 text-sm"><input v-model="form.sandbox" type="checkbox" />{{ t('qqbot.sandbox') }}</label>
             <p class="text-sm text-gray-500">{{ t('qqbot.simple.callbackHelp') }}</p><code class="block break-all rounded bg-gray-50 p-3 text-sm dark:bg-dark-800">{{ webhookURL }}</code>
           </section>
@@ -55,6 +56,7 @@
   </AppLayout>
 </template>
 <script setup lang="ts">
+import QQBotSitePublicURL from '@/components/admin/qqbot/QQBotSitePublicURL.vue'
 import QQBotWorkspaceLayout from '@/components/admin/qqbot/QQBotWorkspaceLayout.vue'
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'

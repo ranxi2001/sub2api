@@ -94,7 +94,7 @@ func TestGrowthAutomaticGrantsRebindingAndProgress(t *testing.T) {
 	require.NoError(t, err)
 	text, err = s.growthTasks(ctx, c, j)
 	require.NoError(t, err)
-	require.Equal(t, bindFirst, text)
+	require.Equal(t, defaultBindingGuidance, text)
 }
 
 func TestGrowthStreakAtomicBonusAndGap(t *testing.T) {
@@ -185,7 +185,7 @@ func TestTodayUsageBeijingBoundaryAndAccountIsolation(t *testing.T) {
 	}
 	text, err = s.todayUsage(ctx, c, Job{MemberID: "unbound"}, at)
 	require.NoError(t, err)
-	require.Equal(t, bindFirst, text)
+	require.Equal(t, defaultBindingGuidance, text)
 }
 
 type modelPriceFunc func(context.Context, string, int64, time.Time) ([]string, error)

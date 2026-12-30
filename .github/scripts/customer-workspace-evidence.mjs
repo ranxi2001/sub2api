@@ -33,7 +33,7 @@ try {
         if (name === 'mobile-dark') state.user.balance = 1234567.89
         if (name === 'payments-disabled') { state.publicSettings.payment_enabled = false; state.publicSettings.subscription_enabled = false }
         let failSummary = false
-        state.publicSettings.site_name = 'Tosky.io'
+        state.publicSettings.site_name = 'Example Site'
         state.publicSettings.theme_neutral = 'zinc'
         state.publicSettings.theme_default_mode = dark ? 'dark' : 'light'
         const context = await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: 'reduce' })

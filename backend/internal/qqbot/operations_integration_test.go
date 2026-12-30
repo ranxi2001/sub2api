@@ -300,3 +300,32 @@ func TestCapabilityProbesUseRealImageAndNeverExecuteTools(t *testing.T) {
 		}
 	}
 }
+
+func TestSitePublicURLConnectionSection(t *testing.T) {
+	ctx := context.Background()
+	s := savedBot(t, testDB(t))
+	c, err := s.Config(ctx)
+	require.NoError(t, err)
+	draft := c.Public()
+	version := draft.SectionVersions["connection"]
+	for _, invalid := range []string{"/", "relative", "ftp://example.com", "https://", "https://example.com?x", "https://example.com#", "https://user@example.com"} {
+		draft.SitePublicURL = invalid
+		_, err = s.SaveConfigSection(ctx, "connection", version, draft)
+		require.Error(t, err, invalid)
+	}
+	draft.SitePublicURL = " https://example.com/app/// "
+	saved, err := s.SaveConfigSection(ctx, "connection", version, draft)
+	require.NoError(t, err)
+	require.Equal(t, "https://example.com/app", saved.SitePublicURL)
+	require.Equal(t, draft.SectionVersions["chat"], saved.SectionVersions["chat"])
+	_, err = s.SaveConfigSection(ctx, "connection", version, draft)
+	require.ErrorIs(t, err, ErrConfigConflict)
+	loaded, err := s.Config(ctx)
+	require.NoError(t, err)
+	require.Equal(t, saved.SitePublicURL, loaded.SitePublicURL)
+	require.Contains(t, bindFirst(loaded), " https://example.com/app/profile ")
+	saved.SitePublicURL = ""
+	cleared, err := s.SaveConfigSection(ctx, "connection", saved.SectionVersions["connection"], saved)
+	require.NoError(t, err)
+	require.Equal(t, defaultBindingGuidance, bindFirst(cleared))
+}

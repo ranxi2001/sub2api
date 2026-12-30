@@ -127,7 +127,7 @@ export default {
   "openingFee": "分站开通服务费",
   "openingFeeHint": "新分站开通提交时从申请人主站余额一次性扣除；申请在待审核状态被关闭（驳回）时自动全额退回。填 0 表示免费开通。",
   "platformSuffixes": "平台域名后缀",
-  "platformSuffixesHint": "每行一个后缀（如 zhake.win）。申请人开通时选择前缀，与后缀拼成完整平台域名。后缀可以是任意已托管到平台的域名，不限于主站自有域名（如 onefly.si）。",
+  "platformSuffixesHint": "每行一个后缀（如 zhake.win）。申请人开通时选择前缀，与后缀拼成完整平台域名。后缀可以是任意已托管到平台的域名，不限于主站自有域名（如 suffix.example.com）。",
   "platformReservedPrefixes": "保留前缀名单",
   "platformReservedPrefixesHint": "每行一个，名单内的前缀禁止申请人注册（如 admin、api 等官方入口）。清空保存将恢复默认保留名单。",
   "platformPrefixMinLength": "前缀最短长度",

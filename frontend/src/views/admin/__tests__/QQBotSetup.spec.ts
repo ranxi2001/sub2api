@@ -39,7 +39,9 @@ afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()); vi.restoreAllMoc
 describe('QQ quick setup', () => {
  it('saves credentials first, configures AI, then requires checks and review before activation', async () => {
   const { wrapper: w } = await setup()
+  await w.get('#qqbot-site-public-url').setValue('https://example.com')
   await w.get('[data-testid="setup-app-id"]').setValue('app'); await w.get('[data-testid="setup-secret"]').setValue('secret'); await next(w)
+  expect(api.saveSetup.mock.calls[0]![0].config.site_public_url).toBe('https://example.com')
   expect(api.saveSetup.mock.calls[0]![0].sections).toEqual(['connection']); expect(api.saveSetup.mock.calls[0]![0].config.enabled).toBe(false)
   expect(w.text()).not.toContain('secret')
   await w.get('fieldset input[type="checkbox"]').setValue(true)

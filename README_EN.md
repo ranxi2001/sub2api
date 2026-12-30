@@ -11,7 +11,7 @@
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED.svg)](https://www.docker.com/)
 
 
-**Sub2API fork maintained by tosky.io**
+**Independent Sub2API fork**
 
 [Releases](https://github.com/ranxi2001/sub2api/releases) · [User documentation](https://tosky.io/docs/)
 

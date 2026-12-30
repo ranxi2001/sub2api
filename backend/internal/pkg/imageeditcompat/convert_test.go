@@ -147,22 +147,20 @@ func TestRejectsUnsupportedInputsWithoutDroppingReferences(t *testing.T) {
 	}
 }
 
-func TestScopeRequiresAccountHostAndEndpoint(t *testing.T) {
+func TestScopeRequiresAccountAndEndpoint(t *testing.T) {
 	for _, tc := range []struct {
-		base, path string
-		id         int64
-		ids        string
-		want       bool
+		path string
+		id   int64
+		ids  string
+		want bool
 	}{
-		{"https://rpm.tosky.io/v1", "/v1/images/edits", 27, "27", true},
-		{"https://rpm.tosky.io", "/v1/images/edits", 27, "20, 27", true},
-		{"https://rpm.tosky.io", "/v1/images/edits", 27, "", false},
-		{"https://rpm.tosky.io", "/v1/images/edits", 27, "20", false},
-		{"https://rpm.tosky.io", "/v1/images/generations", 27, "27", false},
-		{"https://api.openai.com", "/v1/images/edits", 27, "27", false},
-		{"https://rpm.tosky.io.evil.example", "/v1/images/edits", 27, "27", false},
+		{"/v1/images/edits", 27, "27", true},
+		{"/v1/images/edits", 27, "20, 27", true},
+		{"/v1/images/edits", 27, "", false},
+		{"/v1/images/edits", 27, "127,270", false},
+		{"/v1/images/generations", 27, "27", false},
 	} {
-		if got := Enabled(tc.base, tc.path, tc.id, tc.ids); got != tc.want {
+		if got := Enabled(tc.path, tc.id, tc.ids); got != tc.want {
 			t.Errorf("Enabled(%+v)=%v", tc, got)
 		}
 	}

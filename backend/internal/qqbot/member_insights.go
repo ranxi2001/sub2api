@@ -10,7 +10,13 @@ import (
 	"time"
 )
 
-const bindFirst = "请先绑定网站账号：打开 https://us.tosky.io/profile ，在「QQ 群账号绑定」处完成绑定。\n\n绑定后可在群里签到领取网站额度；群内 AI 由站长免费提供，不扣你的账户余额。"
+func bindFirst(c Config) string {
+	target := "本站网页端「个人资料」页"
+	if c.SitePublicURL != "" {
+		target = " " + c.SitePublicURL + "/profile "
+	}
+	return "请先绑定网站账号：打开" + target + "，在「QQ 群账号绑定」处完成绑定。\n\n绑定后可在群里签到领取网站额度；群内 AI 由站长免费提供，不扣你的账户余额。"
+}
 
 func formatUsageTokens(tokens int64) string {
 	switch {
@@ -41,7 +47,7 @@ func (s *Service) todayUsage(ctx context.Context, c Config, j Job, now time.Time
 	defer func() { _ = tx.Rollback() }()
 	uid, err := boundUser(ctx, tx, c.AppID, j.MemberID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return bindFirst, nil
+		return bindFirst(c), nil
 	}
 	if err != nil {
 		return "", err

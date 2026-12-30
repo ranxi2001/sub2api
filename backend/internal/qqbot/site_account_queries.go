@@ -32,7 +32,7 @@ func (s *Service) querySiteAccount(ctx context.Context, c Config, j Job, q siteQ
 		var balance float64
 		err = s.db.QueryRowContext(ctx, `SELECT u.balance FROM qq_bot_bindings b JOIN users u ON u.id=b.user_id WHERE b.app_id=$1 AND b.member_id=$2 AND u.deleted_at IS NULL AND u.status='active'`, j.AppID, j.MemberID).Scan(&balance)
 		if errors.Is(err, sql.ErrNoRows) {
-			return siteQueryOutcome(bindFirst, "unavailable", "binding_required")
+			return siteQueryOutcome(bindFirst(c), "unavailable", "binding_required")
 		}
 		text = fmt.Sprintf("💳 **我的余额**\n余额：USD %.2f", balance)
 	case "today_usage":
@@ -46,7 +46,7 @@ func (s *Service) querySiteAccount(ctx context.Context, c Config, j Job, q siteQ
 	if err != nil {
 		return siteQueryOutcome("账户查询失败，请稍后重试。", "failed", "account_query_failed")
 	}
-	if text == bindFirst {
+	if text == bindFirst(c) {
 		return siteQueryOutcome(text, "unavailable", "binding_required")
 	}
 	if q.Kind == "lottery_chances" && text == "抽奖活动未开启。" {

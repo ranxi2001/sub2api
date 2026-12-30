@@ -146,7 +146,7 @@ func DefaultSubsiteReservedPlatformPrefixes() []string {
 	return []string{
 		"www", "api", "admin", "app", "mail",
 		"support", "help", "blog", "static", "cdn",
-		"main", "official", "sub2api", "tosky",
+		"main", "official", "sub2api",
 	}
 }
 

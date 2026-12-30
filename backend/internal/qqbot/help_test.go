@@ -209,13 +209,24 @@ func TestHelpStopsAfterSendFailure(t *testing.T) {
 	require.Equal(t, []int{1}, sequences, "a failed menu send must be returned to the caller")
 }
 
+const defaultBindingGuidance = "请先绑定网站账号：打开本站网页端「个人资料」页，在「QQ 群账号绑定」处完成绑定。\n\n绑定后可在群里签到领取网站额度；群内 AI 由站长免费提供，不扣你的账户余额。"
+
 func TestBindingWithoutArgumentShowsProfileGuidance(t *testing.T) {
-	s, replies := helpTestSender(t)
-	j := Job{TransientReply: true, EventType: groupMessageCreate, GroupID: "group", MemberID: "member", MessageID: "incoming", CreatedAt: time.Now()}
-	c := expectRepairDelivery(t, s, DefaultConfig(), 1)
-	require.NoError(t, s.message(context.Background(), c, &j, Event{Content: "/绑定"}))
-	require.Len(t, *replies, 1)
-	require.Contains(t, (*replies)[0].text(), "请先绑定网站账号：打开 https://us.tosky.io/profile ，在「QQ 群账号绑定」处完成绑定。\n\n绑定后可在群里签到领取网站额度；群内 AI 由站长免费提供，不扣你的账户余额。")
+	for _, tc := range []struct{ site, want string }{
+		{"", defaultBindingGuidance},
+		{"https://example.com/app", "请先绑定网站账号：打开 https://example.com/app/profile ，在「QQ 群账号绑定」处完成绑定。\n\n绑定后可在群里签到领取网站额度；群内 AI 由站长免费提供，不扣你的账户余额。"},
+	} {
+		t.Run(tc.site, func(t *testing.T) {
+			s, replies := helpTestSender(t)
+			j := Job{TransientReply: true, EventType: groupMessageCreate, GroupID: "group", MemberID: "member", MessageID: "incoming", CreatedAt: time.Now()}
+			c := DefaultConfig()
+			c.SitePublicURL = tc.site
+			c = expectRepairDelivery(t, s, c, 1)
+			require.NoError(t, s.message(context.Background(), c, &j, Event{Content: "/绑定"}))
+			require.Len(t, *replies, 1)
+			require.Equal(t, tc.want, strings.TrimPrefix((*replies)[0].text(), "<qqbot-at-user id=\"member\" />\n"))
+		})
+	}
 }
 
 type bindingWithoutFrontend struct{ BindingEmailDelivery }

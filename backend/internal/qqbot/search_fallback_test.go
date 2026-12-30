@@ -107,7 +107,7 @@ func TestSearchFallback(t *testing.T) {
 				mock.ExpectQuery("SELECT u.balance FROM qq_bot_bindings").WillReturnRows(sqlmock.NewRows([]string{"balance"}))
 				result, queryErr := s.querySiteInfoDetailed(context.Background(), c, Job{AppID: c.AppID, GroupID: "group", MemberID: "fixture"}, *turn.SiteQuery)
 				require.NoError(t, queryErr)
-				require.Contains(t, result.Text, bindFirst)
+				require.Contains(t, result.Text, defaultBindingGuidance)
 			}
 			if tc.skip != "" {
 				require.Contains(t, logs.String(), "search_guard="+tc.skip)

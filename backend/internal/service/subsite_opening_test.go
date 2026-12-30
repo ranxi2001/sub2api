@@ -153,7 +153,7 @@ func TestSubsitePlatformPrefixPolicySettingsFallback(t *testing.T) {
 	// Missing settings fall back to the built-in defaults.
 	svc := NewSettingService(&stubTeamSettingRepo{values: map[string]string{}}, nil)
 	require.Equal(t, DefaultSubsiteReservedPlatformPrefixes(), svc.GetSubsitePlatformReservedPrefixes(ctx))
-	require.Len(t, svc.GetSubsitePlatformReservedPrefixes(ctx), 14)
+	require.Len(t, svc.GetSubsitePlatformReservedPrefixes(ctx), 13)
 	require.Equal(t, SubsitePlatformPrefixMinLenDefault, svc.GetSubsitePlatformPrefixMinLength(ctx))
 
 	// Admin-configured values win and are normalized.
@@ -193,7 +193,7 @@ type openingFakeRepo struct {
 }
 
 func (r *openingFakeRepo) Resolve(_ context.Context, host string) (*Subsite, bool, error) {
-	if r.site != nil && host == "xxxxx.onefly.si" {
+	if r.site != nil && host == "xxxxx.suffix.example.com" {
 		return r.site, true, nil
 	}
 	return nil, false, nil
@@ -222,19 +222,19 @@ func (r *openingFakeRepo) Domains(context.Context, int64) ([]SubsiteDomain, erro
 
 // TestSubsiteOpeningWithHostedThirdPartySuffix covers the full chain for a
 // platform suffix that is NOT a main-site domain: an admin hosts an unrelated
-// domain (onefly.si) purely as a platform suffix, an applicant registers
-// xxxxx.onefly.si, and the resulting host resolves back to the subsite.
+// domain (suffix.example.com) purely as a platform suffix, an applicant registers
+// xxxxx.suffix.example.com, and the resulting host resolves back to the subsite.
 func TestSubsiteOpeningWithHostedThirdPartySuffix(t *testing.T) {
 	ctx := context.Background()
 
 	// 1. The hosted suffix passes suffix parsing like any other domain.
-	suffixes, err := ParseSubsitePlatformDomainSuffixes(`["onefly.si"]`)
+	suffixes, err := ParseSubsitePlatformDomainSuffixes(`["suffix.example.com"]`)
 	require.NoError(t, err)
-	require.Equal(t, []string{"onefly.si"}, suffixes)
+	require.Equal(t, []string{"suffix.example.com"}, suffixes)
 
 	settings := NewSettingService(&stubTeamSettingRepo{values: map[string]string{
-		"subsites_enabled":                       "true",
-		SettingKeySubsitePlatformDomainSuffixes: `["onefly.si"]`,
+		"subsites_enabled":                      "true",
+		SettingKeySubsitePlatformDomainSuffixes: `["suffix.example.com"]`,
 	}}, nil)
 	repo := &openingFakeRepo{taken: map[string]bool{}, site: &Subsite{ID: 7, Status: "active"}}
 	svc := NewSubsiteService(repo, settings)
@@ -242,7 +242,7 @@ func TestSubsiteOpeningWithHostedThirdPartySuffix(t *testing.T) {
 	// The opening config advertises the hosted suffix and the prefix policy.
 	cfg, err := svc.OpeningConfig(ctx)
 	require.NoError(t, err)
-	require.Equal(t, []string{"onefly.si"}, cfg.PlatformDomainSuffixes)
+	require.Equal(t, []string{"suffix.example.com"}, cfg.PlatformDomainSuffixes)
 	require.Equal(t, SubsitePlatformPrefixMinLenDefault, cfg.PlatformPrefixMinLength)
 	require.Contains(t, cfg.PlatformReservedPrefixes, "admin")
 
@@ -251,38 +251,38 @@ func TestSubsiteOpeningWithHostedThirdPartySuffix(t *testing.T) {
 		SiteName:       "Example Shop",
 		DomainMode:     "platform",
 		PlatformPrefix: "xxxxx",
-		PlatformSuffix: "onefly.si",
+		PlatformSuffix: "suffix.example.com",
 	})
 	require.NoError(t, err)
 	require.NotNil(t, repo.created)
 	require.NotNil(t, repo.created.InitialDomain)
-	require.Equal(t, "xxxxx.onefly.si", repo.created.InitialDomain.Domain)
+	require.Equal(t, "xxxxx.suffix.example.com", repo.created.InitialDomain.Domain)
 	require.Equal(t, "platform", repo.created.InitialDomain.Kind)
 	require.True(t, repo.created.InitialDomain.Verified)
 	require.NotNil(t, result.Domain)
-	require.Equal(t, "xxxxx.onefly.si", result.Domain.Domain)
+	require.Equal(t, "xxxxx.suffix.example.com", result.Domain.Domain)
 
 	// 3. Host routing: the registered host resolves to the subsite, with or
 	// without an explicit port and regardless of case.
-	site, known, err := svc.Resolve(ctx, "xxxxx.onefly.si")
+	site, known, err := svc.Resolve(ctx, "xxxxx.suffix.example.com")
 	require.NoError(t, err)
 	require.True(t, known)
 	require.Equal(t, int64(7), site.ID)
-	site, known, err = svc.Resolve(ctx, "XXXXX.onefly.si:8443")
+	site, known, err = svc.Resolve(ctx, "XXXXX.suffix.example.com:8443")
 	require.NoError(t, err)
 	require.True(t, known)
 	require.Equal(t, int64(7), site.ID)
-	_, known, err = svc.Resolve(ctx, "other.onefly.si")
+	_, known, err = svc.Resolve(ctx, "other.suffix.example.com")
 	require.NoError(t, err)
 	require.False(t, known)
 
 	// 4. Occupancy: once the domain row exists, the same prefix is taken.
-	repo.taken["xxxxx.onefly.si"] = true
+	repo.taken["xxxxx.suffix.example.com"] = true
 	_, err = svc.OpenSite(ctx, 43, SubsiteOpeningInput{
 		SiteName:       "Copycat Shop",
 		DomainMode:     "platform",
 		PlatformPrefix: "xxxxx",
-		PlatformSuffix: "onefly.si",
+		PlatformSuffix: "suffix.example.com",
 	})
 	require.ErrorIs(t, err, ErrSubsiteDomainTaken)
 }

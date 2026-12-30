@@ -144,7 +144,7 @@ func (s *Service) prepareTransfer(ctx context.Context, c Config, e Event, arg st
 		   AND u.status='active' AND u.deleted_at IS NULL`,
 		c.AppID, e.Author.MemberID).Scan(&fromUID, &fromEmail)
 	if errors.Is(err, sql.ErrNoRows) {
-		return bindFirst, nil
+		return bindFirst(c), nil
 	}
 	if err != nil {
 		return "账户信息查询失败，请稍后重试。", nil

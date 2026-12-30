@@ -386,6 +386,13 @@ func (s *Service) saveConfigTransaction(ctx context.Context, update func(*sql.Tx
 	c.AppID = strings.TrimSpace(c.AppID)
 	c.GroupAdmins = normalizeGroupAdmins(c.GroupAdmins)
 	c.Moderation.Exemptions = normalizeModerationExemptions(c.Moderation.Exemptions)
+	c.SitePublicURL = strings.TrimSpace(c.SitePublicURL)
+	if c.SitePublicURL != "" {
+		if validateURL(c.SitePublicURL) != nil || strings.ContainsAny(c.SitePublicURL, "?# ") {
+			return c, errors.New("站点公开地址必须是完整的 HTTP(S) 地址，不能包含账号、查询参数或片段")
+		}
+		c.SitePublicURL = strings.TrimRight(c.SitePublicURL, "/")
+	}
 	c.BaseURL = strings.TrimRight(strings.TrimSpace(c.BaseURL), "/")
 	c.ImageBaseURL = strings.TrimRight(strings.TrimSpace(c.ImageBaseURL), "/")
 	// Exemptions predate per-entry AppID fields. Never reinterpret an existing

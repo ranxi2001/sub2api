@@ -19,13 +19,9 @@ import (
 const maxImageBytes = 50 << 20
 const maxBodyBytes = 128 << 20
 
-// Enabled requires an exact account ID, endpoint, and hostname match.
-func Enabled(baseURL, endpoint string, accountID int64, accountIDs string) bool {
+// Enabled requires an exact account ID and endpoint match.
+func Enabled(endpoint string, accountID int64, accountIDs string) bool {
 	if endpoint != "/v1/images/edits" || strings.TrimSpace(accountIDs) == "" {
-		return false
-	}
-	u, err := url.Parse(baseURL)
-	if err != nil || !strings.EqualFold(u.Hostname(), "rpm.tosky.io") {
 		return false
 	}
 	for _, id := range strings.Split(accountIDs, ",") {

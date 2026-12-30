@@ -158,8 +158,8 @@ def verify_version(output, tag, commit):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--version', default='latest')
-    parser.add_argument('--namespace', default='tosky-canary')
-    parser.add_argument('--deployment', default='tosky-nerd')
+    parser.add_argument('--namespace', default='sub2api-canary')
+    parser.add_argument('--deployment', default='sub2api')
     parser.add_argument('--container', default='sub2api')
     parser.add_argument('--timeout', type=int, default=600)
     parser.add_argument('--backup-root', default='/var/backups/sub2api-k3s')

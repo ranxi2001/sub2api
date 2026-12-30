@@ -42,7 +42,7 @@ func TestNaturalBalanceRequestsReadSenderWithoutChatQuotaOrModels(t *testing.T) 
 					query.WillReturnRows(sqlmock.NewRows([]string{"balance"}).AddRow(12.5))
 				case "unbound":
 					query.WillReturnError(sql.ErrNoRows)
-					want = bindFirst
+					want = defaultBindingGuidance
 				case "read failure":
 					query.WillReturnError(sql.ErrConnDone)
 					want = "账户信息查询失败，请稍后重试。"
