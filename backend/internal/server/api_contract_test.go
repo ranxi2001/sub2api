@@ -4,6 +4,7 @@ package server_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
@@ -22,6 +23,13 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
+
+func TestGiftAPIContracts(t *testing.T) {
+	// The member projection never exposes the operator or recipient directory.
+	payload, err := json.Marshal(service.GiftPanel{Rows: []service.GiftRow{{ID: -2, UserID: 2, Kind: "compensation", Label: "migration", Amount: "100", Spent: "11", Left: "89", Reclaimed: "0"}}})
+	require.NoError(t, err)
+	require.JSONEq(t, `{"now":"0001-01-01T00:00:00Z","rows":[{"id":-2,"user_id":2,"label":"migration","kind":"compensation","amount":"100","issued_at":"0001-01-01T00:00:00Z","expires_at":null,"closed_at":null,"used":"11","remaining":"89","reclaimed":"0"}]}`, string(payload))
+}
 
 func TestAPIContracts(t *testing.T) {
 	gin.SetMode(gin.TestMode)

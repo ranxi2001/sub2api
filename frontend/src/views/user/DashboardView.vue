@@ -21,6 +21,7 @@
       <section v-if="yesterdayRanks.length" v-show="rankExpanded" id="dashboard-yesterday-rank" :aria-label="t('usageDiscount.viewYesterday')" class="space-y-2">
         <PrivateUsageRankStrip v-for="rank in yesterdayRanks" :key="`${rank.group_id}:${rank.day}`" :snapshot="rank" />
       </section>
+      <MyGifts />
       <WebChatEntry dashboard />
       <section :aria-label="t('dashboard.timeRange')" class="space-y-3">
         <div v-if="chartsError" role="alert" class="card flex flex-wrap items-center justify-between gap-3 p-4" data-testid="charts-error">
@@ -41,6 +42,7 @@
 </template>
 
 <script setup lang="ts">
+import MyGifts from '@/components/gifts/MyGifts.vue'
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'

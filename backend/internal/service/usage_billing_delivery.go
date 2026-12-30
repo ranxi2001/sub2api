@@ -202,6 +202,7 @@ func ProvideUsageRecordWorkerPool(cfg *config.Config, billing UsageBillingReposi
 	ctx, cancel := context.WithCancel(context.Background())
 	p.billingRecoveryCancel = cancel
 	p.startBalanceSettlements(ctx, cfg, billing, cache, settings)
+	p.startGifts(ctx, cache, auth)
 	// The repository owns the quota delta ledger worker. It is started only with
 	// the provider so constructing a repository in tests remains side-effect free.
 	if ledger, ok := billing.(interface {

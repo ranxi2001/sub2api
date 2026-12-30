@@ -264,7 +264,10 @@
               {{ t('admin.users.bulkDelete.action', { count: selectedCount }) }}
             </button>
 
-            <!-- Create User Button (full width on mobile, auto width on desktop) -->
+            <div v-if="creditAuth.isAdmin" class="flex items-center gap-1">
+              <button type="button" class="btn btn-secondary whitespace-nowrap" @click="showGifts=true">补偿与赠送</button>
+              <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.giftCredits" :user-id="creditAuth.user?.id" compact />
+            </div>
             <button @click="showCreateModal = true" class="btn btn-primary flex-1 whitespace-nowrap md:flex-initial">
               <Icon name="plus" size="md" class="mr-2 shrink-0" />
               {{ t('admin.users.createUser') }}
@@ -817,6 +820,7 @@
       @confirm="confirmBulkDelete"
       @cancel="bulkDeleteIds = []"
     />
+    <GiftManager v-if="showGifts" :initial-ids="selectedIds" @close="showGifts=false" @success="handleBulkLimitsSuccess" />
     <UserCreateModal :show="showCreateModal" @close="showCreateModal = false" @success="loadUsers" />
     <UserEditModal :show="showEditModal" :user="editingUser" @close="closeEditModal" @success="loadUsers" />
     <BulkEditUserModal
@@ -879,6 +883,7 @@ import BulkEditUserModal from '@/components/admin/user/BulkEditUserModal.vue'
 import UserPlatformQuotaModal from '@/components/admin/user/UserPlatformQuotaModal.vue'
 import UserApiKeysModal from '@/components/admin/user/UserApiKeysModal.vue'
 import UserAllowedGroupsModal from '@/components/admin/user/UserAllowedGroupsModal.vue'
+import GiftManager from '@/components/admin/user/GiftManager.vue'
 import UserBalanceModal from '@/components/admin/user/UserBalanceModal.vue'
 import UserAutoCreditModal from '@/components/admin/user/UserAutoCreditModal.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
@@ -890,6 +895,7 @@ import GroupReplaceModal from '@/components/admin/user/GroupReplaceModal.vue'
 
 const appStore = useAppStore()
 const creditAuth = useAuthStore()
+const showGifts=ref(false)
 const canReviewTeamDeposits = computed(() => creditAuth.isAdmin && appStore.cachedPublicSettings?.teams_enabled === true)
 const autoCreditUser = ref<AdminUser | null>(null)
 

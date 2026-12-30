@@ -144,6 +144,7 @@
               >
                 #{{ item.auto_credit.ledger_id }} · {{ t(`autoCredit.${item.auto_credit.status}`) }}
               </p>
+              <p v-else-if="isGift(item.type)" class="text-xs text-gray-500">不计入充值</p>
               <p
                 v-else-if="isAdminType(item.type)"
                 class="text-xs text-gray-400 dark:text-dark-500"
@@ -218,6 +219,9 @@ const typeOptions = computed(() => [
   { value: 'balance', label: t('admin.users.typeBalance') },
   { value: 'affiliate_balance', label: t('admin.users.typeAffiliateBalance') },
   { value: 'admin_balance', label: t('admin.users.typeAdminBalance') },
+  { value: 'compensation', label: '运营补偿' },
+  { value: 'gift', label: '赠送额度' },
+  { value: 'gift_expiry', label: '到期回收' },
   { value: 'auto_credit', label: t('autoCredit.title') },
   { value: 'concurrency', label: t('admin.users.typeConcurrency') },
   { value: 'admin_concurrency', label: t('admin.users.typeAdminConcurrency') },
@@ -258,10 +262,11 @@ const loadHistory = async (page: number) => {
 }
 
 // Helper: check if admin type
+const isGift = (type: string) => ['gift','compensation','gift_expiry'].includes(type)
 const isAdminType = (type: string) => type === 'admin_balance' || type === 'admin_concurrency'
 
 // Helper: check if balance type (includes admin_balance)
-const isBalanceType = (type: string) => type === 'balance' || type === 'admin_balance' || type === 'affiliate_balance' || type === 'auto_credit'
+const isBalanceType = (type: string) => isGift(type) || type === 'balance' || type === 'admin_balance' || type === 'affiliate_balance' || type === 'auto_credit'
 
 // Helper: check if subscription type
 const isSubscriptionType = (type: string) => type === 'subscription'
@@ -315,6 +320,9 @@ const getValueColor = (item: BalanceHistoryItem) => {
 // Item title
 const getItemTitle = (item: BalanceHistoryItem) => {
   switch (item.type) {
+    case 'gift': return '赠送额度'
+    case 'compensation': return '运营补偿'
+    case 'gift_expiry': return '到期回收'
     case 'auto_credit':
       return t('autoCredit.title')
     case 'balance':
@@ -336,6 +344,7 @@ const getItemTitle = (item: BalanceHistoryItem) => {
 
 // Format display value
 const formatValue = (item: BalanceHistoryItem) => {
+  if (isGift(item.type)) return (item.value<0?'-':'+')+'$'+Math.abs(item.value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:8})
   if (item.auto_credit) return `+$${Number(item.auto_credit.amount).toFixed(2)}`
   if (isBalanceType(item.type)) {
     const sign = item.value >= 0 ? '+' : ''
