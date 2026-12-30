@@ -3,11 +3,13 @@
     <aside class="min-w-0 border-b border-gray-200 pb-3 dark:border-dark-700 lg:w-52 lg:shrink-0 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-4 dark:lg:border-dark-700">
       <nav :aria-label="ariaLabel" role="tablist" class="flex gap-1 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">
         <button
-          v-for="item in items"
+          v-for="(item, index) in items"
           :id="`${idPrefix}-tab-${item.key}`"
           :key="item.key"
           type="button"
           role="tab"
+          :tabindex="modelValue === item.key ? 0 : -1"
+          @keydown="onTabKey($event, index)"
           :aria-label="item.label"
           :data-testid="item.testid"
           :aria-controls="`${idPrefix}-panel-${item.key}`"
@@ -30,12 +32,30 @@
 <script setup lang="ts">
 import Icon from '@/components/icons/Icon.vue'
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   items: { key: string; label: string; icon?: InstanceType<typeof Icon>['$props']['name']; badge?: number; testid?: string }[]
   modelValue: string
   ariaLabel?: string
   idPrefix?: string
 }>(), { idPrefix: 'ops' })
 
-defineEmits<{ 'update:modelValue': [key: string] }>()
+const emit = defineEmits<{ 'update:modelValue': [key: string] }>()
+
+function onTabKey(event: KeyboardEvent, index: number) {
+  const count = props.items.length
+  let target: number
+  switch (event.key) {
+    case 'Home': target = 0; break
+    case 'End': target = count - 1; break
+    case 'ArrowLeft':
+    case 'ArrowUp': target = (index + count - 1) % count; break
+    case 'ArrowRight':
+    case 'ArrowDown': target = (index + 1) % count; break
+    default: return
+  }
+  event.preventDefault()
+  const button = event.currentTarget as HTMLButtonElement
+  emit('update:modelValue', props.items[target]!.key)
+  button.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[target]?.focus()
+}
 </script>

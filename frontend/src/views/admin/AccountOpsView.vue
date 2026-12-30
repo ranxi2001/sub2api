@@ -2,25 +2,17 @@
   <component :is="embedded ? 'div' : AppLayout">
     <div class="account-ops space-y-5">
       <SmartOpsNav v-if="!embedded" />
-      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 dark:border-dark-700">
-        <div role="tablist" :aria-label="t('accountOps.pageSections')" class="flex gap-6">
-          <button v-for="tab in tabs" :id="`ops-tab-${tab}`" :key="tab" type="button" role="tab" :aria-selected="activeTab === tab"
-            :aria-controls="`ops-panel-${tab}`" :tabindex="activeTab === tab ? 0 : -1" class="border-b-2 px-1 py-3 text-sm font-medium"
-            :class="activeTab === tab ? 'border-primary-600 text-primary-700 dark:text-primary-400' : 'border-transparent text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'"
-            :data-testid="`account-ops-tab-${tab}`" @click="selectTab(tab)"
-            @keydown="tabKey($event, tab)">{{ t(tab === 'funds' ? 'fundsLedger.title' : tab === 'users' ? 'userRecharges.title' : tab === 'costs' ? 'profitOps.costRecords.title' : tab === 'records' ? 'accountOps.recordsTab' : 'accountOps.settingsTab') }}</button>
-        </div>
-        <div class="flex items-center gap-3 pb-2">
-          <div class="flex items-center gap-3 text-sm font-medium"><span id="account-ops-enabled-label">{{ t('accountOps.enabled') }}</span>
-            <Toggle :model-value="enabledDraft" aria-labelledby="account-ops-enabled-label"
-              :disabled="!remote || loading || mutating || globalSaving" class="disabled:cursor-wait disabled:opacity-50"
-              data-testid="notifications-enabled" @update:model-value="toggleNotifications" />
-          </div><button class="btn btn-secondary inline-flex items-center gap-2 py-1.5" :disabled="loading || thresholdLoading || mutating || globalSaving" @click="refresh">
-            <Icon name="refresh" size="sm" :class="{ 'animate-spin': loading }" />{{ t('qualityOps.refresh') }}
-          </button>
-        </div>
+      <div class="flex flex-wrap items-center justify-end gap-3">
+        <div class="flex items-center gap-3 text-sm font-medium"><span id="account-ops-enabled-label">{{ t('accountOps.enabled') }}</span>
+          <Toggle :model-value="enabledDraft" aria-labelledby="account-ops-enabled-label"
+            :disabled="!remote || loading || mutating || globalSaving" class="disabled:cursor-wait disabled:opacity-50"
+            data-testid="notifications-enabled" @update:model-value="toggleNotifications" />
+        </div><button class="btn btn-secondary inline-flex items-center gap-2 py-1.5" :disabled="loading || thresholdLoading || mutating || globalSaving" @click="refresh">
+          <Icon name="refresh" size="sm" :class="{ 'animate-spin': loading }" />{{ t('qualityOps.refresh') }}
+        </button>
       </div>
-      <section v-if="activeTab === 'records'" id="ops-panel-records" role="tabpanel" aria-labelledby="ops-tab-records"
+      <OpsSideTabs :model-value="activeTab" :items="sideTabItems" @update:model-value="selectTab($event as AccountOpsTab)">
+        <section v-if="activeTab === 'records'" id="ops-panel-records" role="tabpanel" aria-labelledby="ops-tab-records"
         class="overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-dark-700 dark:bg-dark-900">
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 p-5 dark:border-dark-700">
           <div>
@@ -91,9 +83,9 @@
         <div class="flex items-center justify-between gap-3 border-t border-gray-100 px-5 py-3 text-xs text-gray-500 dark:border-dark-700">
           <span>{{ t('accountOps.noRawErrors') }}</span><button v-if="hasMore" :disabled="loadingMore" class="text-primary-600"
             @click="more">{{ t(loadingMore ? 'common.loading' : 'qualityOps.loadMore') }}</button></div>
-      </section>
-      <section v-if="activeTab === 'settings' && remote" id="ops-panel-settings" role="tabpanel" aria-labelledby="ops-tab-settings"
-        class="space-y-5">
+        </section>
+        <section v-if="activeTab === 'settings' && remote" id="ops-panel-settings" role="tabpanel" aria-labelledby="ops-tab-settings"
+          class="space-y-5">
         <AccountOpsRuleList ref="ruleList" :channel-view="embedded" :scoped="!!channelId || !!accountId" :user-id="auth.user?.id" :accounts="scopedAccounts" :groups="accountGroups" :config="remote.config" :loading="thresholdLoading"
           :ready="thresholdReady" :error="thresholdError" :busy="mutating"
           @batch-edit="batchAccounts = $event" @edit-group="showGroupDialog = true" @toggle="toggleGroup" @refresh="loadAccounts()" @saved="acceptConfig">
@@ -151,16 +143,17 @@
           </div>
         </details>
 
-      </section>
-      <section v-if="embedded && costsVisited && auth.user" v-show="activeTab === 'costs'" id="ops-panel-costs" role="tabpanel" aria-labelledby="ops-tab-costs">
+        </section>
+        <section v-if="embedded && costsVisited && auth.user" v-show="activeTab === 'costs'" id="ops-panel-costs" role="tabpanel" aria-labelledby="ops-tab-costs">
         <ChannelCostTable ref="channelCosts" />
-      </section>
-      <section v-if="embedded && usersVisited && auth.user" v-show="activeTab === 'users'" id="ops-panel-users" role="tabpanel" aria-labelledby="ops-tab-users">
+        </section>
+        <section v-if="embedded && usersVisited && auth.user" v-show="activeTab === 'users'" id="ops-panel-users" role="tabpanel" aria-labelledby="ops-tab-users">
         <UserRechargeTable ref="userRecharges" :active="activeTab === 'users' && props.active" />
-      </section>
-      <section v-if="embedded && fundsVisited && auth.user" v-show="activeTab === 'funds'" id="ops-panel-funds" role="tabpanel" aria-labelledby="ops-tab-funds">
+        </section>
+        <section v-if="embedded && fundsVisited && auth.user" v-show="activeTab === 'funds'" id="ops-panel-funds" role="tabpanel" aria-labelledby="ops-tab-funds">
         <FundsLedgerPanel ref="fundsLedger" :active="activeTab === 'funds' && props.active" />
-      </section>
+        </section>
+      </OpsSideTabs>
       <ChannelRechargeDialog v-if="embedded && auth.user" :key="auth.user.id" :show="rechargeRecordOpen" :channel="rechargeGroup"
         @close="rechargeRecordOpen = false" @locked="rechargeRecordLocked = $event" @saved="rechargeRecorded" />
       <template v-if="remote && auth.user">
@@ -194,6 +187,7 @@ import ChannelRechargeDialog from '@/components/admin/operations/ChannelRecharge
 import { channelRechargeLink } from '@/components/admin/operations/channelRechargeLink'
 import { listChannelRechargeTargets, type ChannelRechargeTarget, type ChannelCostRecord } from '@/api/admin/channelCostRecords'
 import SmartOpsNav from '@/components/admin/operations/SmartOpsNav.vue'
+import OpsSideTabs from '@/components/admin/operations/OpsSideTabs.vue'
 import Icon from '@/components/icons/Icon.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import AccountOpsRuleList from '@/components/admin/operations/AccountOpsRuleList.vue'
@@ -214,6 +208,11 @@ const { t } = useI18n(), auth = useAuthStore(), app = useAppStore()
 const { remote, events, hasMore } = storeToRefs(useAccountOpsStore())
 type AccountOpsTab = 'settings' | 'records' | 'costs' | 'users' | 'funds'
 const tabs = computed<AccountOpsTab[]>(() => props.embedded ? ['settings', 'records', 'costs', 'users', 'funds'] : ['settings', 'records'])
+const sideTabItems = computed(() => tabs.value.map(tab => ({
+ key: tab,
+ testid: `account-ops-tab-${tab}`,
+ label: t(tab === 'funds' ? 'fundsLedger.title' : tab === 'users' ? 'userRecharges.title' : tab === 'costs' ? 'profitOps.costRecords.title' : tab === 'records' ? 'accountOps.recordsTab' : 'accountOps.settingsTab')
+})))
 const activeTab = ref<AccountOpsTab>('settings'), costsVisited = ref(false), usersVisited = ref(false), fundsVisited = ref(false)
 const loading = ref(false), loadingMore = ref(false), mutating = ref(false)
 const thresholdAccounts = ref<AccountOpsThresholdAccount[]>([]), thresholdLoading = ref(false), thresholdReady = ref(false), thresholdError = ref('')
@@ -332,15 +331,6 @@ function selectTab(tab: AccountOpsTab) {
  if (tab === 'users') usersVisited.value = true
  if (tab === 'funds') fundsVisited.value = true
  if (tab === 'settings' && !thresholdReady.value && !thresholdLoading.value) void loadAccounts()
-}
-function tabKey(event: KeyboardEvent, tab: AccountOpsTab) {
- if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
- event.preventDefault()
- const choices = tabs.value, index = choices.indexOf(tab)
- const next = event.key === 'Home' ? choices[0]! : event.key === 'End' ? choices[choices.length - 1]! :
-  choices[(index + (event.key === 'ArrowRight' ? 1 : choices.length - 1)) % choices.length]!
- selectTab(next)
- document.getElementById('ops-tab-' + next)?.focus()
 }
 function acceptConfig(config: AccountOpsConfig){if(!alive||!auth.user||!remote.value)return;version++;loading.value=false;remote.value={...remote.value,config:normalize(config)};app.showSuccess(t('accountOps.settingsSaved'))}
 function acceptGroupConfig(config: AccountOpsConfig) {

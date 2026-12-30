@@ -40,4 +40,30 @@ describe('OpsSideTabs', () => {
     await wrapper.findAll('[role="tab"]')[1].trigger('click')
     expect(wrapper.emitted('update:modelValue')).toEqual([['tasks']])
   })
+
+  it.each([
+    ['Home', 'records', 'settings'],
+    ['End', 'settings', 'records'],
+    ['ArrowLeft', 'settings', 'records'],
+    ['ArrowRight', 'records', 'settings'],
+    ['ArrowUp', 'settings', 'records'],
+    ['ArrowDown', 'records', 'settings'],
+  ])('moves focus and requests selection on %s', async (key, from, to) => {
+    const items = [
+      { key: 'settings', label: 'Settings' },
+      { key: 'records', label: 'Records' },
+    ]
+    const wrapper = mount(OpsSideTabs, { attachTo: document.body, props: { items, modelValue: from } })
+    try {
+      const tabs = wrapper.findAll('[role="tab"]')
+      const fromIndex = items.findIndex(item => item.key === from)
+      const toIndex = items.findIndex(item => item.key === to)
+      expect(tabs.map(tab => tab.attributes('tabindex'))).toEqual(items.map(item => (item.key === from ? '0' : '-1')))
+      await tabs[fromIndex].trigger('keydown', { key })
+      expect(wrapper.emitted('update:modelValue')).toEqual([[to]])
+      expect(document.activeElement).toBe(tabs[toIndex].element)
+    } finally {
+      wrapper.unmount()
+    }
+  })
 })
