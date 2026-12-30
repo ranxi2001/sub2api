@@ -295,15 +295,15 @@
       >
     </BaseDialog>
     <PriceCatalogEditor
-      v-if="dialog === 'edit'" :key="editing?.model" :row="editing" :rows="catalog?.rows" :error="error" :busy="busy"
-      :settlement="settlement" :initial-section="editingSection"
+      v-if="dialog === 'edit'" :key="revision + ':' + (editing?.model ?? '')" :row="editing" :rows="catalog?.rows" :error="error" :busy="busy"
+      :settlement="settlement" :initial-section="editingSection" :carry="carry" :stale="stale" @recover="openEdit"
       @save="saveModel" @reset="resetModel" @close="close"
     />
   </AppLayout>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -312,6 +312,7 @@ import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
+import type { Carry, EditorSection } from '@/components/admin/priceCatalogEditor/catalogDraftRecovery'
 import PriceCatalogEditor from '@/components/admin/PriceCatalogEditor.vue'
 import BenchmarkSyncCard from '@/components/admin/BenchmarkSyncCard.vue'
 import BillingSettlementPanel from '@/components/admin/priceCatalogWorkbench/BillingSettlementPanel.vue'
@@ -379,8 +380,10 @@ const checkResult = computed(() => {
 })
 const dialog = ref<'' | 'source' | 'edit'>(''),
   editing = ref<PriceRow | null>(null)
-const editingSection = ref<'quoteTitle'>()
+const editingSection = ref<EditorSection>(), carry = shallowRef<Carry>()
+watch(dialog, value => { if (!value) carry.value = undefined })
 const revision = ref(0)
+const stale = computed(() => revision.value !== catalog.value?.status.revision)
 const selections = ref(new Map<string, string>())
 function chooseQuote(model: string, source: string) {
   if (source) selections.value.set(model, source)
@@ -449,8 +452,7 @@ function close() {
 }
 function openSource() {
   if (!catalog.value) return
-  error.value = ''
-  message.value = ''
+  error.value = message.value = ''
   sourceSearch.value = ''
   const st = catalog.value.status
   revision.value = st.revision
@@ -461,13 +463,13 @@ function openSource() {
   minutes.value = catalog.value.managed ? st.minutes : 60
   dialog.value = 'source'
 }
-function openEdit(row?: PriceRow, section?: 'quoteTitle') {
+function openEdit(row?: PriceRow, section?: EditorSection, draft?: Carry) {
   if (!catalog.value) return
-  error.value = ''
-  message.value = ''
+  error.value = message.value = ''
   revision.value = catalog.value.status.revision
   editing.value = row ?? null
   editingSection.value = section
+  carry.value = draft
   dialog.value = 'edit'
 }
 function failure(e: unknown) {
@@ -497,10 +499,9 @@ async function refresh() {
   }
 }
 async function mutate(action: () => Promise<unknown>, success: string) {
-  if (busy.value) return
+  if (busy.value || (dialog.value === 'edit' && stale.value)) return
   busy.value = true
-  error.value = ''
-  message.value = ''
+  error.value = message.value = ''
   try {
     await action()
     dialog.value = ''
@@ -510,7 +511,7 @@ async function mutate(action: () => Promise<unknown>, success: string) {
     error.value = failure(e)
     try {
       await load()
-      if (dialog.value && revision.value !== catalog.value?.status.revision) dialog.value = ''
+      if (dialog.value === 'source' && stale.value) dialog.value = ''
     } catch {
       /* Keep the original action error. */
     }
@@ -520,8 +521,7 @@ async function mutate(action: () => Promise<unknown>, success: string) {
 }
 async function applyBatch(batch: BatchPriceAction) {
   busy.value = true
-  error.value = ''
-  message.value = ''
+  error.value = message.value = ''
   try {
     const outcome = await runPriceBatch(api, batch)
     try {
