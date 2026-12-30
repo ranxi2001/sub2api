@@ -5,9 +5,7 @@
       class="group relative flex min-w-0 flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-4 transition hover:border-primary-400 hover:shadow-md dark:border-dark-700 dark:bg-dark-800 dark:hover:border-primary-500"
     >
       <div class="flex items-start gap-3">
-        <span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl" :class="platformBadgeLightClass(row.entry.platform)">
-          <PlazaModelIcon :platform="row.entry.platform" :icon="row.profile?.icon" />
-        </span>
+        <PlazaModelIcon badge :platform="row.entry.platform" :vendor="row.vendor" :icon="row.profile?.icon" />
         <div class="min-w-0 flex-1">
           <h2 class="line-clamp-2 font-mono text-[15px] font-semibold leading-5 text-gray-950 [overflow-wrap:anywhere] dark:text-white" :title="row.entry.name">
             {{ row.profile?.display_name || row.entry.name }}
@@ -41,6 +39,7 @@
         </div>
       </div>
       <PlazaFactsLine :facts="row.entry.facts" :measured="row.stats" />
+      <PlazaBenchmarks v-if="showScores" class="mt-auto" :facts="row.entry.facts" layout="card" />
       <div v-if="row.tiers.length || row.periods.length > 1" class="flex items-center gap-2 text-xs">
         <label v-if="row.tiers.length" class="price-control" :title="row.tierHint">
           <span class="shrink-0">{{ t('modelPlaza.catalog.context') }}</span>
@@ -62,7 +61,7 @@
         </label>
       </div>
       <p v-if="row.expression" class="mt-auto rounded-lg bg-gray-50 p-3 text-sm text-gray-600 dark:bg-dark-900/60 dark:text-dark-200">{{ t('modelPlaza.catalog.ruleHint') }}</p>
-      <dl v-else class="catalog-period mt-auto grid gap-x-2 gap-y-1.5" :class="{ 'grid-cols-[0.85fr_1.15fr]': row.token }">
+      <dl v-else class="catalog-period grid gap-x-3 gap-y-2" :class="{ 'mt-auto': !showScores || !row.entry.facts?.scores?.length, 'grid-cols-[0.85fr_1.15fr]': row.token }">
         <div v-for="price in row.periods[row.periodIndex].prices" :key="price.label" class="min-w-0">
           <dt class="text-xs text-gray-500 dark:text-dark-300">{{ t(price.label) }}</dt>
           <dd class="price"><PlazaPriceLines :price="price" /></dd>
@@ -88,9 +87,10 @@
       <thead class="bg-gray-50 text-xs text-gray-500 dark:bg-dark-900/60 dark:text-dark-300">
         <tr>
           <th>{{ t('modelPlaza.table.model') }}</th>
+          <th v-if="hasBenchmarks" scope="col" class="min-w-44">{{ t('modelPlaza.facts.bestScores') }}</th>
           <th>{{ t('modelPlaza.filters.groupLabel') }}</th>
           <th>{{ t('modelPlaza.catalog.billing') }}</th>
-          <th v-for="column in tokenPriceColumns" :key="column.label" scope="col" class="min-w-24 whitespace-nowrap text-right">
+          <th v-for="column in tokenPriceColumns" :key="column.label" scope="col" class="min-w-20 whitespace-nowrap text-right">
             {{ t(column.label) }}
           </th>
           <th><span class="sr-only">{{ t('modelPlaza.catalog.details') }}</span></th>
@@ -101,7 +101,7 @@
           <tr v-for="(period, index) in row.periods" :key="index" class="catalog-period hover:bg-gray-50 dark:hover:bg-dark-700/40">
             <td v-if="index === 0" :rowspan="row.periods.length">
               <div class="flex items-center gap-2">
-                <PlazaModelIcon :platform="row.entry.platform" :icon="row.profile?.icon" :class="platformTextClass(row.entry.platform)" />
+                <PlazaModelIcon :platform="row.entry.platform" :vendor="row.vendor" :icon="row.profile?.icon" />
                 <div class="w-40 [overflow-wrap:anywhere] 2xl:w-56">
                   <button type="button" class="text-left font-mono font-semibold hover:underline" @click="emit('open', row.entry)">
                     {{ row.profile?.display_name || row.entry.name }}
@@ -115,7 +115,11 @@
                 </button>
               </div>
             </td>
-            <td v-if="index === 0" :rowspan="row.periods.length" class="max-w-48 [overflow-wrap:anywhere]">
+            <td v-if="index === 0 && hasBenchmarks" :rowspan="row.periods.length" data-benchmarks>
+              <PlazaBenchmarks v-if="row.entry.facts?.scores?.length" :facts="row.entry.facts" layout="table" />
+              <span v-else>—</span>
+            </td>
+            <td v-if="index === 0" :rowspan="row.periods.length" class="min-w-28 max-w-48 [overflow-wrap:anywhere]">
               <button v-if="performanceEnabled" type="button" class="group-link" :title="row.group"
                 :aria-label="t('modelPlaza.performance.open', { group: row.group })"
                 @click="emit('open', row.entry, row.groupId)"
@@ -169,8 +173,9 @@ import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import PlazaModelIcon from './PlazaModelIcon.vue'
 import { useClipboard } from '@/composables/useClipboard'
-import { platformBadgeLightClass, platformLabel, platformTextClass } from '@/utils/platformColors'
+import { platformLabel } from '@/utils/platformColors'
 import { formatPlazaPrice, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
+import PlazaBenchmarks from './PlazaBenchmarks.vue'
 import PlazaFactsLine from './PlazaFactsLine.vue'
 import PlazaPriceLines from './PlazaPriceLines.vue'
 import PlazaRuleBadges from './PlazaRuleBadges.vue'
@@ -181,6 +186,7 @@ import {
 
 const props = defineProps<{
   entries: CatalogEntry[]
+  showScores?: boolean
   performanceEnabled?: boolean
   priceDisplay?: PlazaPriceDisplay
   view: 'grid' | 'table'
@@ -192,6 +198,7 @@ const { copyToClipboard } = useClipboard()
 
 const chosen = ref<Record<string, number>>({})
 const chosenPeriod = ref<Record<string, number>>({})
+const hasBenchmarks = computed(() => props.showScores && props.entries.some(item => item.facts?.scores?.length))
 const rows = computed(() => props.entries.map(entry => {
   const scale = props.unit === '1K' ? 1_000 : 1_000_000
   const offer = entry.offers.find(o => summarizeOffer(o, scale, props.priceDisplay).length) ?? entry.offers[0]
@@ -214,11 +221,12 @@ const rows = computed(() => props.entries.map(entry => {
         ? tokenPriceColumns.map(({ label }) => ({ label, lines: [] })) : prices
     }
   })
+  const periodIndex = chosenPeriod.value[key] < periods.length ? chosenPeriod.value[key] : 0
   const minimum = model.pricing?.image_minimum_charge
   return {
     entry, key, tiers, index, periods, profile: model.profile, vendor: entry.vendor, stats: model.stats, expression: mode === 'expression',
     rules: model.price_rules,
-    periodIndex: chosenPeriod.value[key] < periods.length ? chosenPeriod.value[key] : 0,
+    periodIndex,
     tierHint: t(model.long_context_basis === 'marginal' ? 'modelPlaza.table.tierHintMarginal' : 'modelPlaza.table.tierHint'),
     zone: schedule?.weekdays_only
       ? t('modelPlaza.table.timePricingWeekdays') + ' · ' + schedule.timezone : schedule?.timezone,
@@ -256,7 +264,10 @@ const rows = computed(() => props.entries.map(entry => {
   @apply bg-white text-gray-800 dark:bg-dark-800 dark:text-dark-100;
 }
 .catalog-cards .price {
-  font-size: 13px;
+  @apply mt-0.5 text-base;
+}
+.catalog-cards .catalog-period > div:nth-child(n+3) .price {
+  @apply text-sm text-gray-600 dark:text-dark-200;
 }
 .price {
   @apply text-sm text-gray-900 dark:text-dark-100;
@@ -272,6 +283,6 @@ td.price {
   @apply whitespace-nowrap text-[13px];
 }
 th, td {
-  @apply px-3 py-3;
+  @apply px-2 py-3;
 }
 </style>

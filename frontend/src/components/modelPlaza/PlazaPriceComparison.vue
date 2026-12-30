@@ -1,6 +1,7 @@
 <template>
   <div class="comparison h-full min-h-0 text-sm text-gray-900 dark:text-dark-50" :class="{ tiered }">
     <PlazaScrollArea :label="t('modelPlaza.catalog.modelPrices')">
+      <slot />
       <div class="z-10 flow-root bg-white dark:bg-dark-800" :class="{ pinned: !base?.expanded && !rules }">
         <section data-plaza-default :class="{ 'has-base': base }" class="my-4 rounded-xl border border-primary-200 bg-primary-50/60 px-4 py-3 dark:border-primary-400/25 dark:bg-primary-400/[0.07]">
           <div class="base-title flex flex-wrap items-center gap-x-2 gap-y-1">

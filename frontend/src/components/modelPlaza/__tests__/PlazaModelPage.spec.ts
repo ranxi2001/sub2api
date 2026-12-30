@@ -86,15 +86,75 @@ const pick = (wrapper: Wrapper, filter: string, label: string) =>
   wrapper.findAll(`[data-filter="${filter}"]`).find(button => button.text().includes(label))!.trigger('click')
 
 describe('plaza model facts', () => {
+  it.each([['ByteDance Seed', 'doubao'], ['SpaceXAI', 'grok'], ['Z AI', 'zhipu']])(
+    'uses the maker %s in table and detail, without changing the route', async (vendor, icon) => {
+      const data = response()
+      data.facts!.alpha.vendor = vendor
+      const wrapper = await render({ view: 'table', model: 'openai/alpha' }, data)
+      const row = wrapper.get('tbody tr')
+      expect(row.get('platform-icon-stub').attributes('platform')).toBe(icon)
+      expect(row.get('td[data-benchmarks] [data-score-summary]').text()).toContain('57.6')
+      expect(wrapper.get('[data-plaza-tab="prices"]').attributes('aria-selected')).toBe('true')
+      const credit = wrapper.get('[role=tabpanel] [data-score-summary] a')
+      expect(credit.attributes('href')).toBe('https://artificialanalysis.ai')
+      expect(credit.text()).toBe('Artificial Analysis · 4.3 · 2026-10-20')
+    }
+  )
+
+  it('keeps partial metrics aligned, including zero, and hides unattributed scores', async () => {
+    const data = response()
+    data.facts!.alpha.scores = [{ coding: 0 }]
+    const card = (await render({}, data)).get('[data-model-card] [data-score-summary]')
+    expect(card.findAll('dd').map(cell => cell.text())).toEqual(['—', '0.0', '—', '—'])
+    delete data.score_source
+    expect((await render({}, data)).find('[data-score-summary]').exists()).toBe(false)
+  })
+
+  it('keeps explicit icons and never uses a gateway logo for an unknown maker', async () => {
+    const data = response()
+    data.groups[0].models[0].profile = { icon: 'gemini', status: 'active' }
+    const cards = (await render({}, data)).findAll('[data-model-card]')
+    expect(cards[0].get('platform-icon-stub').attributes('platform')).toBe('gemini')
+    expect(cards[1].find('platform-icon-stub').exists()).toBe(false)
+  })
+
+  it('does not present a conditional price as a flat rate on the facts tab', async () => {
+    const data = response()
+    data.groups[0].models[0].time_pricing = {
+      timezone: 'UTC', periods: [{ start_time: '09:00', end_time: '11:00', multiplier: 2 }]
+    }
+    const wrapper = await render({ model: 'openai/alpha', tab: 'facts' }, data, 'en')
+    const preview = wrapper.get('[data-facts-price]')
+    expect(preview.text()).toContain('Rates depend')
+    expect(preview.text()).not.toContain('$4.00')
+    await preview.get('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-plaza-tab="prices"]').attributes('aria-selected')).toBe('true')
+  })
+
+  it('identifies the manufacturer and shows benchmarks alongside default pricing', async () => {
+    const data = response()
+    data.facts!.alpha.vendor = 'Google'
+    const wrapper = await render({ model: 'openai/alpha' }, data)
+    const card = wrapper.findAll('[data-model-card]').find(item => item.text().includes('alpha'))!
+    expect(card.get('platform-icon-stub').attributes('platform')).toBe('gemini')
+    expect(wrapper.findAll('[data-score-summary]').length).toBeGreaterThan(1)
+    expect(wrapper.find('[data-plaza-default]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('shows specifications on the card and credits scores in the details', async () => {
     const wrapper = await render({ model: 'openai/alpha', tab: 'facts' })
     const card = wrapper.findAll('[data-model-card]').find(item => item.text().includes('alpha'))!
+    expect(card.get('[data-score-summary]').text()).toContain('57.6')
+    expect(card.get('[data-score-summary]').text()).toContain('95')
     expect(card.text()).toContain('Acme')
     expect(card.get('[data-plaza-facts]').text()).toContain('400K 上下文')
     expect(card.get('[data-plaza-facts]').text()).toContain('推理、工具调用')
     // A rate below 100 is never rounded up to a perfect one.
     expect(card.text()).toContain('成功率 99.9% · 首字 1.2 秒')
     const panel = wrapper.get('[role=tabpanel]:not([hidden])')
+    expect(panel.get('[data-facts-price]').text()).toContain('输入')
     expect(panel.text()).toContain('400K (400,000)')
     expect(panel.text()).toContain('128K (128,000)')
     expect(panel.get('[data-plaza-scores]').text()).toContain('57.6')
