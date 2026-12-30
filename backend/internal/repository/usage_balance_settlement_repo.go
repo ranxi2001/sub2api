@@ -31,7 +31,7 @@ func (r *usageBillingRepository) balanceMergeEnabled(id int64) bool {
 // Key quota/rate, account quota and platform quota writes remain synchronous
 // and can still serialize a hot key or account. Check limits before expansion.
 func canQueueBalance(cmd *service.UsageBillingCommand, usage *service.UsageLog) bool {
-	return usage != nil && cmd.QuotedActualCost != nil && cmd.BalanceCost > 0 && !math.IsInf(cmd.BalanceCost, 0) &&
+	return usage != nil && cmd.CustomTaskHoldID == "" && cmd.QuotedActualCost != nil && cmd.BalanceCost > 0 && !math.IsInf(cmd.BalanceCost, 0) &&
 		cmd.TeamID == nil && cmd.FundingLeaseID == "" && cmd.AgentPricing == nil && usage.AgentPricing == nil &&
 		cmd.SubscriptionID == nil && cmd.SubscriptionCost == 0 && cmd.BillingType == service.BillingTypeBalance &&
 		cmd.ImageCount == 0 && cmd.MediaType == "" && usage.ImageCount == 0 && usage.VideoCount == 0 && usage.MediaType == nil &&

@@ -21,7 +21,7 @@ func (r *usageBillingRepository) StageUsageBillingForReceipt(ctx context.Context
 }
 
 func (r *usageBillingRepository) stageUsageBilling(ctx context.Context, cmd *service.UsageBillingCommand, usage *service.UsageLog, requirePersonalLease bool) (bool, error) {
-	if cmd == nil || usage == nil || cmd.RequestID == "" || cmd.APIKeyID <= 0 || cmd.UserID <= 0 ||
+	if cmd == nil || usage == nil || cmd.CustomTaskHoldID != "" || cmd.RequestID == "" || cmd.APIKeyID <= 0 || cmd.UserID <= 0 ||
 		usage.RequestID != cmd.RequestID || usage.APIKeyID != cmd.APIKeyID || usage.UserID != cmd.UserID || usage.AccountID != cmd.AccountID {
 		return false, service.ErrUsageBillingRequestConflict
 	}
@@ -49,6 +49,9 @@ func (r *usageBillingRepository) stageUsageBilling(ctx context.Context, cmd *ser
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := rejectBoundCustomTaskWithoutHold(ctx, tx, cmd); err != nil {
+		return false, err
+	}
 	inserted, err := tx.ExecContext(ctx, `INSERT INTO usage_billing_events
 		(request_id,api_key_id,request_fingerprint,schema_version,payload,observed_at)
 		VALUES($1,$2,$3,1,$4::jsonb,$5) ON CONFLICT(request_id,api_key_id) DO NOTHING`,
@@ -111,7 +114,7 @@ func validateUsageBillingEvent(e *service.UsageBillingEvent, key service.UsageBi
 		return service.ErrUsageBillingEventVersion
 	}
 	c, u := &e.Command, &e.Usage
-	if c.RequestID != key.RequestID || c.APIKeyID != key.APIKeyID || c.RequestFingerprint != fingerprint ||
+	if c.CustomTaskHoldID != "" || c.RequestID != key.RequestID || c.APIKeyID != key.APIKeyID || c.RequestFingerprint != fingerprint ||
 		u.RequestID != c.RequestID || u.APIKeyID != c.APIKeyID || u.UserID != c.UserID || u.AccountID != c.AccountID ||
 		u.CreatedAt.IsZero() || u.User != nil || u.APIKey != nil || u.Account != nil || u.Group != nil || u.Subscription != nil {
 		return service.ErrUsageBillingRequestConflict

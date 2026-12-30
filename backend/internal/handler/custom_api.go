@@ -188,19 +188,12 @@ func (h *OpenAIGatewayHandler) submitCustomAPI(c *gin.Context, reqLog *zap.Logge
 		return
 	}
 	expected := api.Expect(clientBody)
-	inflightDone, err := reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription,
-		service.InflightEstimateRequest{Model: model, BodyBytes: len(clientBody), Custom: &expected})
+	ctx, submitDone, err := h.customSubmitContext(c, api.Async, apiKey, subscription, model, len(clientBody), expected)
 	if err != nil {
 		refuse(err)
 		return
 	}
-	defer inflightDone()
-
-	// Tasks have their own prices, so the profit gate for tokens does not apply.
-	ctx := service.WithOpenAIProfitControlSuppressed(c.Request.Context())
-	if apiKey.Group.Platform == service.PlatformComposite {
-		ctx = service.WithResolvedTargetPlatform(service.WithoutCompositeRouteContext(ctx), service.PlatformOpenAI)
-	}
+	defer submitDone()
 	settle := service.CustomAPITask{
 		API: api.ID, UserID: subject.UserID, APIKeyID: apiKey.ID, GroupID: apiKey.GroupID,
 		Model: model, State: service.CustomTaskRunning, CreatedAt: started,
@@ -211,13 +204,17 @@ func (h *OpenAIGatewayHandler) submitCustomAPI(c *gin.Context, reqLog *zap.Logge
 			FundingLeaseID: service.TeamRequestFromContext(ctx).LeaseID(), QuotaPlatform: quotaPlatform,
 		},
 	}
-	account, resp, answer, sent, release := h.sendCustomSubmit(c, ctx, reqLog, api, apiKey, model, call, streamStarted, func(candidate *service.Account, upstreamModel string) bool {
+	funding := customTaskSubmitFunding{handler: h, task: &settle, key: apiKey, subscription: subscription}
+	defer funding.finish(ctx)
+	account, resp, answer, sent, release := h.sendCustomSubmit(c, ctx, reqLog, api, apiKey, model, call, streamStarted, &funding, func(candidate *service.Account, upstreamModel string) bool {
 		if !api.Async {
 			return h.gatewayService.CustomAPIPriced(ctx, apiKey, originalModel, model, upstreamModel, expected)
 		}
-		settle.UpstreamModel = upstreamModel
-		if err := h.gatewayService.CaptureCustomTaskPricing(ctx, &settle, apiKey, candidate, c.Request.Header, clientBody); err != nil {
-			reqLog.Warn("custom_api.task_pricing_unavailable", zap.Error(err))
+		if err := funding.admit(ctx, candidate, upstreamModel, c.Request.Header, clientBody); err != nil {
+			reqLog.Warn("custom_api.task_admission_failed", zap.Error(err))
+			if !errors.Is(err, service.ErrModelPricingUnavailable) {
+				refuse(err)
+			}
 			return false
 		}
 		return true
@@ -228,11 +225,11 @@ func (h *OpenAIGatewayHandler) submitCustomAPI(c *gin.Context, reqLog *zap.Logge
 	}
 	upstreamModel := sent.UpstreamModel
 	settle.AccountID, settle.UpstreamModel, settle.Data.Parts = account.ID, upstreamModel, sent.Parts
-	if subscription != nil {
+	if subscription != nil && (settle.Data.HoldID == "" || apiKey.Group.IsSubscriptionType()) {
 		settle.Data.SubscriptionID = subscription.ID
 	}
 	if api.Async {
-		h.acceptCustomTask(c, ctx, reqLog, api, &settle, resp, answer)
+		funding.keep = h.acceptCustomTask(c, ctx, reqLog, api, &settle, resp, answer)
 		return
 	}
 	var meter service.CustomAPIMeter
@@ -275,7 +272,7 @@ func (h *OpenAIGatewayHandler) submitCustomAPI(c *gin.Context, reqLog *zap.Logge
 // means that the customer has an answer already. The answer is nil for a
 // response that has to be streamed.
 func (h *OpenAIGatewayHandler) sendCustomSubmit(c *gin.Context, ctx context.Context, reqLog *zap.Logger, api *service.CustomAPIRoute,
-	apiKey *service.APIKey, model string, call service.CustomAPIRequest, streamStarted *bool, priced func(account *service.Account, upstreamModel string) bool,
+	apiKey *service.APIKey, model string, call service.CustomAPIRequest, streamStarted *bool, funding *customTaskSubmitFunding, priced func(account *service.Account, upstreamModel string) bool,
 ) (account *service.Account, resp *http.Response, answer []byte, sent service.CustomAPIRequest, release func()) {
 	release = func() {}
 	// Accounts that the upstream refused a moment ago come last.
@@ -344,8 +341,10 @@ func (h *OpenAIGatewayHandler) sendCustomSubmit(c *gin.Context, ctx context.Cont
 		sent.Model, sent.UpstreamModel = model, upstreamModel
 		if !priced(candidate, upstreamModel) {
 			accountRelease()
-			reqLog.Warn("custom_api.no_price", zap.String("model", model), zap.String("upstream_model", upstreamModel))
-			h.errorResponse(c, http.StatusBadRequest, "model_price_missing", "This model has no price for this interface yet. Ask the administrator to set one")
+			if !c.Writer.Written() {
+				reqLog.Warn("custom_api.no_price", zap.String("model", model), zap.String("upstream_model", upstreamModel))
+				h.errorResponse(c, http.StatusBadRequest, "model_price_missing", "This model has no price for this interface yet. Ask the administrator to set one")
+			}
 			return nil, nil, nil, call, release
 		}
 		if sent.Parts, sent.Body, err = api.WithModel(call.Match, call.Body, upstreamModel); err != nil {
@@ -354,11 +353,16 @@ func (h *OpenAIGatewayHandler) sendCustomSubmit(c *gin.Context, ctx context.Cont
 			return nil, nil, nil, call, release
 		}
 		sendStart := time.Now()
-		resp, err = h.gatewayService.SendCustomAPI(ctx, api, candidate, sent)
+		callCtx, callDone := funding.dispatchContext(ctx)
+		resp, err = h.gatewayService.SendCustomAPI(callCtx, api, candidate, sent)
 		service.SetOpsLatencyMs(c, service.OpsUpstreamLatencyMsKey, time.Since(sendStart).Milliseconds())
 		stream := err == nil && !api.Async && resp.StatusCode < 300 && !strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "json")
 		if err == nil && !stream {
 			answer, err = h.gatewayService.ReadCustomAPIResponse(resp)
+		}
+		callDone()
+		if api.Async {
+			funding.sent(resp, err)
 		}
 		if err != nil {
 			accountRelease()
@@ -392,16 +396,17 @@ func (h *OpenAIGatewayHandler) sendCustomSubmit(c *gin.Context, ctx context.Cont
 	}
 }
 
-// acceptCustomTask remembers a task before the customer hears of it.
+// acceptCustomTask remembers a task before the customer hears of it. True
+// means that the hold is bound or the outcome needs background recovery.
 func (h *OpenAIGatewayHandler) acceptCustomTask(c *gin.Context, ctx context.Context, reqLog *zap.Logger, api *service.CustomAPIRoute,
 	task *service.CustomAPITask, resp *http.Response, answer []byte,
-) {
+) bool {
 	task.TaskID = api.Read(answer).TaskID
 	if task.TaskID == "" {
 		// Many vendors answer 200 with an error in the body. No task, no charge.
 		reqLog.Warn("custom_api.no_task_id", zap.Int64("account_id", task.AccountID), zap.String("field", api.Response.TaskID))
 		h.gatewayService.WriteCustomAPIResponse(c, resp, answer)
-		return
+		return false
 	}
 	// The task exists upstream, whatever happens to this connection now.
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -412,16 +417,18 @@ func (h *OpenAIGatewayHandler) acceptCustomTask(c *gin.Context, ctx context.Cont
 	}
 	if errors.Is(err, service.ErrCustomAPITaskExists) {
 		reqLog.Info("custom_api.task_exists", zap.String("task_id", task.TaskID))
-		err = nil
+		h.gatewayService.WriteCustomAPIResponse(c, resp, answer)
+		return false
 	}
 	if err != nil {
 		reqLog.Error("custom_api.save_task_failed", zap.String("task_id", task.TaskID), zap.Int64("account_id", task.AccountID), zap.Error(err))
 		h.errorResponse(c, http.StatusBadGateway, "api_error", "Could not save the task")
-		return
+		return true
 	}
 	h.gatewayService.WriteCustomAPIResponse(c, resp, answer)
 	// Some vendors finish small jobs at once.
 	h.observeCustomTask(ctx, api, task, answer)
+	return true
 }
 
 // customTaskCall passes on a call about a task to the account that has it.
@@ -501,6 +508,7 @@ func (h *OpenAIGatewayHandler) settleCustomTask(ctx context.Context, task *servi
 		return err
 	}
 	input.APIKeyService = h.apiKeyService
+	ctx = service.WithCustomTaskHold(ctx, task.Data.HoldID)
 	if err := h.gatewayService.RecordUsage(service.WithPricingTask(ctx, input.Result.PricingTask), input); err != nil {
 		return err
 	}
@@ -533,6 +541,7 @@ func (h *OpenAIGatewayHandler) StartCustomTaskChecks() func() {
 }
 
 func (h *OpenAIGatewayHandler) checkCustomTasks(ctx context.Context) {
+	h.maintainCustomTaskFunding(ctx)
 	tasks, err := h.customUpstream.DueTasks(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
