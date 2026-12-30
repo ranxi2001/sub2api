@@ -280,6 +280,7 @@
               <Icon name="trash" size="sm" />
               {{ t("admin.plugins.uninstall") }}
             </button>
+            <PluginVersions :plugin="plugin" :busy="busyID === plugin.id" :rollback="rollbackPlugin" />
           </div>
         </article>
       </div>
@@ -342,6 +343,7 @@ import {
 } from "@/api/admin";
 import { useAppStore } from "@/stores";
 import AppLayout from "@/components/layout/AppLayout.vue";
+import PluginVersions from "@/components/admin/plugins/PluginVersions.vue";
 import BaseDialog from "@/components/common/BaseDialog.vue";
 import Icon from "@/components/icons/Icon.vue";
 import TotpStepUpDialog from "@/components/auth/TotpStepUpDialog.vue";
@@ -435,6 +437,21 @@ async function handleFileSelected(event: Event): Promise<void> {
     reportSensitiveActionError(error);
   } finally {
     uploading.value = false;
+  }
+}
+
+async function rollbackPlugin(pluginId: number, versionId: number): Promise<boolean> {
+  busyID.value = pluginId;
+  try {
+    await pluginStepUp.run(() => adminAPI.plugins.rollbackVersion(pluginId, versionId));
+    appStore.showSuccess(t("admin.plugins.rollbackSuccess"));
+    await loadPlugins();
+    return true;
+  } catch (error) {
+    reportSensitiveActionError(error);
+    return false;
+  } finally {
+    busyID.value = null;
   }
 }
 

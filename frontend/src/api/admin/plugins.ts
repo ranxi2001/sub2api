@@ -78,6 +78,14 @@ export interface PluginTestResult {
   status_json?: string
 }
 
+export interface PluginVersion {
+  id: number
+  version: string
+  signature_status: PluginInstallation['signature_status']
+  installed_at: string
+  current: boolean
+}
+
 export interface PluginStatusResult {
   healthy: boolean
   message: string
@@ -155,6 +163,20 @@ export async function createUISession(id: number): Promise<PluginUISession> {
   return data
 }
 
+export async function listVersions(id: number): Promise<PluginVersion[]> {
+  const { data } = await apiClient.get<PluginVersion[]>(`/admin/plugins/${id}/versions`)
+  return data
+}
+
+export async function rollbackVersion(id: number, versionId: number): Promise<PluginInstallation> {
+  const { data } = await apiClient.post<PluginInstallation>(
+    `/admin/plugins/${id}/versions/${versionId}/rollback`,
+    undefined,
+    { timeout: 120000 }
+  )
+  return data
+}
+
 export default {
   list,
   upload,
@@ -165,5 +187,7 @@ export default {
   saveConfig,
   test,
   status,
-  createUISession
+  createUISession,
+  listVersions,
+  rollbackVersion
 }

@@ -1178,6 +1178,8 @@ func registerPluginRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAut
 		plugins.PUT("/:id/config", gin.HandlerFunc(stepUpAuth), h.Admin.Plugin.SaveConfig)
 		plugins.POST("/:id/test", gin.HandlerFunc(stepUpAuth), h.Admin.Plugin.Test)
 		plugins.POST("/:id/ui-session", h.Admin.Plugin.CreateUISession)
+		plugins.GET("/:id/versions", h.Admin.Plugin.ListVersions)
+		plugins.POST("/:id/versions/:version_id/rollback", gin.HandlerFunc(stepUpAuth), h.Admin.Plugin.RollbackVersion)
 	}
 }
 

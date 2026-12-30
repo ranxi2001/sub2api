@@ -2,6 +2,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import PluginsView from '../PluginsView.vue'
+import PluginVersions from '@/components/admin/plugins/PluginVersions.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import type { PluginUISession } from '@/api/admin'
 
@@ -10,6 +11,7 @@ enableAutoUnmount(afterEach)
 const {
   listPlugins,
   uploadPlugin,
+  rollbackVersion,
   enablePlugin,
   savePluginConfig,
   createUISession,
@@ -17,6 +19,7 @@ const {
 } = vi.hoisted(() => ({
   listPlugins: vi.fn(),
   uploadPlugin: vi.fn(),
+  rollbackVersion: vi.fn(),
   enablePlugin: vi.fn(),
   savePluginConfig: vi.fn(),
   createUISession: vi.fn(),
@@ -28,6 +31,7 @@ vi.mock('@/api/admin', () => ({
     plugins: {
       list: listPlugins,
       upload: uploadPlugin,
+      rollbackVersion,
       enable: enablePlugin,
       disable: vi.fn(),
       remove: vi.fn(),
@@ -121,6 +125,7 @@ function mountView() {
         BaseDialog: { template: '<div><slot /></div>' },
         Icon: true,
         TotpStepUpDialog: true,
+        PluginVersions: true,
       },
     },
   })
@@ -153,6 +158,20 @@ describe('管理员插件页二次验证', () => {
 
     expect(stepUpRun).toHaveBeenCalledTimes(1)
     expect(enablePlugin).toHaveBeenCalledWith(7, 100, false)
+  })
+
+  it('回滚插件通过 step-up 控制器执行并刷新插件列表', async () => {
+    rollbackVersion.mockResolvedValueOnce({ ...plugin, version: '0.9.0' })
+    listPlugins.mockResolvedValueOnce([plugin]).mockResolvedValueOnce([{ ...plugin, version: '0.9.0' }])
+    const wrapper = mountView()
+    await flushPromises()
+
+    const rollback = wrapper.getComponent(PluginVersions).props('rollback')
+    await expect(rollback(7, 9)).resolves.toBe(true)
+    expect(stepUpRun).toHaveBeenCalledTimes(1)
+    expect(rollbackVersion).toHaveBeenCalledTimes(1)
+    expect(rollbackVersion).toHaveBeenCalledWith(7, 9)
+    expect(wrapper.text()).toContain('v0.9.0')
   })
 
   it.each([7, 8])('keeps the latest session when reopening configuration for plugin %s', async (id) => {
