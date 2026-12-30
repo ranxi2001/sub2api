@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/taskprice"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 	"golang.org/x/net/http/httpguts"
@@ -44,6 +45,7 @@ type CustomAPI struct {
 	Response      CustomAPIResponse       `json:"response"`
 	Usage         CustomAPIUsage          `json:"usage"`
 	UsageProfiles []CustomAPIUsageProfile `json:"usage_profiles,omitempty"`
+	TaskPrices    []taskprice.Profile     `json:"task_prices,omitempty"`
 }
 
 type CustomAPIAuth struct {
@@ -230,6 +232,9 @@ func compileCustomAPI(api *CustomAPI) (*CustomAPIRoute, error) {
 	}
 	if message := api.checkUsageProfiles(); message != "" {
 		return fail(message)
+	}
+	if err := validateTaskPrices(api.TaskPrices); err != nil {
+		return fail(err.Error())
 	}
 	out.CustomAPI = *api
 	return out, nil
@@ -709,17 +714,24 @@ func customField(body []byte, path string) string {
 
 // CustomAPIMeter is a measured quantity.
 type CustomAPIMeter struct {
-	Kind   string  `json:"kind"`
-	Unit   string  `json:"unit,omitempty"`
-	Units  float64 `json:"units,omitempty"`
-	Input  int     `json:"input,omitempty"`
-	Cached int     `json:"cached,omitempty"`
-	Output int     `json:"output,omitempty"`
+	TaskPrice        *taskprice.Snapshot `json:"task_price,omitempty"`
+	EstimateRetained bool                `json:"estimate_retained,omitempty"`
+	Kind             string              `json:"kind"`
+	Unit             string              `json:"unit,omitempty"`
+	Units            float64             `json:"units,omitempty"`
+	Input            int                 `json:"input,omitempty"`
+	Cached           int                 `json:"cached,omitempty"`
+	Output           int                 `json:"output,omitempty"`
 }
 
 // Measured is false when the answer has none of the fields that say how much
 // was used. Nothing can be charged then.
-func (m CustomAPIMeter) Measured() bool { return m.Units > 0 || m.Input+m.Output > 0 }
+func (m CustomAPIMeter) Measured() bool {
+	if m.Kind == customAPIFormula {
+		return m.TaskPrice != nil
+	}
+	return m.Units > 0 || m.Input+m.Output > 0
+}
 
 // countsUnits is true for a price per second, image, request and so on.
 func (m *CustomAPIMeter) countsUnits() bool { return m != nil && m.Kind != CustomAPIPerToken }
@@ -741,6 +753,9 @@ func (a *CustomAPIRoute) Expect(request []byte) CustomAPIMeter {
 // Measure reads the quantity from the final answer. What the answer does not
 // say stays as the request expected it.
 func (a *CustomAPIRoute) Measure(expected CustomAPIMeter, response []byte) CustomAPIMeter {
+	if expected.Kind == customAPIFormula {
+		return expected.measureTaskPrice(response)
+	}
 	meter := expected
 	switch a.Usage.Kind {
 	case CustomAPIPerUnit:

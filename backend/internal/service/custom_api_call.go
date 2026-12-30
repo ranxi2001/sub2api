@@ -281,6 +281,10 @@ func (s *OpenAIGatewayService) CustomAPIPriced(ctx context.Context, apiKey *APIK
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
 		return true
 	}
+	if expected.Kind == customAPIFormula {
+		_, err := expected.formulaCost(1)
+		return err == nil
+	}
 	_, _, models := openAIUsageBillingModels(CustomAPIResult(model, upstreamModel, expected), ChannelUsageFields{OriginalModel: originalModel, ChannelMappedModel: model})
 	return s.chargesFor(ctx, apiKey, models, expected.Kind)
 }
@@ -312,6 +316,9 @@ func (s *OpenAIGatewayService) chargesFor(ctx context.Context, apiKey *APIKey, m
 
 // QuoteCustomAPI is the price of a quantity without any group's multiplier.
 func (s *OpenAIGatewayService) QuoteCustomAPI(ctx context.Context, model string, meter CustomAPIMeter) (*CostBreakdown, error) {
+	if meter.Kind == customAPIFormula {
+		return meter.formulaCost(1)
+	}
 	if !s.chargesFor(ctx, nil, []string{model}, meter.Kind) {
 		return nil, ErrModelPricingUnavailable
 	}
@@ -321,6 +328,10 @@ func (s *OpenAIGatewayService) QuoteCustomAPI(ctx context.Context, model string,
 }
 
 func customAPICost(ctx context.Context, billing *BillingService, resolver *ModelPricingResolver, apiKey *APIKey, models []string, meter CustomAPIMeter, tokens UsageTokens, multiplier float64, at time.Time) (*CostBreakdown, string, error) {
+	if meter.Kind == customAPIFormula {
+		cost, err := meter.formulaCost(multiplier)
+		return cost, "", err
+	}
 	in := CostInput{Ctx: ctx, Tokens: tokens, RequestCount: 1, RateMultiplier: multiplier, PricingAt: at, Resolver: resolver}
 	if meter.Kind == CustomAPIPerUnit {
 		in.MeteredUnits, in.UsageUnits = meter.Units, meter.Units

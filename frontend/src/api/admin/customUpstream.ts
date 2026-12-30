@@ -1,5 +1,6 @@
 import { apiClient } from '../client'
 import type { PriceCondition } from '@/utils/priceRules'
+import type { TaskPriceProfile, TaskPriceReading } from './taskPrices'
 
 export type CustomApiUnit = 'second' | 'minute' | 'image' | 'video' | 'character' | 'other'
 
@@ -39,15 +40,18 @@ export interface CustomApi {
   response: { task_id?: string; status?: string; succeeded?: string[]; failed?: string[]; result?: string; error?: string }
   usage: CustomApiUsage
   usage_profiles?: { models: string[]; usage: CustomApiUsage }[]
+  task_prices?: TaskPriceProfile[]
 }
 export type CustomApiState = 'running' | 'succeeded' | 'failed' | 'settled' | 'unmeasured' | 'expired'
 export interface CustomApiMeter {
-  kind: CustomApiUsage['kind']
+  kind: CustomApiUsage['kind'] | 'formula'
   unit?: CustomApiUnit
   units?: number
   input?: number
   cached?: number
   output?: number
+  task_price?: TaskPriceReading
+  estimate_retained?: boolean
 }
 export interface CustomApiCheck {
   api: CustomApi

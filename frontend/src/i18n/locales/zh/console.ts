@@ -23,6 +23,8 @@ import upstreamEntities from './upstreamEntities'
 import channelConfig from './channelConfig'
 import priceCatalog from './priceCatalog'
 import customUpstream from './customUpstream'
+import taskPriceMatrix from './taskPriceMatrix'
+import taskPrices from './taskPrices'
 import mediaGeneration from './mediaGeneration'
 import profitOps from './profitOps'
 import upstreamOps from './upstreamOps'
@@ -98,6 +100,8 @@ export default {
   channelConfig,
   priceCatalog,
   customUpstream,
+  taskPriceMatrix,
+  taskPrices,
   mediaGeneration,
   profitOps,
   userRecharges,
