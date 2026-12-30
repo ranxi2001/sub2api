@@ -35,6 +35,7 @@ type CustomAPITask struct {
 // CustomAPITaskData is what settlement needs of the request that created the
 // task. It has no prompt and no key.
 type CustomAPITaskData struct {
+	HoldID         string                `json:"hold_id,omitempty"`
 	Parts          map[string]string     `json:"parts,omitempty"`
 	Meter          CustomAPIMeter        `json:"meter"`
 	UsageSnapshot  *CustomAPIUsage       `json:"usage_snapshot,omitempty"`

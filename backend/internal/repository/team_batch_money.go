@@ -26,7 +26,7 @@ func applyTeamBatchImageMoney(ctx context.Context, tx *sql.Tx, c *service.BatchI
 	err := tx.QueryRowContext(ctx, "SELECT user_id,hold_amount,state,team_id FROM batch_image_money_holds WHERE batch_id=$1 AND api_key_id=$2 FOR UPDATE", c.BatchID, c.APIKeyID).Scan(&owner, &held, &state, &savedTeam)
 	if errors.Is(err, sql.ErrNoRows) {
 		if operation == "hold" {
-			if err = checkTeamReservation(ctx, tx, team, c.UserID, c.APIKeyID, "", c.HoldAmount); err != nil {
+			if err = checkTeamReservation(ctx, tx, team, c.UserID, c.APIKeyID, "", c.HoldAmount, ""); err != nil {
 				// Batch and video clients use a single insufficient-funds result.
 				if errors.Is(err, service.ErrAPIKeyQuotaExhausted) {
 					return nil, service.ErrTeamInsufficientBalance

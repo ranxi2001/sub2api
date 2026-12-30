@@ -161,6 +161,7 @@ type usageLogBestEffortWriter interface {
 
 // postUsageBillingParams 统一扣费所需的参数
 type postUsageBillingParams struct {
+	CustomTaskHoldID      string
 	Cost                  *CostBreakdown
 	User                  *User
 	APIKey                *APIKey
@@ -397,6 +398,7 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 	}
 
 	cmd := &UsageBillingCommand{
+		CustomTaskHoldID:   p.CustomTaskHoldID,
 		TeamID:             p.APIKey.TeamID,
 		RequestID:          requestID,
 		APIKeyID:           p.APIKey.ID,
@@ -489,12 +491,28 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 	if err := prepareAgentUsageBilling(ctx, requestID, usageLog, p, deps); err != nil {
 		return false, err
 	}
+	if holdID := customTaskHoldID(ctx); holdID != "" {
+		durable, tracksUsage := repo.(DurableUsageBillingRepository)
+		_, settlesDirectly := durable.(UsageSettlementRepository)
+		if usageLog == nil || !tracksUsage || !settlesDirectly {
+			return false, ErrBillingServiceUnavailable
+		}
+		held := *p
+		held.CustomTaskHoldID = holdID
+		p = &held
+	}
 	cmd := buildUsageBillingCommand(requestID, usageLog, p)
 	if cmd != nil && p.APIKey != nil {
 		cmd.FundingLeaseID = p.APIKey.FundingLeaseID
 	}
 	if cmd != nil && cmd.FundingLeaseID == "" {
 		cmd.FundingLeaseID = TeamRequestFromContext(ctx).LeaseID()
+	}
+	if p.CustomTaskHoldID != "" {
+		if cmd == nil || cmd.RequestID == "" {
+			return false, ErrBillingServiceUnavailable
+		}
+		cmd.FundingLeaseID = ""
 	}
 	if cmd != nil {
 		p.DeductionKey = balanceNotifyDeductionKey(cmd.APIKeyID, cmd.RequestID)
@@ -588,9 +606,13 @@ func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, de
 	}
 
 	if p.IsSubscriptionBill {
-		if p.Cost.ActualCost > 0 && p.User != nil && p.APIKey != nil && p.APIKey.GroupID != nil {
+		if p.CustomTaskHoldID != "" && p.User != nil && p.APIKey != nil && p.APIKey.GroupID != nil {
+			_ = deps.billingCacheService.InvalidateSubscription(ctx, p.User.ID, *p.APIKey.GroupID)
+		} else if p.Cost.ActualCost > 0 && p.User != nil && p.APIKey != nil && p.APIKey.GroupID != nil {
 			deps.billingCacheService.QueueUpdateSubscriptionUsage(p.User.ID, *p.APIKey.GroupID, p.Cost.ActualCost)
 		}
+	} else if p.CustomTaskHoldID != "" && p.User != nil {
+		_ = deps.billingCacheService.InvalidateUserBalance(ctx, p.User.ID)
 	} else if p.Cost.ActualCost > 0 && p.User != nil {
 		syncBalanceCacheAfterDeduction(ctx, p, deps, result)
 	}

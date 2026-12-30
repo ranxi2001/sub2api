@@ -36,15 +36,15 @@ const teamAllowedKeySQL = ` AND (cardinality(m.allowed_group_ids)=0 OR
 // Call after locking the team row, and only when admitting new spend. Existing
 // holds must still settle after a policy change. Keep the comparisons in
 // NUMERIC so a charge exactly at the limit is not lost to floating-point sums.
-func checkTeamReservation(ctx context.Context, tx *sql.Tx, team, user, key int64, lease string, amount float64) error {
+func checkTeamReservation(ctx context.Context, tx *sql.Tx, team, user, key int64, lease string, amount float64, taskHold string) error {
 	var funded, withinLimits bool
 	err := tx.QueryRowContext(ctx, `WITH pending AS (
 		SELECT COALESCE(sum(reserved_amount),0) AS total,
 			COALESCE(sum(reserved_amount) FILTER (WHERE user_id=$2),0) AS personal
-		FROM team_request_leases WHERE team_id=$1 AND id IS DISTINCT FROM NULLIF($4::text,'')
+		FROM team_request_leases WHERE team_id=$1 AND NOT (id=$4 AND user_id=$2 AND api_key_id=$3)
 	), held AS (
-		SELECT COALESCE(sum(hold_amount),0) AS personal
-		FROM batch_image_money_holds WHERE team_id=$1 AND user_id=$2 AND state='held'
+		SELECT COALESCE((SELECT sum(hold_amount) FROM batch_image_money_holds WHERE team_id=$1 AND user_id=$2 AND state='held'),0)
+			+ COALESCE((SELECT sum(amount) FROM custom_api_task_holds WHERE team_id=$1 AND user_id=$2 AND state='held' AND id<>$6),0) AS personal
 	)
 	SELECT t.balance >= pending.total + $5::numeric(20,8),
 		(m.quota_limit=0 OR team_quota_used(m.quota_period,m.quota_month_start,m.quota_used)
@@ -61,7 +61,7 @@ func checkTeamReservation(ctx context.Context, tx *sql.Tx, team, user, key int64
 	JOIN api_keys k ON k.team_id=t.id AND k.user_id=m.user_id AND k.id=$3 AND k.status='active' AND k.deleted_at IS NULL
 	CROSS JOIN pending CROSS JOIN held
 	WHERE t.id=$1 AND t.status='active' AND t.deleted_at IS NULL `+teamAllowedKeySQL+` FOR UPDATE OF m`,
-		team, user, key, lease, amount).Scan(&funded, &withinLimits)
+		team, user, key, lease, amount, taskHold).Scan(&funded, &withinLimits)
 	if errors.Is(err, sql.ErrNoRows) {
 		return service.ErrTeamForbidden
 	}

@@ -295,7 +295,7 @@ func (r *teamRepository) ReserveRequest(ctx context.Context, lease string, amoun
 	if err != nil {
 		return err
 	}
-	if err = checkTeamReservation(ctx, tx, team, user, key, lease, amount); err != nil {
+	if err = checkTeamReservation(ctx, tx, team, user, key, lease, amount, ""); err != nil {
 		return err
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE team_request_leases SET reserved_amount=$2

@@ -36,6 +36,7 @@ func scanCustomAPITask(row interface{ Scan(...any) error }, extra ...any) (*serv
 	if err := json.Unmarshal(data, &task.Data); err != nil {
 		return nil, err
 	}
+	task.State = customTaskServiceState(task.State)
 	task.Meter, task.Result = task.Data.Meter, task.Data.Result
 	return &task, nil
 }
@@ -67,14 +68,21 @@ func (r *customAPITaskRepository) Create(ctx context.Context, task *service.Cust
 	if err != nil {
 		return err
 	}
+	if task.Data.HoldID != "" {
+		return r.createWithTaskHold(ctx, task, data, checkAt)
+	}
+	return insertCustomAPITask(ctx, r.db, task, data, checkAt)
+}
+
+func insertCustomAPITask(ctx context.Context, q sqlQueryer, task *service.CustomAPITask, data []byte, checkAt time.Time) error {
 	// An upstream can answer a repeated request with the task that it already
 	// has. That task keeps its owner and is charged once.
-	err = r.db.QueryRowContext(ctx, `INSERT INTO custom_api_tasks
+	err := scanSingleRow(ctx, q, `INSERT INTO custom_api_tasks
 		(api,task_id,user_id,api_key_id,group_id,account_id,model,upstream_model,state,data,check_at,created_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-		ON CONFLICT (api,account_id,task_id) DO NOTHING RETURNING id`,
+		ON CONFLICT (api,account_id,task_id) DO NOTHING RETURNING id`, []any{
 		task.API, task.TaskID, task.UserID, task.APIKeyID, task.GroupID, task.AccountID, task.Model, task.UpstreamModel,
-		service.CustomTaskRunning, data, checkAt, task.CreatedAt).Scan(&task.ID)
+		customTaskStorageState(service.CustomTaskRunning, task.Data.HoldID), data, checkAt, task.CreatedAt}, &task.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return service.ErrCustomAPITaskExists
 	}
@@ -95,8 +103,16 @@ func (r *customAPITaskRepository) Finish(ctx context.Context, id int64, state, m
 	if err != nil {
 		return false, err
 	}
-	result, err := r.db.ExecContext(ctx, `UPDATE custom_api_tasks SET state=$2,error=$3,data=$4,check_at=$5,finished_at=now()
-		WHERE id=$1 AND state='running'`, id, state, message, raw, retryAt)
+	if data.HoldID != "" && state != service.CustomTaskSucceeded {
+		return r.finishWithTaskHold(ctx, id, state, message, data.HoldID, raw, retryAt)
+	}
+	return finishRunningCustomAPITask(ctx, r.db, id, state, message, data.HoldID, raw, retryAt)
+}
+
+func finishRunningCustomAPITask(ctx context.Context, q sqlExecutor, id int64, state, message, holdID string, raw []byte, retryAt time.Time) (bool, error) {
+	result, err := q.ExecContext(ctx, `UPDATE custom_api_tasks SET state=$2,error=$3,data=$4,check_at=$5,finished_at=now()
+		WHERE id=$1 AND state=$6 AND coalesce(data->>'hold_id','')=$7`,
+		id, customTaskStorageState(state, holdID), message, raw, retryAt, customTaskStorageState(service.CustomTaskRunning, holdID), holdID)
 	if err != nil {
 		return false, err
 	}
@@ -111,7 +127,7 @@ func (r *customAPITaskRepository) Close(ctx context.Context, id int64, state str
 
 func (r *customAPITaskRepository) Due(ctx context.Context, lease time.Duration, limit int) ([]service.CustomAPITask, error) {
 	rows, err := r.db.QueryContext(ctx, `WITH due AS (
-			SELECT id FROM custom_api_tasks WHERE state IN ('running','succeeded') AND check_at<=now()
+			SELECT id FROM custom_api_tasks WHERE state IN `+customTaskPendingStatesSQL+` AND check_at<=now()
 			ORDER BY check_at LIMIT $1 FOR UPDATE SKIP LOCKED)
 		UPDATE custom_api_tasks t SET checks=t.checks+1,check_at=now()+$2*interval '1 second' FROM due WHERE t.id=due.id
 		RETURNING `+customAPITaskColumns, limit, lease.Seconds())
@@ -119,7 +135,7 @@ func (r *customAPITaskRepository) Due(ctx context.Context, lease time.Duration, 
 }
 
 func (r *customAPITaskRepository) Postpone(ctx context.Context, id int64, checkAt time.Time, message string) error {
-	_, err := r.db.ExecContext(ctx, `UPDATE custom_api_tasks SET check_at=$2,error=$3 WHERE id=$1 AND state IN ('running','succeeded')`, id, checkAt, message)
+	_, err := r.db.ExecContext(ctx, `UPDATE custom_api_tasks SET check_at=$2,error=$3 WHERE id=$1 AND state IN `+customTaskPendingStatesSQL, id, checkAt, message)
 	return err
 }
 
@@ -132,7 +148,7 @@ func (r *customAPITaskRepository) Recent(ctx context.Context, api string, limit 
 func (r *customAPITaskRepository) Unfinished(ctx context.Context, except []string) (string, error) {
 	var api string
 	err := r.db.QueryRowContext(ctx, `SELECT api FROM custom_api_tasks
-		WHERE state IN ('running','succeeded') AND NOT (api = ANY($1)) LIMIT 1`, pq.Array(except)).Scan(&api)
+		WHERE state IN `+customTaskPendingStatesSQL+` AND NOT (api = ANY($1)) LIMIT 1`, pq.Array(except)).Scan(&api)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
