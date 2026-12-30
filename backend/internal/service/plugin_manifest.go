@@ -131,13 +131,16 @@ type PluginRepository interface {
 	GetByID(ctx context.Context, id int64) (*PluginInstallation, error)
 	GetByKey(ctx context.Context, key string) (*PluginInstallation, error)
 	Install(ctx context.Context, plugin *PluginInstallation, bindings []PluginBinding) (*PluginInstallation, error)
+	ListVersions(ctx context.Context, pluginID int64) ([]PluginVersion, error)
+	GetVersionArtifact(ctx context.Context, pluginID, versionID int64) (string, []byte, error)
+	RollbackInstall(ctx context.Context, pluginID, versionID int64, expectedInstalledAt time.Time, plugin *PluginInstallation, bindings []PluginBinding) (*PluginInstallation, error)
 	GetArtifact(ctx context.Context, id int64) ([]byte, error)
-	Delete(ctx context.Context, id int64, expectedBinarySHA256 string) error
-	BeginEnable(ctx context.Context, id int64, binarySHA256, expectedState string) error
-	MarkRuntimeHealthy(ctx context.Context, id int64, binarySHA256, configEncrypted string) error
-	UpdateState(ctx context.Context, id int64, state, lastError string, enabledAt *time.Time, expectedBinarySHA256, expectedState string) error
-	UpdateConfig(ctx context.Context, id int64, encrypted, expectedBinarySHA256 string) error
-	UpdateBindingsAndState(ctx context.Context, pluginID int64, bindings []PluginBinding, state, lastError string, enabledAt *time.Time, expectedState, expectedBinarySHA256 string) error
+	Delete(ctx context.Context, id int64, expectedBinarySHA256 string, expectedInstalledAt time.Time) error
+	BeginEnable(ctx context.Context, id int64, binarySHA256, expectedState string, expectedInstalledAt time.Time) error
+	MarkRuntimeHealthy(ctx context.Context, id int64, binarySHA256, configEncrypted string, expectedInstalledAt time.Time) error
+	UpdateState(ctx context.Context, id int64, state, lastError string, enabledAt *time.Time, expectedBinarySHA256, expectedState string, expectedInstalledAt time.Time) error
+	UpdateConfig(ctx context.Context, id int64, encrypted, expectedBinarySHA256 string, expectedInstalledAt time.Time) error
+	UpdateBindingsAndState(ctx context.Context, pluginID int64, bindings []PluginBinding, state, lastError string, enabledAt *time.Time, expectedState, expectedBinarySHA256 string, expectedInstalledAt time.Time) error
 }
 
 func (m PluginManifest) RuntimeKey() string {

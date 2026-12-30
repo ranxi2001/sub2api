@@ -32,6 +32,7 @@ export const NEW_FEATURE_NOTICES = {
   geminiImage8kPricing: 'gemini-image-8k-pricing-v1',
   searchApiProvider: 'searchapi-provider-v1',
   rollingRestart: 'rolling-restart-v1',
+  pluginVersionRollback: 'plugin-version-rollback-v1',
   codexVideoReadBridge: 'codex-video-read-bridge-v1',
   codexVideoReadAudio: 'codex-video-read-audio-v1',
   codexVideoAutoAudio: 'codex-video-auto-audio-v1',
