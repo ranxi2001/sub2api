@@ -11,6 +11,7 @@ import audit from './audit'
 import promptAudit from './promptAudit'
 import safetyPromptAudit from './safetyPromptAudit'
 import plugins from './plugins'
+import groupPricing from './groupPricing'
 
 const messages = {
   ...moderationUsers,
@@ -26,6 +27,7 @@ const messages = {
   ...promptAudit,
   ...safetyPromptAudit,
   ...plugins,
+  groupPricing,
 }
 
 import siteTheme from '@/components/admin/theme/siteTheme.zh'
