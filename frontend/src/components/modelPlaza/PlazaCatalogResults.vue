@@ -2,83 +2,101 @@
   <div v-if="view === 'grid'" class="catalog-cards">
     <article
       v-for="row in rows" :key="row.entry.key" data-model-card
-      class="group relative flex min-w-0 flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-4 transition hover:border-primary-400 hover:shadow-md dark:border-dark-700 dark:bg-dark-800 dark:hover:border-primary-500"
+      class="model-card group relative min-w-0 gap-2.5 rounded-2xl border border-gray-200 bg-white p-4 transition hover:border-primary-400 hover:shadow-sm dark:border-dark-700 dark:bg-dark-800 dark:hover:border-primary-500"
     >
-      <div class="flex items-start gap-3">
-        <PlazaModelIcon badge :platform="row.entry.platform" :vendor="row.vendor" :icon="row.profile?.icon" />
-        <div class="min-w-0 flex-1">
-          <h2 class="line-clamp-2 font-mono text-[15px] font-semibold leading-5 text-gray-950 [overflow-wrap:anywhere] dark:text-white" :title="row.entry.name">
-            {{ row.profile?.display_name || row.entry.name }}
-          </h2>
-          <p v-if="row.profile?.display_name" class="truncate text-xs text-gray-500">{{ row.entry.name }}</p>
-          <div class="mt-1 flex items-center gap-1.5 text-xs text-gray-500 dark:text-dark-300">
-            <span class="max-w-[55%] shrink-0 truncate" :title="row.vendor">{{ row.vendor || platformLabel(row.entry.platform) }}</span>
-            <span aria-hidden="true" class="text-gray-300 dark:text-dark-500">·</span>
-            <button v-if="performanceEnabled" type="button" class="group-link" :title="row.group"
-              :aria-label="t('modelPlaza.performance.open', { group: row.group })"
-              @click="emit('open', row.entry, row.groupId)"
-            >
-              <span class="truncate">{{ row.group }}</span>
-              <Icon name="trendingUp" size="xs" class="shrink-0" />
-            </button>
-            <span v-else class="truncate" :title="row.group">{{ row.group }}</span>
-            <span v-if="row.more" class="shrink-0 font-medium text-primary-700 dark:text-primary-300">+{{ row.more }}</span>
+      <div class="flex min-w-0 flex-col gap-1.5">
+        <div class="flex items-start gap-2.5">
+          <PlazaModelIcon badge :platform="row.entry.platform" :vendor="row.vendor" :icon="row.profile?.icon" />
+          <div class="min-w-0 flex-1">
+            <h2 class="line-clamp-2 font-mono text-[15px] font-semibold leading-5 text-gray-950 [overflow-wrap:anywhere] dark:text-white" :title="row.entry.name">
+              {{ row.profile?.display_name || row.entry.name }}
+            </h2>
+            <div class="mt-0.5 flex gap-1.5 text-xs text-gray-500 dark:text-dark-300">
+              <span class="max-w-full shrink-0 truncate" :title="row.vendor">{{ row.vendor || platformLabel(row.entry.platform) }}</span>
+              <span v-if="row.profile?.display_name" class="truncate">· {{ row.entry.name }}</span>
+            </div>
+          </div>
+          <button type="button" class="copy-button" :aria-label="t('modelPlaza.table.copyModelId', { model: row.entry.name })" @click="copyToClipboard(row.entry.name)">
+            <Icon name="copy" size="sm" />
+          </button>
+        </div>
+        <div v-if="row.profile?.description || row.profile?.tags?.length || row.profile?.status === 'preview'" class="space-y-1.5">
+          <p v-if="row.profile.description" class="line-clamp-2 text-[13px] leading-5 text-gray-600 [overflow-wrap:anywhere] dark:text-dark-200">{{ row.profile.description }}</p>
+          <div v-if="row.profile.tags?.length || row.profile.status === 'preview'" class="flex flex-wrap items-center gap-1.5 text-xs">
+            <span v-if="row.profile.status === 'preview'" class="rounded-md bg-amber-50 px-2 py-0.5 text-amber-800 dark:bg-amber-500/15 dark:text-amber-200">{{ t('modelPlaza.catalog.previewStatus') }}</span>
+            <span v-for="tag in row.profile.tags?.slice(0, 3)" :key="tag" :title="tag" class="max-w-full truncate rounded-md bg-gray-100 px-2 py-0.5 text-gray-600 dark:bg-dark-700 dark:text-dark-200">{{ tag }}</span>
+            <span v-if="row.profile.tags && row.profile.tags.length > 3" class="text-gray-500">+{{ row.profile.tags.length - 3 }}</span>
           </div>
         </div>
-        <button type="button" class="copy-button" :aria-label="t('modelPlaza.table.copyModelId', { model: row.entry.name })" @click="copyToClipboard(row.entry.name)">
-          <Icon name="copy" size="sm" />
-        </button>
+        <PlazaFactsLine :facts="row.entry.facts" />
+        <div class="mt-auto flex flex-wrap items-center gap-1.5 text-xs">
+          <span class="font-medium text-gray-600 dark:text-dark-200">{{ row.unit || row.billing }}</span>
+          <label v-if="row.tiers.length" class="price-control" :title="row.tierHint">
+            <span class="shrink-0">{{ t('modelPlaza.catalog.context') }}</span>
+            <select v-if="row.tiers.length > 1" data-context-tier :value="row.index"
+              @change="chosen[row.key] = Number(($event.target as HTMLSelectElement).value)"
+            >
+              <option v-for="(label, i) in row.tiers" :key="i" :value="i">{{ label }}</option>
+            </select>
+            <span v-else class="truncate">{{ row.tiers[0] }}</span>
+          </label>
+          <label v-if="row.periods.length > 1" class="price-control time-control" :title="row.zone">
+            <Icon name="clock" size="sm" class="shrink-0" />
+            <select
+              data-period :aria-label="t('modelPlaza.catalog.period') + ' · ' + row.zone" :value="row.periodIndex"
+              @change="chosenPeriod[row.key] = Number(($event.target as HTMLSelectElement).value)"
+            >
+              <option v-for="(period, i) in row.periods" :key="i" :value="i">{{ period.label }}</option>
+            </select>
+          </label>
+        </div>
       </div>
 
-      <div v-if="row.profile?.description || row.profile?.tags?.length || row.profile?.status === 'preview'" class="space-y-2">
-        <p v-if="row.profile.description" class="line-clamp-2 text-sm leading-5 text-gray-600 [overflow-wrap:anywhere] dark:text-dark-200">{{ row.profile.description }}</p>
-        <div v-if="row.profile.tags?.length || row.profile.status === 'preview'" class="flex flex-wrap items-center gap-1.5 text-xs">
-          <span v-if="row.profile.status === 'preview'" class="rounded-md bg-amber-50 px-2 py-0.5 text-amber-800 dark:bg-amber-500/15 dark:text-amber-200">{{ t('modelPlaza.catalog.previewStatus') }}</span>
-          <span v-for="tag in row.profile.tags?.slice(0, 3)" :key="tag" :title="tag" class="max-w-full truncate rounded-md bg-gray-100 px-2 py-0.5 text-gray-600 dark:bg-dark-700 dark:text-dark-200">{{ tag }}</span>
-          <span v-if="row.profile.tags && row.profile.tags.length > 3" class="text-gray-500">+{{ row.profile.tags.length - 3 }}</span>
+      <div class="price-container min-w-0 space-y-1.5">
+        <p v-if="row.expression" class="text-xs text-gray-600 dark:text-dark-200">{{ t('modelPlaza.catalog.ruleHint') }}</p>
+        <dl v-else class="catalog-period grid gap-x-2 gap-y-1.5" :class="{ 'token-prices': row.token }">
+          <div v-for="price in row.periods[row.periodIndex].prices" :key="price.label" class="min-w-0">
+            <dt class="text-xs text-gray-500 dark:text-dark-300">{{ t(price.label) }}</dt>
+            <dd class="price"><PlazaPriceLines :price="price" /></dd>
+          </div>
+        </dl>
+        <PlazaRuleBadges :rules="row.rules" :price-display="priceDisplay" />
+        <p v-if="row.minimum" class="text-xs text-amber-700 dark:text-amber-300">{{ row.minimum }}</p>
+      </div>
+
+      <div class="flex min-w-0 items-center justify-between gap-3 text-xs text-gray-700 dark:text-dark-200">
+        <div class="flex min-w-0 items-center gap-1">
+          <span class="shrink-0 text-gray-500 dark:text-dark-300">{{ t('modelPlaza.filters.groupLabel') }}</span>
+          <button v-if="performanceEnabled" type="button" class="group-link" :title="row.group"
+            :aria-label="t('modelPlaza.performance.open', { group: row.group })"
+            @click="emit('open', row.entry, row.groupId)"
+          >
+            <span class="truncate">{{ row.group }}</span>
+            <Icon name="trendingUp" size="xs" class="shrink-0" />
+          </button>
+          <span v-else class="truncate" :title="row.group">{{ row.group }}</span>
+          <span v-if="row.more" class="shrink-0 font-medium text-primary-700 dark:text-primary-300">+{{ row.more }}</span>
+        </div>
+        <div v-if="row.profile?.endpoints?.length" class="flex min-w-0 items-center gap-1" :title="row.profile.endpoints.join(', ')">
+          <span class="shrink-0 text-gray-500 dark:text-dark-300">{{ t('modelPlaza.usage.api') }}</span>
+          <span class="truncate">{{ row.profile.endpoints[0] }}</span>
+          <span v-if="row.profile.endpoints.length > 1" class="shrink-0">+{{ row.profile.endpoints.length - 1 }}</span>
         </div>
       </div>
-      <PlazaFactsLine :facts="row.entry.facts" :measured="row.stats" />
-      <PlazaBenchmarks v-if="showScores" class="mt-auto" :facts="row.entry.facts" layout="card" />
-      <div v-if="row.tiers.length || row.periods.length > 1" class="flex items-center gap-2 text-xs">
-        <label v-if="row.tiers.length" class="price-control" :title="row.tierHint">
-          <span class="shrink-0">{{ t('modelPlaza.catalog.context') }}</span>
-          <select v-if="row.tiers.length > 1" data-context-tier :value="row.index"
-            @change="chosen[row.key] = Number(($event.target as HTMLSelectElement).value)"
+
+      <footer class="flex min-w-0 flex-col gap-2 border-t border-gray-100 pt-2 dark:border-dark-700">
+        <PlazaBenchmarks v-if="showScores" :facts="row.entry.facts" layout="card" />
+        <div class="mt-auto flex items-center justify-between gap-2" :class="{ 'measured-row': row.stats?.output_tokens_per_second != null }">
+          <PlazaFactsLine compact :measured="row.stats" />
+          <button
+            type="button" class="ml-auto inline-flex w-full max-w-max shrink-0 items-center gap-1 text-xs font-medium text-primary-700 after:absolute after:inset-0 after:rounded-2xl focus-visible:after:ring-2 focus-visible:after:ring-primary-500 dark:text-primary-300"
+            :aria-label="t('modelPlaza.catalog.open', { model: row.entry.name })" @click="emit('open', row.entry)"
           >
-            <option v-for="(label, i) in row.tiers" :key="i" :value="i">{{ label }}</option>
-          </select>
-          <span v-else class="truncate">{{ row.tiers[0] }}</span>
-        </label>
-        <label v-if="row.periods.length > 1" class="price-control time-control" :title="row.zone">
-          <Icon name="clock" size="sm" class="shrink-0" />
-          <select
-            data-period :aria-label="t('modelPlaza.catalog.period') + ' · ' + row.zone" :value="row.periodIndex"
-            @change="chosenPeriod[row.key] = Number(($event.target as HTMLSelectElement).value)"
-          >
-            <option v-for="(period, i) in row.periods" :key="i" :value="i">{{ period.label }}</option>
-          </select>
-        </label>
-      </div>
-      <p v-if="row.expression" class="mt-auto rounded-lg bg-gray-50 p-3 text-sm text-gray-600 dark:bg-dark-900/60 dark:text-dark-200">{{ t('modelPlaza.catalog.ruleHint') }}</p>
-      <dl v-else class="catalog-period grid gap-x-3 gap-y-2" :class="{ 'mt-auto': !showScores || !row.entry.facts?.scores?.length, 'grid-cols-[0.85fr_1.15fr]': row.token }">
-        <div v-for="price in row.periods[row.periodIndex].prices" :key="price.label" class="min-w-0">
-          <dt class="text-xs text-gray-500 dark:text-dark-300">{{ t(price.label) }}</dt>
-          <dd class="price"><PlazaPriceLines :price="price" /></dd>
+            {{ t(row.more ? 'modelPlaza.catalog.compare' : 'modelPlaza.catalog.details') }}
+            <Icon name="chevronRight" size="xs" class="transition group-hover:translate-x-0.5" />
+          </button>
         </div>
-      </dl>
-      <PlazaRuleBadges :rules="row.rules" :price-display="priceDisplay" />
-      <p v-if="row.minimum" class="text-xs text-amber-700 dark:text-amber-300">{{ row.minimum }}</p>
-      <button
-        type="button" class="flex w-full items-center justify-between gap-2 border-t border-gray-100 pt-2 text-xs font-medium text-gray-500 after:absolute after:inset-0 after:rounded-2xl hover:text-primary-700 focus-visible:after:ring-2 focus-visible:after:ring-primary-500 dark:border-dark-700 dark:text-dark-300"
-        :aria-label="t('modelPlaza.catalog.open', { model: row.entry.name })" @click="emit('open', row.entry)"
-      >
-        <span>{{ row.unit || row.billing }}</span>
-        <span class="inline-flex items-center gap-1 text-primary-700 dark:text-primary-300">
-          {{ t(row.more ? 'modelPlaza.catalog.compare' : 'modelPlaza.catalog.details') }}
-          <Icon name="chevronRight" size="xs" class="transition group-hover:translate-x-0.5" />
-        </span>
-      </button>
+      </footer>
     </article>
   </div>
 
@@ -180,7 +198,7 @@ import PlazaFactsLine from './PlazaFactsLine.vue'
 import PlazaPriceLines from './PlazaPriceLines.vue'
 import PlazaRuleBadges from './PlazaRuleBadges.vue'
 import {
-  billingLabel, offerMode, plazaClock, summarizeOffer, tierLabel, tokenIntervals,
+  billingLabel, featuredOffer, offerMode, plazaClock, summarizeOffer, tierLabel, tokenIntervals,
   tokenPriceColumns, type CatalogEntry
 } from './plazaCatalog'
 
@@ -201,7 +219,7 @@ const chosenPeriod = ref<Record<string, number>>({})
 const hasBenchmarks = computed(() => props.showScores && props.entries.some(item => item.facts?.scores?.length))
 const rows = computed(() => props.entries.map(entry => {
   const scale = props.unit === '1K' ? 1_000 : 1_000_000
-  const offer = entry.offers.find(o => summarizeOffer(o, scale, props.priceDisplay).length) ?? entry.offers[0]
+  const offer = featuredOffer(entry.offers, scale, props.priceDisplay)
   const { model, group } = offer
   const mode = offerMode(offer)
   const key = JSON.stringify([entry.key, group.id])
@@ -263,11 +281,36 @@ const rows = computed(() => props.entries.map(entry => {
 .price-control option {
   @apply bg-white text-gray-800 dark:bg-dark-800 dark:text-dark-100;
 }
-.catalog-cards .price {
-  @apply mt-0.5 text-base;
+/* Share row heights so each quote starts on the same baseline as its neighbours. */
+.model-card {
+  display: flex;
+  flex-direction: column;
 }
+.price-container {
+  container-type: inline-size;
+}
+@supports (grid-template-rows: subgrid) {
+  .model-card {
+    display: grid;
+    grid-row: span 4;
+    grid-template-rows: subgrid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.token-prices {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+@container (max-width: 17rem) {
+  .token-prices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.catalog-cards .price {
+  @apply mt-0.5 text-[15px];
+}
+.measured-row { @apply rounded-xl bg-teal-50 pr-2 dark:bg-teal-500/10; }
+.measured-row > :first-child { @apply bg-transparent; }
+.measured-row button { @apply text-teal-800 dark:text-teal-200; }
 .catalog-cards .catalog-period > div:nth-child(n+3) .price {
-  @apply text-sm text-gray-600 dark:text-dark-200;
+  @apply text-[13px] text-gray-600 dark:text-dark-200;
 }
 .price {
   @apply text-sm text-gray-900 dark:text-dark-100;

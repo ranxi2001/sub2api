@@ -204,6 +204,8 @@ export interface PlazaPerformanceMetrics {
   success_rate: number | null
   avg_ttft_ms: number | null
   avg_latency_ms: number | null
+  /** Successful output tokens / total response seconds, including time to first token. */
+  output_tokens_per_second?: number | null
 }
 
 export interface PlazaPerformance {

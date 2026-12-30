@@ -1,18 +1,21 @@
 <template>
-  <section v-if="columns.length && layout === 'full' && source" data-plaza-scores>
+  <section v-if="columns.length && layout === 'full' && source" data-plaza-scores class="min-w-0">
     <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('modelPlaza.facts.scores') }}</h3>
     <div class="mt-2 overflow-x-auto rounded-xl border border-gray-200 dark:border-dark-700">
       <table class="w-full text-left">
         <thead class="bg-gray-50 text-xs text-gray-600 dark:bg-dark-900/60 dark:text-dark-300">
           <tr>
             <th v-if="hasEffort" scope="col">{{ t('modelPlaza.facts.effort') }}</th>
-            <th v-for="key in columns" :key="key" scope="col" class="text-right">{{ label(key) }}</th>
+            <th v-for="key in columns" :key="key" scope="col" class="text-right">
+              <span class="sr-only sm:not-sr-only">{{ label(key) }}</span>
+              <span aria-hidden="true" class="sm:hidden">{{ t('modelPlaza.facts.shortScores.' + key) }}</span>
+            </th>
           </tr>
         </thead>
         <tbody class="divide-y divide-gray-100 dark:divide-dark-700">
           <tr v-for="(score, index) in scores" :key="index">
             <th v-if="hasEffort" scope="row" class="whitespace-nowrap font-normal">{{ effortLabel(score.effort) }}</th>
-            <td v-for="key in columns" :key="key" class="text-right font-medium tabular-nums text-gray-900 dark:text-white">
+            <td v-for="key in columns" :key="key" class="text-right text-base font-semibold tabular-nums text-gray-900 dark:text-white">
               {{ format(key, score[key]) }}
             </td>
           </tr>
@@ -26,14 +29,15 @@
   </section>
 
   <section v-else-if="columns.length" data-score-summary :class="'bench-' + layout" :aria-label="t('modelPlaza.facts.bestScores')">
-    <div v-if="layout !== 'table'" class="mb-2 flex flex-wrap items-center justify-between gap-x-2 text-xs text-gray-600 dark:text-dark-300">
-      <span class="font-medium">{{ t('modelPlaza.facts.bestScores') }}</span>
-      <a v-if="source" :href="source.url" target="_blank" rel="noopener noreferrer" class="credit">
+    <div v-if="layout === 'overview' && source" class="mb-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+      <h3 class="bench-label"><Icon name="chartBar" size="sm" />{{ t('modelPlaza.facts.bestScores') }}</h3>
+      <a :href="source.url" target="_blank" rel="noopener noreferrer" class="credit text-xs">
         {{ source.name }} · {{ source.version }} · {{ source.updated }}
       </a>
     </div>
+    <span v-if="layout === 'card'" class="bench-label mb-1"><Icon name="chartBar" size="sm" />{{ t('modelPlaza.facts.bestScores') }}</span>
     <dl class="grid grid-cols-4 gap-1">
-      <div v-for="key in metrics" :key="key" :title="label(key)">
+      <div v-for="key in metrics" :key="key" class="min-w-0" :title="label(key)">
         <dt class="text-xs text-gray-600 dark:text-dark-300">
           <span class="sr-only">{{ label(key) }}</span>
           <span aria-hidden="true">{{ t('modelPlaza.facts.shortScores.' + key) }}</span>
@@ -48,6 +52,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import Icon from '@/components/icons/Icon.vue'
 import { useI18n } from 'vue-i18n'
 import type { ModelFacts, ModelScoreSource } from '@/api/modelPlaza'
 import { bestScore } from './plazaFacts'
@@ -55,7 +60,7 @@ import { bestScore } from './plazaFacts'
 const props = defineProps<{
   facts?: ModelFacts
   source?: ModelScoreSource
-  layout: 'card' | 'table' | 'detail' | 'full'
+  layout: 'card' | 'table' | 'overview' | 'full'
 }>()
 const { t, te } = useI18n()
 const metrics = ['intelligence', 'coding', 'agentic', 'tokens_per_second'] as const
@@ -81,12 +86,16 @@ th, td {
 .credit {
   @apply text-primary-700 underline underline-offset-2 dark:text-primary-300;
 }
-.bench-card, .bench-detail {
-  @apply rounded-xl bg-gray-50 px-3 py-2.5 text-base dark:bg-dark-900/60;
+.bench-card { @apply rounded-xl bg-violet-50 px-2.5 py-2 text-xs dark:bg-violet-500/10; }
+.bench-label { @apply inline-flex shrink-0 items-center gap-1.5 font-semibold text-violet-800 dark:text-violet-200; }
+.bench-card dl > div { @apply flex flex-wrap items-baseline gap-x-1; }
+.bench-card dt { @apply text-[11px]; }
+.bench-card dd { @apply mt-0; }
+.bench-overview {
+  @apply rounded-2xl border border-violet-200/80 bg-violet-50/70 px-3 py-3 dark:border-violet-500/25 dark:bg-violet-500/10 sm:p-4;
 }
-.bench-detail {
-  @apply mt-4 sm:px-4 sm:py-3 sm:text-xl;
-}
+.bench-overview .credit { @apply text-violet-700 dark:text-violet-200; }
+.bench-overview dd { @apply text-sm sm:text-lg; }
 .bench-table dl {
   @apply min-w-36 grid-cols-2 gap-x-3 gap-y-1;
 }

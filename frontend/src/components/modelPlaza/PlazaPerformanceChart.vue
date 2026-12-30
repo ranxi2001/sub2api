@@ -1,6 +1,6 @@
 <template>
   <div class="mt-3 tabular-nums">
-    <div class="grid grid-cols-3 gap-1.5 sm:gap-3">
+    <div class="grid gap-1.5 sm:gap-3" :class="keys.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'">
       <button
         v-for="key in keys" :key="key" type="button" :aria-pressed="metric === key"
         :disabled="data.summary[key] == null" :data-metric="key"
@@ -25,7 +25,7 @@
     <div class="relative mb-1 mt-4 h-24 ml-12">
       <div v-for="y in [0, 50, 100]" :key="y" class="absolute inset-x-0 border-t border-dashed border-gray-200 dark:border-dark-600" :style="{ top: y + '%' }">
         <span class="absolute right-full mr-2 -translate-y-1/2 whitespace-nowrap text-[10px]">
-          {{ format(metric, ceiling * (100 - y) / 100) }}
+          {{ metric === 'output_tokens_per_second' ? ceiling * (100 - y) / 100 : format(metric, ceiling * (100 - y) / 100) }}
         </span>
       </div>
       <svg aria-hidden="true" class="absolute h-full w-full text-primary-500 dark:text-primary-400" viewBox="0 0 240 100" preserveAspectRatio="none">
@@ -76,8 +76,12 @@ import type { PlazaPerformance, PlazaPerformanceMetrics } from '@/api/modelPlaza
 
 const props = defineProps<{ data: PlazaPerformance }>()
 const { t, locale } = useI18n()
-const keys = ['success_rate', 'avg_ttft_ms', 'avg_latency_ms'] as const
 type Metric = keyof PlazaPerformanceMetrics
+const keys = computed<Metric[]>(() => {
+  const metrics: Metric[] = ['success_rate', 'avg_ttft_ms', 'avg_latency_ms']
+  if (props.data.summary.output_tokens_per_second != null) metrics.push('output_tokens_per_second')
+  return metrics
+})
 const metric = ref<Metric>(props.data.summary.avg_ttft_ms == null ? 'success_rate' : 'avg_ttft_ms')
 const active = ref(props.data.buckets.length - 1)
 const times = computed(() => {
@@ -90,8 +94,9 @@ const times = computed(() => {
   })
 })
 
-function format(key: Metric, value: number | null) {
+function format(key: Metric, value?: number | null) {
   if (value == null) return t('modelPlaza.performance.missing')
+  if (key === 'output_tokens_per_second') return `${value.toFixed(1)} tok/s`
   if (key === 'success_rate') return `${Number(value.toFixed(2))}%`
   return value >= 1000 ? `${Number((value / 1000).toFixed(2))} s` : `${Math.round(value)} ms`
 }
@@ -105,7 +110,7 @@ function heat(rate: number | null) {
 }
 
 function hourLabel(i: number) {
-  return [times.value[i].label, ...keys.map(key =>
+  return [times.value[i].label, ...keys.value.map(key =>
     t('modelPlaza.performance.' + key) + ' ' + format(key, props.data.buckets[i][key])
   )].join(', ')
 }
