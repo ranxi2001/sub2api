@@ -1,7 +1,6 @@
 package service
 
 import (
-	"context"
 	"encoding/json"
 	"github.com/stretchr/testify/require"
 	"testing"
@@ -96,11 +95,11 @@ func TestCatalogAppliedDomesticPriceBillsAtCNYNumeric(t *testing.T) {
 	// CNY ledger price displayed as CNY would be multiplied by the USD rate
 	// a second time (¥7 shown as ¥49).
 	plaza := NewModelPlazaService(nil, nil, svc, billing, nil, nil)
-	domesticRef := plaza.lookupOfficialPricing(context.Background(), "glm-5.3", map[string]*PlazaOfficialPricing{})
+	domesticRef := plaza.lookupOfficialPricing("glm-5.3", map[string]*PlazaOfficialPricing{})
 	require.NotNil(t, domesticRef)
 	require.Equal(t, "CNY", domesticRef.Currency)
 	require.Equal(t, 8e-6, *domesticRef.InputPrice)
-	foreignRef := plaza.lookupOfficialPricing(context.Background(), "gpt-5.5", map[string]*PlazaOfficialPricing{})
+	foreignRef := plaza.lookupOfficialPricing("gpt-5.5", map[string]*PlazaOfficialPricing{})
 	require.NotNil(t, foreignRef)
 	require.Equal(t, "USD", foreignRef.Currency)
 	require.Equal(t, 5e-6, *foreignRef.InputPrice)
@@ -131,7 +130,7 @@ func TestCatalogApprovalKeepsManualAndUnrelatedPrices(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 3e-6, p.InputPricePerToken)
 	plaza := NewModelPlazaService(nil, nil, svc, billing, nil, nil)
-	ref := plaza.lookupOfficialPricing(context.Background(), "brand-new", map[string]*PlazaOfficialPricing{})
+	ref := plaza.lookupOfficialPricing("brand-new", map[string]*PlazaOfficialPricing{})
 	require.Equal(t, p.InputPricePerToken, *ref.InputPrice)
 	require.Equal(t, manual.InputCostPerToken, svc.GetModelPricing("a").InputCostPerToken)
 	require.NotNil(t, svc.GetModelPricing("unrelated"))

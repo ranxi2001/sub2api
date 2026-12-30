@@ -1,6 +1,7 @@
-import type { PlazaModel } from '@/api/modelPlaza'
+import type { PlazaBillingSettlement, PlazaModel } from '@/api/modelPlaza'
 import type { UserPricingInterval } from '@/api/channels'
 import { resolveIntervalPrices } from '@/utils/pricing'
+import { plazaComparableOfficial } from './plazaCurrency'
 
 const priceFields = [
   'input_price', 'output_price', 'cache_read_price', 'cache_write_price',
@@ -20,7 +21,7 @@ function baseTier(intervals?: UserPricingInterval[] | null) {
 }
 
 /** Long-context adjustments do not count as model-specific base pricing. */
-export function plazaPriceMultipliers(model: PlazaModel): PlazaPriceMultiplier[] {
+export function plazaPriceMultipliers(model: PlazaModel, settlement?: PlazaBillingSettlement): PlazaPriceMultiplier[] {
   const paid = model.pricing
   const reference = model.official_pricing
   if (!paid || !reference || (paid.billing_mode && paid.billing_mode !== 'token') ||
@@ -32,11 +33,11 @@ export function plazaPriceMultipliers(model: PlazaModel): PlazaPriceMultiplier[]
 
   return priceFields.flatMap(field => {
     const actual = paidBase[field]
-    const baseline = referenceBase[field]
+    const baseline = plazaComparableOfficial(referenceBase[field], reference.currency, settlement)
     if (actual == null || baseline == null || !Number.isFinite(actual) ||
         !Number.isFinite(baseline) || actual < 0 || baseline <= 0) return []
     const ratio = actual / baseline
-    if (!Number.isFinite(ratio) || ratio === 1) return []
+    if (!Number.isFinite(ratio) || Math.abs(ratio - 1) < 1e-12) return []
     return [{ field, min: ratio, max: ratio }]
   })
 }

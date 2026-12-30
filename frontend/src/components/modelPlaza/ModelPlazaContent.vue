@@ -28,11 +28,11 @@
       data-testid="plaza-currency"
     >
       <summary v-if="isCatalog" class="mb-2 cursor-pointer hover:text-primary-600">
-        {{ t('modelPlaza.catalog.pricing', { currency: priceDisplay?.settings.customer_currency ?? t('modelPlaza.currency.credits') }) }}
+        {{ t('modelPlaza.catalog.pricing', { currency: customerCurrency }) }}<span v-if="settlement"> · {{ t('modelPlaza.currency.settlementRate', { rate: settlementRateLabel }) }}</span>
       </summary>
       <div v-if="priceDisplay" class="flex flex-wrap items-center justify-between gap-3">
-        <span class="text-sm font-medium text-gray-700 dark:text-dark-200">{{ isCatalog ? t('modelPlaza.catalog.sitePrice') + ' · ' + priceDisplay.settings.customer_currency : t('modelPlaza.currency.customerLabel', { currency: priceDisplay.settings.customer_currency }) }}</span>
-        <span class="text-xs text-gray-500 dark:text-dark-400">{{ t('modelPlaza.currency.reference', { rate: exchangeRateLabel }) }}</span>
+        <span class="text-sm font-medium text-gray-700 dark:text-dark-200">{{ settlement ? t('modelPlaza.catalog.sitePrice') + ' · ' + customerCurrency : t('modelPlaza.currency.customerLabel', { currency: customerCurrency }) }}</span>
+        <span class="text-xs text-gray-500 dark:text-dark-400">{{ settlement ? t('modelPlaza.currency.settlementRate', { rate: settlementRateLabel }) : t('modelPlaza.currency.reference', { rate: exchangeRateLabel }) }}</span>
       </div>
       <p class="text-xs leading-5 text-gray-500 dark:text-dark-400" :class="{ 'mt-2': priceDisplay }">
         {{ currencyExplanation }}
@@ -111,7 +111,7 @@ import PlazaFilterBar from './PlazaFilterBar.vue'
 import PlazaGroupSection from './PlazaGroupSection.vue'
 import type { ModelPlazaGroup, ModelPlazaResponse } from '@/api/modelPlaza'
 import { useAuthStore } from '@/stores/auth'
-import { hasPlazaCurrencyRates, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
+import { defaultPlazaCurrencySettings, hasPlazaCurrencyRates, plazaCustomerCurrency, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
 import { buildCatalog } from './plazaCatalog'
 import type { PlazaQuery } from './plazaQuery'
 import type { ModelPlazaMode } from '@/types'
@@ -132,20 +132,26 @@ const { t } = useI18n()
 const authStore = useAuthStore()
 const isAuthenticated = computed(() => authStore.isAuthenticated)
 
+const settlement = computed(() => props.response?.billing_settlement)
 const priceDisplay = computed<PlazaPriceDisplay | undefined>(() => {
   const usdToCny = props.response?.usd_to_cny_rate
   const settings = props.response?.currency
+  if (settlement.value) return { usdToCny: settlement.value.usd_to_cny_rate, settings: settings ?? defaultPlazaCurrencySettings(), settlement: settlement.value }
   if (!hasPlazaCurrencyRates(usdToCny, settings)) return undefined
   return { usdToCny: usdToCny!, settings: settings! }
 })
 const currencyExplanation = computed(() => {
+  if (settlement.value) return t('modelPlaza.currency.settlementExplanation', { currency: settlement.value.currency })
   const settings = priceDisplay.value?.settings
   if (!settings) return t(isCatalog.value ? 'modelPlaza.catalog.unavailable' : 'modelPlaza.currency.unavailable')
   return t(isCatalog.value ? 'modelPlaza.catalog.explanation' : 'modelPlaza.currency.explanation', {
     value: settings.wallet_unit_value, currency: settings.wallet_currency
   })
 })
-const exchangeRateLabel = computed(() => priceDisplay.value?.usdToCny.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 }))
+const customerCurrency = computed(() => plazaCustomerCurrency(priceDisplay.value) ?? t('modelPlaza.currency.credits'))
+const formatRate = (rate?: number) => rate?.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 })
+const exchangeRateLabel = computed(() => formatRate(priceDisplay.value?.usdToCny))
+const settlementRateLabel = computed(() => formatRate(settlement.value?.usd_to_cny_rate))
 
 const selectedPlatform = ref<string>('all')
 const selectedGroupId = ref<number | 'all'>('all')

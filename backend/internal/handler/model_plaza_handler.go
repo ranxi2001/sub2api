@@ -40,7 +40,7 @@ func NewModelPlazaHandler(
 	}
 }
 
-// modelPlazaOfficialPricing 官方参考价（USD per token，与计费目录同源）。
+// modelPlazaOfficialPricing 官方参考价（原始币种每 token，与计费目录同源）。
 type modelPlazaOfficialPricing struct {
 	// Currency 官方参考价数字本身的计价币种（国模人民币基准为 CNY，其余 USD）。
 	Currency           string   `json:"currency,omitempty"`
@@ -71,19 +71,24 @@ type modelPlazaTimePricing struct {
 
 // modelPlazaModel 广场模型条目：实收口径展示定价（白名单形态）+ 官方参考价。
 type modelPlazaModel struct {
-	TokenRates              *service.PlazaTokenRates   `json:"token_rates,omitempty"`
-	DefaultTokenRates       *service.PlazaTokenRates   `json:"default_token_rates,omitempty"`
-	Profile                 *service.CatalogProfile    `json:"profile,omitempty"`
-	Provider                string                     `json:"provider,omitempty"`
-	TariffMode              string                     `json:"tariff_mode,omitempty"`
-	PriceUnit               string                     `json:"price_unit,omitempty"`
-	PriceRules              *service.PlazaPriceRules   `json:"price_rules,omitempty"`
-	Name                    string                     `json:"name"`
-	Platform                string                     `json:"platform"`
-	Pricing                 *userSupportedModelPricing `json:"pricing"`
-	OfficialPricing         *modelPlazaOfficialPricing `json:"official_pricing"`
-	DefaultPricing          *userSupportedModelPricing `json:"default_pricing,omitempty"`
-	DefaultLongContextBasis string                     `json:"default_long_context_basis,omitempty"`
+	TokenRates               *service.PlazaTokenRates        `json:"token_rates,omitempty"`
+	DefaultTokenRates        *service.PlazaTokenRates        `json:"default_token_rates,omitempty"`
+	Profile                  *service.CatalogProfile         `json:"profile,omitempty"`
+	Provider                 string                          `json:"provider,omitempty"`
+	TariffMode               string                          `json:"tariff_mode,omitempty"`
+	PriceUnit                string                          `json:"price_unit,omitempty"`
+	PriceRules               *service.PlazaPriceRules        `json:"price_rules,omitempty"`
+	ExpressionPricing        *service.PlazaExpressionPricing `json:"expression_pricing,omitempty"`
+	Name                     string                          `json:"name"`
+	Platform                 string                          `json:"platform"`
+	Pricing                  *userSupportedModelPricing      `json:"pricing"`
+	OfficialPricing          *modelPlazaOfficialPricing      `json:"official_pricing"`
+	DefaultPricing           *userSupportedModelPricing      `json:"default_pricing,omitempty"`
+	DefaultLongContextBasis  string                          `json:"default_long_context_basis,omitempty"`
+	DefaultPriceCurrency     string                          `json:"default_price_currency,omitempty"`
+	DefaultPriceUnit         string                          `json:"default_price_unit,omitempty"`
+	DefaultPriceRules        *service.PlazaPriceRules        `json:"default_price_rules,omitempty"`
+	DefaultExpressionPricing *service.PlazaExpressionPricing `json:"default_expression_pricing,omitempty"`
 	// LongContextBasis 多档时的计价基准："whole_request"（整单按档）| "marginal"（仅超出部分）。
 	LongContextBasis string `json:"long_context_basis,omitempty"`
 	// TimePricing 分时倍率时段，落在时段内的请求整单乘倍率；无分时省略。
@@ -128,6 +133,7 @@ type modelPlazaResponse struct {
 	Mode               string                             `json:"mode"`
 	Description        string                             `json:"description"`
 	USDToCNYRate       float64                            `json:"usd_to_cny_rate"`
+	BillingSettlement  *modelPlazaSettlement              `json:"billing_settlement,omitempty"`
 	Currency           service.ModelPlazaCurrencySettings `json:"currency"`
 	Groups             []modelPlazaGroup                  `json:"groups"`
 	// Facts 按公开模型名给出参数，避免同一模型在多个分组里重复传输（仅 V2）。
@@ -135,6 +141,11 @@ type modelPlazaResponse struct {
 	ScoreSource *service.ModelScoreSource      `json:"score_source,omitempty"`
 	// Popular 按近 24 小时请求数从多到少排列的模型，只给顺序，不给数量。
 	Popular []plazaModelRef `json:"popular,omitempty"`
+}
+
+type modelPlazaSettlement struct {
+	Currency     string  `json:"currency"`
+	USDToCNYRate float64 `json:"usd_to_cny_rate"`
 }
 
 type plazaModelRef struct {
@@ -161,7 +172,9 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 		return
 	}
 
-	groups, err := h.plazaService.ListGroupsForMode(c.Request.Context(), rt.Mode)
+	settlement := h.settingService.GetBillingSettlement(c.Request.Context())
+	pricingCtx := service.WithPlazaPricingSnapshot(c.Request.Context(), settlement)
+	groups, err := h.plazaService.ListGroupsForMode(pricingCtx, rt.Mode)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
@@ -172,7 +185,7 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 	var restrictPublicGroups bool
 	var userRates map[int64]float64
 	var agentRates map[int64]float64
-	showDefaults := rt.Mode == service.ModelPlazaModeV2
+	showDefaults := rt.Mode == service.ModelPlazaModeV2 || settlement.Currency == "CNY"
 	var deniedModels map[int64][]string
 	var viewerID int64
 	if authed {
@@ -221,7 +234,9 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 		visible = filterPlazaVisibleGroups(groups, allowedGroups, restrictPublicGroups)
 	}
 	if showDefaults {
-		h.plazaService.FillVisibleDefaultPricing(c.Request.Context(), visible, deniedModels)
+		h.plazaService.FillVisibleDefaultPricing(pricingCtx, visible, deniedModels)
+	} else {
+		h.plazaService.FillVisibleTariffPricing(pricingCtx, visible, deniedModels)
 	}
 
 	// 追加语言缓存维度，保留 CORS 的 Vary: Origin 和用户模型限制。
@@ -246,6 +261,9 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 		USDToCNYRate:       rt.USDToCNYRate,
 		Currency:           visiblePlazaCurrency(rt, out),
 		Groups:             out,
+	}
+	if settlement.Currency == "CNY" {
+		result.BillingSettlement = &modelPlazaSettlement{Currency: settlement.Currency, USDToCNYRate: settlement.USDToCNYRate}
 	}
 	if rt.Mode == service.ModelPlazaModeV2 {
 		var names []string
@@ -342,17 +360,23 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64, de
 			continue
 		}
 		models = append(models, modelPlazaModel{
+
 			Profile: m.Profile, Provider: m.Provider, TariffMode: m.TariffMode, PriceUnit: m.PriceUnit, PriceRules: m.PriceRules,
 			TokenRates: m.TokenRates, DefaultTokenRates: m.DefaultTokenRates,
-			Name:                    m.Name,
-			Platform:                m.Platform,
-			Pricing:                 toUserPricing(m.Pricing),
-			DefaultPricing:          toUserPricing(m.DefaultPricing),
-			DefaultLongContextBasis: string(m.DefaultLongContextBasis),
-			OfficialPricing:         toModelPlazaOfficialPricing(m.OfficialPricing),
-			LongContextBasis:        string(m.LongContextBasis),
-			TimePricing:             toModelPlazaTimePricing(m.TimePricing),
-			APIs:                    m.APIs,
+			Name:                     m.Name,
+			Platform:                 m.Platform,
+			Pricing:                  toUserPricing(m.Pricing),
+			DefaultPricing:           toUserPricing(m.DefaultPricing),
+			DefaultLongContextBasis:  string(m.DefaultLongContextBasis),
+			DefaultPriceCurrency:     m.DefaultPriceCurrency,
+			DefaultPriceUnit:         m.DefaultPriceUnit,
+			DefaultPriceRules:        m.DefaultPriceRules,
+			ExpressionPricing:        m.ExpressionPricing,
+			DefaultExpressionPricing: m.DefaultExpressionPricing,
+			OfficialPricing:          toModelPlazaOfficialPricing(m.OfficialPricing),
+			LongContextBasis:         string(m.LongContextBasis),
+			TimePricing:              toModelPlazaTimePricing(m.TimePricing),
+			APIs:                     m.APIs,
 		})
 	}
 	dto := modelPlazaGroup{

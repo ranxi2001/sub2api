@@ -1,7 +1,7 @@
 import type { ModelFacts, ModelPlazaGroup, ModelPlazaResponse, PlazaModel, PlazaTimePricingPeriod } from '@/api/modelPlaza'
 import type { UserPricingInterval } from '@/api/channels'
 import type { BillingMode } from '@/constants/channel'
-import { formatPlazaPrice, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
+import { formatPlazaNativePrice, formatPlazaPrice, type PlazaCurrency, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
 import type { PriceAdjustment } from '@/utils/priceRules'
 import { resolveIntervalPrices } from '@/utils/pricing'
 
@@ -51,6 +51,7 @@ export const billingLabels = {
   video: 'modelPlaza.table.perSecond',
   per_request: 'modelPlaza.table.perRequest',
   expression: 'modelPlaza.catalog.rulePricing',
+  task: 'modelPlaza.taskPricing.title',
   unknown: 'modelPlaza.detail.noPricing'
 }
 
@@ -68,7 +69,7 @@ export const tokenPriceColumns = [
 // Match the channel price editor. A resolved OpenAI interval may also
 // contain an inherited 1h price, which is not a separate OpenAI write tier.
 export function catalogCacheWrites(
-  platform: string, pricing: PlazaModel['pricing'] | UserPricingInterval, rates?: PlazaModel['token_rates']
+  platform: string, pricing: Pick<UserPricingInterval, 'cache_write_price' | 'cache_write_1h_price' | 'cache_write_12h_price'> | null, rates?: PlazaModel['token_rates']
 ) {
   // Explicit catalog rates can describe any combination of durations, including none.
   if (rates) {
@@ -89,10 +90,11 @@ export function catalogCacheWrites(
   return writes.length ? writes : [{ duration: '', price: null }]
 }
 
-export function offerMode({ model }: PlazaOffer): BillingMode | 'expression' | 'unknown' {
+export function offerMode({ model }: PlazaOffer): BillingMode | 'expression' | 'task' | 'unknown' {
   if (model.tariff_mode === 'expression') return 'expression'
   const mode = model.pricing?.billing_mode
-  return mode === 'token' || mode === 'image' || mode === 'video' || mode === 'per_request' ? mode : 'unknown'
+  if (mode === 'token' || mode === 'image' || mode === 'video' || mode === 'per_request') return mode
+  return model.task_pricing?.length ? 'task' : 'unknown'
 }
 
 export function offerRate({ group, model }: PlazaOffer): number {
@@ -136,12 +138,13 @@ export function plazaClock(time: string): string {
 
 /** "0.5×", "+$0.01" or both. With a translator the fee says that it is per request. */
 export function adjustmentEffect(
-  rule: PriceAdjustment, display?: PlazaPriceDisplay, t?: (key: string, values: Record<string, unknown>) => string
+  rule: PriceAdjustment, display?: PlazaPriceDisplay, t?: (key: string, values: Record<string, unknown>) => string,
+  rate = 1, native?: PlazaCurrency
 ): string {
   const parts: string[] = []
   if (rule.multiplier != null) parts.push(`${rule.multiplier}×`)
   if (rule.fee != null) {
-    const amount = formatPlazaPrice(rule.fee, 1, 'credit', display)
+    const amount = native ? formatPlazaNativePrice(rule.fee, 1, native) : formatPlazaPrice(rule.fee * rate, 1, 'credit', display)
     parts.push(t ? t('modelPlaza.rules.perRequest', { amount }) : `+${amount}`)
   }
   return parts.join(' ')
@@ -164,19 +167,19 @@ export function summarizeOffer(
 
 // List and detail should attribute measured performance to the same quoted group.
 export function featuredOffer(offers: PlazaOffer[], scale: number, display?: PlazaPriceDisplay) {
-  return offers.find(offer => summarizeOffer(offer, scale, display).length) ?? offers[0]
+  return offers.find(offer => offer.model.expression_pricing || offer.model.task_pricing?.length || summarizeOffer(offer, scale, display).length) ?? offers[0]
 }
 
 // The default card uses the same units and formatting, with a rate of one.
 export function summarizePricing(
-  model: PlazaModel, rate: number, scale: number, display?: PlazaPriceDisplay, tierIndex = 0
+  model: PlazaModel, rate: number, scale: number, display?: PlazaPriceDisplay, tierIndex = 0, native?: PlazaCurrency
 ): CatalogPrice[] {
   const { pricing } = model
   if (!pricing || model.tariff_mode === 'expression') return []
   const unit = pricing.billing_mode === 'token' ? scale : 1
   const line = (price: number | null | undefined, qualifier?: string) =>
     price == null || !Number.isFinite(price) ? [] : [{
-      value: formatPlazaPrice(price * rate, unit, 'credit', display), qualifier
+      value: native ? formatPlazaNativePrice(price, unit, native) : formatPlazaPrice(price * rate, unit, 'credit', display), qualifier
     }]
 
   if (pricing.billing_mode !== 'token') {

@@ -30,7 +30,7 @@
         </div>
         <PlazaFactsLine :facts="row.entry.facts" />
         <div class="mt-auto flex flex-wrap items-center gap-1.5 text-xs">
-          <span class="font-medium text-gray-600 dark:text-dark-200">{{ row.unit || row.billing }}</span>
+          <span v-if="!row.task" class="font-medium text-gray-600 dark:text-dark-200">{{ row.unit || row.billing }}</span>
           <label v-if="row.tiers.length" class="price-control" :title="row.tierHint">
             <span class="shrink-0">{{ t('modelPlaza.catalog.context') }}</span>
             <select v-if="row.tiers.length > 1" data-context-tier :value="row.index"
@@ -53,15 +53,20 @@
       </div>
 
       <div class="price-container min-w-0 space-y-1.5">
-        <p v-if="row.expression" class="text-xs text-gray-600 dark:text-dark-200">{{ t('modelPlaza.catalog.ruleHint') }}</p>
-        <dl v-else class="catalog-period grid gap-x-2 gap-y-1.5" :class="{ 'token-prices': row.token }">
+        <p class="text-xs font-medium text-emerald-800 dark:text-emerald-300">{{ t('modelPlaza.catalog.sitePrice') }}<span v-if="currency"> · {{ currency }}</span></p>
+        <PlazaExpressionRates v-if="row.model.expression_pricing" :pricing="row.model.expression_pricing"
+          :scale="scale" :unit="row.model.price_unit" :price-display="priceDisplay" :rate="row.periods[row.periodIndex].rate" compact />
+        <p v-else-if="row.expression" class="text-xs text-gray-600 dark:text-dark-200">{{ t('modelPlaza.catalog.ruleHint') }}</p>
+        <dl v-else-if="!row.task" class="catalog-period grid gap-x-2 gap-y-1.5" :class="{ 'token-prices': row.token }">
           <div v-for="price in row.periods[row.periodIndex].prices" :key="price.label" class="min-w-0">
             <dt class="text-xs text-gray-500 dark:text-dark-300">{{ t(price.label) }}</dt>
             <dd class="price"><PlazaPriceLines :price="price" /></dd>
           </div>
         </dl>
-        <PlazaRuleBadges :rules="row.rules" :price-display="priceDisplay" />
+        <PlazaRuleBadges :rules="row.rules" :price-display="priceDisplay" :rate="row.periods[row.periodIndex].rate" />
         <p v-if="row.minimum" class="text-xs text-amber-700 dark:text-amber-300">{{ row.minimum }}</p>
+        <PlazaTaskRates v-if="row.model.task_pricing?.length" :prices="row.model.task_pricing" :rate="row.taskRate" :price-display="priceDisplay" compact />
+        <PlazaOfficialRates :model="row.model" :scale="scale" compact />
       </div>
 
       <div class="flex min-w-0 items-center justify-between gap-3 text-xs text-gray-700 dark:text-dark-200">
@@ -105,9 +110,9 @@
       <thead class="bg-gray-50 text-xs text-gray-500 dark:bg-dark-900/60 dark:text-dark-300">
         <tr>
           <th>{{ t('modelPlaza.table.model') }}</th>
-          <th v-if="hasBenchmarks" scope="col" class="min-w-44">{{ t('modelPlaza.facts.bestScores') }}</th>
+          <th v-if="hasBenchmarks" scope="col" class="min-w-32">{{ t('modelPlaza.facts.bestScores') }}</th>
           <th>{{ t('modelPlaza.filters.groupLabel') }}</th>
-          <th>{{ t('modelPlaza.catalog.billing') }}</th>
+          <th>{{ t('modelPlaza.catalog.billing') }}<span v-if="currency" class="block">{{ t('modelPlaza.catalog.sitePrice') }} · {{ currency }}</span></th>
           <th v-for="column in tokenPriceColumns" :key="column.label" scope="col" class="min-w-20 whitespace-nowrap text-right">
             {{ t(column.label) }}
           </th>
@@ -120,7 +125,7 @@
             <td v-if="index === 0" :rowspan="row.periods.length">
               <div class="flex items-center gap-2">
                 <PlazaModelIcon :platform="row.entry.platform" :vendor="row.vendor" :icon="row.profile?.icon" />
-                <div class="w-40 [overflow-wrap:anywhere] 2xl:w-56">
+                <div class="w-36 [overflow-wrap:anywhere] 2xl:w-48">
                   <button type="button" class="text-left font-mono font-semibold hover:underline" @click="emit('open', row.entry)">
                     {{ row.profile?.display_name || row.entry.name }}
                   </button>
@@ -132,6 +137,7 @@
                   <Icon name="copy" size="sm" />
                 </button>
               </div>
+              <PlazaOfficialRates :model="row.model" :scale="scale" compact class="mt-1.5" />
             </td>
             <td v-if="index === 0 && hasBenchmarks" :rowspan="row.periods.length" data-benchmarks>
               <PlazaBenchmarks v-if="row.entry.facts?.scores?.length" :facts="row.entry.facts" layout="table" />
@@ -146,7 +152,8 @@
                 <Icon name="trendingUp" size="xs" class="shrink-0" />
               </button>
               <span v-else>{{ row.group }}</span> <span v-if="row.more">+{{ row.more }}</span>
-              <PlazaRuleBadges class="mt-1.5" :rules="row.rules" :price-display="priceDisplay" />
+              <PlazaRuleBadges class="mt-1.5" :rules="row.rules" :price-display="priceDisplay" :rate="row.periods[0].rate" />
+              <span v-if="!row.task && row.model.task_pricing?.length" class="mt-1 block text-xs text-sky-700 dark:text-sky-300">{{ t('modelPlaza.taskPricing.title') }}</span>
               <select
                 v-if="row.tiers.length > 1" data-context-tier :value="row.index"
                 :aria-label="t('modelPlaza.catalog.context')" :title="row.tierHint"
@@ -166,15 +173,20 @@
               </template>
               <p v-if="period.label" class="text-xs text-primary-700 dark:text-primary-300">{{ period.label }}</p>
             </td>
-            <td v-if="row.expression" :colspan="tokenPriceColumns.length" class="text-xs text-gray-500 dark:text-dark-200">{{ t('modelPlaza.catalog.ruleHint') }}</td>
+            <td v-if="row.expression" :colspan="tokenPriceColumns.length" class="text-xs text-gray-500 dark:text-dark-200">
+              <PlazaExpressionRates v-if="row.model.expression_pricing" :pricing="row.model.expression_pricing"
+                :scale="scale" :unit="row.model.price_unit" :price-display="priceDisplay" :rate="period.rate" compact />
+              <span v-else>{{ t('modelPlaza.catalog.ruleHint') }}</span>
+            </td>
             <template v-else-if="row.token">
               <td v-for="price in period.prices" :key="price.label" class="price text-right"><PlazaPriceLines :price="price" /></td>
             </template>
             <td v-else :colspan="tokenPriceColumns.length" class="price">
-              <PlazaPriceLines :price="period.prices[0]" />
+              <PlazaTaskRates v-if="row.task" :prices="row.model.task_pricing!" :rate="row.taskRate" :price-display="priceDisplay" compact />
+              <PlazaPriceLines v-else :price="period.prices[0]" />
             </td>
             <td v-if="index === 0" :rowspan="row.periods.length">
-              <button type="button" class="whitespace-nowrap text-primary-700 hover:underline dark:text-primary-300" @click="emit('open', row.entry)">
+              <button type="button" class="text-left text-primary-700 hover:underline dark:text-primary-300" @click="emit('open', row.entry)">
                 {{ t(row.more ? 'modelPlaza.catalog.compare' : 'modelPlaza.catalog.details') }}
               </button>
             </td>
@@ -192,13 +204,16 @@ import Icon from '@/components/icons/Icon.vue'
 import PlazaModelIcon from './PlazaModelIcon.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { platformLabel } from '@/utils/platformColors'
-import { formatPlazaPrice, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
+import { formatPlazaPrice, plazaCustomerCurrency, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
 import PlazaBenchmarks from './PlazaBenchmarks.vue'
 import PlazaFactsLine from './PlazaFactsLine.vue'
+import PlazaOfficialRates from './PlazaOfficialRates.vue'
+import PlazaExpressionRates from './PlazaExpressionRates.vue'
+import PlazaTaskRates from './PlazaTaskRates.vue'
 import PlazaPriceLines from './PlazaPriceLines.vue'
 import PlazaRuleBadges from './PlazaRuleBadges.vue'
 import {
-  billingLabel, featuredOffer, offerMode, plazaClock, summarizeOffer, tierLabel, tokenIntervals,
+  billingLabel, featuredOffer, offerMode, offerRate, plazaClock, summarizeOffer, tierLabel, tokenIntervals,
   tokenPriceColumns, type CatalogEntry
 } from './plazaCatalog'
 
@@ -216,10 +231,11 @@ const { copyToClipboard } = useClipboard()
 
 const chosen = ref<Record<string, number>>({})
 const chosenPeriod = ref<Record<string, number>>({})
+const scale = computed(() => props.unit === '1K' ? 1_000 : 1_000_000)
+const currency = computed(() => plazaCustomerCurrency(props.priceDisplay))
 const hasBenchmarks = computed(() => props.showScores && props.entries.some(item => item.facts?.scores?.length))
 const rows = computed(() => props.entries.map(entry => {
-  const scale = props.unit === '1K' ? 1_000 : 1_000_000
-  const offer = featuredOffer(entry.offers, scale, props.priceDisplay)
+  const offer = featuredOffer(entry.offers, scale.value, props.priceDisplay)
   const { model, group } = offer
   const mode = offerMode(offer)
   const key = JSON.stringify([entry.key, group.id])
@@ -228,11 +244,12 @@ const rows = computed(() => props.entries.map(entry => {
   const schedule = mode === 'token' || model.tariff_mode === 'per_request' || mode === 'expression'
     ? model.time_pricing : undefined
   const periods = [undefined, ...(schedule?.periods ?? [])].map(period => {
-    const prices = summarizeOffer(offer, scale, props.priceDisplay, index, period)
+    const prices = summarizeOffer(offer, scale.value, props.priceDisplay, index, period)
     const label = period
       ? t('modelPlaza.catalog.timeRange', { start: plazaClock(period.start_time), end: plazaClock(period.end_time) })
       : schedule?.periods?.length ? t('modelPlaza.catalog.normal') : ''
     return {
+      rate: offerRate(offer) * (period?.multiplier ?? 1),
       label: period && mode === 'expression' ? label + ' · ' + period.multiplier + '×' : label,
       priced: prices.length > 0,
       prices: mode === 'token' && !prices.length
@@ -242,7 +259,7 @@ const rows = computed(() => props.entries.map(entry => {
   const periodIndex = chosenPeriod.value[key] < periods.length ? chosenPeriod.value[key] : 0
   const minimum = model.pricing?.image_minimum_charge
   return {
-    entry, key, tiers, index, periods, profile: model.profile, vendor: entry.vendor, stats: model.stats, expression: mode === 'expression',
+    entry, key, model, tiers, index, periods, profile: model.profile, vendor: entry.vendor, stats: model.stats, expression: mode === 'expression',
     rules: model.price_rules,
     periodIndex,
     tierHint: t(model.long_context_basis === 'marginal' ? 'modelPlaza.table.tierHintMarginal' : 'modelPlaza.table.tierHint'),
@@ -250,10 +267,12 @@ const rows = computed(() => props.entries.map(entry => {
       ? t('modelPlaza.table.timePricingWeekdays') + ' · ' + schedule.timezone : schedule?.timezone,
     group: group.name,
     groupId: group.id,
+    taskRate: group.user_rate_multiplier ?? group.rate_multiplier,
     more: entry.offers.length - 1,
     token: mode === 'token',
+    task: mode === 'task',
     billing: t(billingLabel(mode, model)),
-    unit: mode === 'expression' ? '' : !periods[0].priced ? t('modelPlaza.detail.noPricing') : mode === 'token'
+    unit: mode === 'expression' || mode === 'task' ? '' : !periods[0].priced ? t('modelPlaza.detail.noPricing') : mode === 'token'
       ? t('modelPlaza.catalog.tokenUnit', { unit: props.unit }) : '',
     minimum: mode === 'token' && minimum != null && minimum > 0
       ? t('modelPlaza.currency.minimumCharge', { amount: formatPlazaPrice(minimum, 1, 'credit', props.priceDisplay) })

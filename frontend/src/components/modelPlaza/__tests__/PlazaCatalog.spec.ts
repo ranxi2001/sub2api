@@ -636,10 +636,13 @@ describe('Model Plaza V2', () => {
     await wrapper.get('[data-model-card] button[aria-label^="查看"]').trigger('click')
     expect(wrapper.get('[role=dialog]').text()).toContain('$4.00')
     expect(wrapper.get('[role=dialog] [data-plaza-default]').text()).toContain(zh.modelPlaza.catalog.defaultUnavailable)
-    expect(wrapper.get('[role=dialog] [data-plaza-offer]').text()).toContain('Group 1')
+    const offer = wrapper.get('[role=dialog] [data-plaza-offer]')
+    expect(offer.text()).toContain('Group 1')
+    expect(offer.text()).not.toContain('$123.00')
     expect(wrapper.find('[data-base-price-multipliers]').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('官方')
-    expect(wrapper.text()).not.toContain('$123.00')
+    const original = wrapper.get('[role=dialog] [data-plaza-official]')
+    expect(original.text()).toContain(zh.modelPlaza.catalog.officialNative)
+    expect(original.text()).toContain('$123.00')
   })
 
   it('supports English, copy, search, both layouts and matching 1K prices in details', async () => {

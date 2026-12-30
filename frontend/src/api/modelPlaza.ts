@@ -8,6 +8,8 @@ import type { PriceAdjustment, PriceRules } from '@/utils/priceRules'
 import { apiClient } from './client'
 import type { ModelPlazaMode } from '@/types'
 import type { UserPricingInterval, UserSupportedModelPricing } from './channels'
+import type { PlazaCurrency } from '@/utils/plazaCurrency'
+import type { TaskPriceField, TaskPriceValue } from './admin/taskPrices'
 
 /** 官方参考价（per token，与计费目录同源；字段缺失 = 目录未覆盖）。 */
 export interface PlazaOfficialPricing {
@@ -107,6 +109,36 @@ export interface PlazaPriceRules extends PriceRules {
   })[]
 }
 
+type PlazaExpressionPredicate =
+  | { all: PlazaExpressionPredicate[] }
+  | { any: PlazaExpressionPredicate[] }
+  | { not: PlazaExpressionPredicate }
+  | { kind: 'clock' | 'context'; metric: string; timezone?: string; operator: string; value: number }
+
+export interface PlazaExpressionTier {
+  name: string
+  when?: PlazaExpressionPredicate[]
+  prices: Record<string, number>
+  fixed_fee?: number
+  active?: boolean
+}
+
+export interface PlazaExpressionPricing {
+  observed_at?: string
+  tiers?: PlazaExpressionTier[]
+  remaining?: boolean
+}
+
+export interface PlazaTaskPricing {
+  name: string
+  currency: PlazaCurrency
+  expression: string
+  fields: Pick<TaskPriceField, 'key' | 'type' | 'unit' | 'unit_label' | 'values' | 'default'>[]
+  estimate?: { amount: number; tier?: string; facts?: Record<string, TaskPriceValue> }
+  /** One unit of the original amount in the settlement currency. */
+  settlement_rate?: number
+}
+
 export interface PlazaModel {
   /** Preferred API first. Missing on an older backend. */
   apis?: PlazaAPI[]
@@ -120,6 +152,10 @@ export interface PlazaModel {
   /** What a price per request pays for, when it is not one request. */
   price_unit?: 'second'|'minute'|'image'|'video'|'character'|'other'
   price_rules?: PlazaPriceRules
+  default_price_rules?: PlazaPriceRules
+  expression_pricing?: PlazaExpressionPricing
+  default_expression_pricing?: PlazaExpressionPricing
+  task_pricing?: PlazaTaskPricing[]
   name: string
   platform: string
   /** 实收口径的展示定价：档位可提供绝对单价或相对基础价倍率；均为标准时段价。 */
@@ -127,6 +163,9 @@ export interface PlazaModel {
   official_pricing: PlazaOfficialPricing | null
   /** V2 同名模型的全局默认价，不含分组、渠道或个人定价。 */
   default_pricing?: UserSupportedModelPricing | null
+  /** The original currency of the model catalog, before billing FX. */
+  default_price_currency?: PlazaCurrency
+  default_price_unit?: PlazaModel['price_unit']
   default_long_context_basis?: PlazaLongContextBasis
   /** 仅多档模型返回。 */
   long_context_basis?: PlazaLongContextBasis
@@ -174,6 +213,8 @@ export interface PlazaCurrencySettings {
 }
 
 export interface ModelPlazaResponse {
+  /** Rates used for billing. Published customer rates already use this currency. */
+  billing_settlement?: PlazaBillingSettlement
   /** Returned with the prices so a cached site setting cannot select the wrong layout. */
   mode?: ModelPlazaMode
   performance_enabled?: boolean
@@ -189,6 +230,11 @@ export interface ModelPlazaResponse {
   score_source?: ModelScoreSource
   /** Models by requests in the last 24 hours, most first. The numbers are not disclosed. */
   popular?: { platform: string; name: string }[]
+}
+
+export interface PlazaBillingSettlement {
+  currency: PlazaCurrency
+  usd_to_cny_rate: number
 }
 
 /** 获取模型广场数据。开关未启用时后端返回 404。 */
