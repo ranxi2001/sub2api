@@ -671,7 +671,11 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	}
 
 	captureGatewayProcurementCost(usageLog, account)
-	simpleModeKeyRateLimitOnly := !heldCustomTask && simpleModeKeyRateLimitBillingEnabled(s.cfg, apiKey)
+	simpleModeKeyRateLimitOnly := simpleModeKeyRateLimitBillingEnabled(s.cfg, apiKey)
+	// A reserved request must close through the wallet even after a mode change.
+	if heldCustomTask {
+		simpleModeKeyRateLimitOnly = false
+	}
 	if !heldCustomTask && s.cfg != nil && s.cfg.RunMode == config.RunModeSimple && !simpleModeKeyRateLimitOnly {
 		writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.openai_gateway")
 		logger.LegacyPrintf("service.openai_gateway", "[SIMPLE MODE] Usage recorded (not billed): user=%d, tokens=%d", usageLog.UserID, usageLog.TotalTokens())
