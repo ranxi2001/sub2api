@@ -3,6 +3,18 @@ import { describe, expect, it } from 'vitest'
 import OpsSideTabs from '../OpsSideTabs.vue'
 
 describe('OpsSideTabs', () => {
+  it.each([
+    { props: {}, id: 'ops-tab-costs', panel: 'ops-panel-costs' },
+    { props: { idPrefix: 'lb' }, id: 'lb-tab-costs', panel: 'lb-panel-costs' },
+  ])('links $id to $panel', ({ props, id, panel }) => {
+    const wrapper = mount(OpsSideTabs, {
+      props: { ...props, modelValue: 'costs', items: [{ key: 'costs', label: 'Costs' }] },
+    })
+    const tab = wrapper.get('[role="tab"]')
+    expect(tab.attributes('id')).toBe(id)
+    expect(tab.attributes('aria-controls')).toBe(panel)
+  })
+
   it('renders items and positive badges and emits the selected key', async () => {
     const wrapper = mount(OpsSideTabs, {
       props: {

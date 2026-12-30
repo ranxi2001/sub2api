@@ -4,11 +4,11 @@
       <nav :aria-label="ariaLabel" role="tablist" class="flex gap-1 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">
         <button
           v-for="item in items"
-          :id="`lb-tab-${item.key}`"
+          :id="`${idPrefix}-tab-${item.key}`"
           :key="item.key"
           type="button"
           role="tab"
-          :aria-controls="`lb-panel-${item.key}`"
+          :aria-controls="`${idPrefix}-panel-${item.key}`"
           class="flex min-h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-2.5 text-left text-sm transition-colors hover:bg-gray-100 dark:hover:bg-dark-800 lg:w-full"
           :class="modelValue === item.key ? 'bg-primary-50 font-medium text-primary-700 dark:bg-primary-950/40 dark:text-primary-300' : 'text-gray-600 dark:text-gray-300'"
           :aria-current="modelValue === item.key ? 'page' : undefined"
@@ -28,11 +28,12 @@
 <script setup lang="ts">
 import Icon from '@/components/icons/Icon.vue'
 
-defineProps<{
+withDefaults(defineProps<{
   items: { key: string; label: string; icon?: InstanceType<typeof Icon>['$props']['name']; badge?: number }[]
   modelValue: string
   ariaLabel?: string
-}>()
+  idPrefix?: string
+}>(), { idPrefix: 'ops' })
 
 defineEmits<{ 'update:modelValue': [key: string] }>()
 </script>

@@ -16,7 +16,7 @@
         <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <div v-for="card in summary" :key="card.label" class="card p-4"><p class="text-xs text-gray-500">{{ card.label }}</p><p class="mt-2 text-2xl font-semibold tabular-nums">{{ card.value }}</p></div>
         </div>
-        <OpsSideTabs v-model="tab" :items="sideTabItems" :aria-label="t('loadBalancer.title')">
+        <OpsSideTabs v-model="tab" id-prefix="lb" :items="sideTabItems" :aria-label="t('loadBalancer.title')">
         <section v-if="activeDrain?.drain_progress && ['tasks', 'upgrades', 'routing'].includes(tab)" class="card space-y-3 border-l-4 border-amber-500 p-5 text-sm" data-testid="drain-progress">
           <div class="flex flex-wrap items-center gap-2">
             <h2 class="font-semibold">{{ t('loadBalancer.drainProgress', { node: nodeName(activeDrain.drain_progress.node_id) }) }}</h2>
