@@ -49,9 +49,9 @@ type LotteryDrawsPage struct {
 	PageSize int           `json:"page_size"`
 }
 
-const lotteryMaxDrawCount = 10
+const lotteryMaxDrawCount = 100
 
-const lotteryDrawUsage = "用法：抽奖 [次数]，次数为 1–10；不填默认抽 1 次。"
+const lotteryDrawUsage = "用法：抽奖 [次数]，次数为 1–100；不填默认抽 1 次。"
 
 func lotteryDrawCount(arg string) (int, bool) {
 	if arg == "" {
