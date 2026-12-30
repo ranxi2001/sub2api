@@ -657,6 +657,9 @@ func (s *Service) sendFormattedWithKeyboard(ctx context.Context, c Config, j Job
 		body["msg_type"] = 7
 		body["media"] = map[string]string{"file_info": v.FileInfo}
 	} else {
+		if j.EventType != directMessageCreate {
+			text = cleanGroupReplyBody(text)
+		}
 		prefix := ""
 		if (j.EventType == groupMessageCreate || j.EventType == interactionCreate) && j.MemberID != "" && !j.SuppressMention {
 			prefix = `<qqbot-at-user id="` + html.EscapeString(j.MemberID) + `" />` + "\n"
@@ -665,6 +668,9 @@ func (s *Service) sendFormattedWithKeyboard(ctx context.Context, c Config, j Job
 		// GROUP_AT_MESSAGE_CREATE already has QQ's automatic mention.
 		// Store exactly the delivered body, without our mention prefix.
 		budget := 1800 - len([]rune(prefix))
+		if keyboard == nil && (j.Kind == "chat" || j.Kind == "ambient_chat") {
+			budget = 1800
+		}
 		deliveredText = text
 		if len([]rune(text)) > budget {
 			// limitText appends an ellipsis, which also counts toward QQ's limit.
@@ -673,7 +679,7 @@ func (s *Service) sendFormattedWithKeyboard(ctx context.Context, c Config, j Job
 		// Some PC QQ clients concatenate Markdown and its plain-text fallback.
 		if keyboard == nil && (j.Kind == "chat" || j.Kind == "ambient_chat") {
 			body["msg_type"] = 0
-			body["content"] = prefix + deliveredText
+			body["content"] = deliveredText
 		} else {
 			body["msg_type"] = 2
 			body["markdown"] = map[string]string{"content": prefix + deliveredText}

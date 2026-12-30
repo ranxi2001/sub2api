@@ -60,13 +60,36 @@ func replyPlainLabel(text string) string {
 	return replyLabelEscapes.Replace(strings.Join(strings.Fields(text), " "))
 }
 
+var (
+	replyUserMention     = regexp.MustCompile(`(?i)</?qqbot-at-user(?:\s[^<>]*)?/?>`)
+	replyExtraBlankLines = regexp.MustCompile(`\r?\n(?:[ \t]*\r?\n){2,}`)
+)
+
+// Only the sender may supply a mention. A chunk can start inside a code
+// fence, so even example tags in the body are removed.
+func cleanGroupReplyBody(text string) string {
+	if !strings.Contains(text, "<") {
+		return text
+	}
+	clean := replyUserMention.ReplaceAllString(text, "")
+	if clean == text {
+		return text
+	}
+	clean = strings.TrimSpace(clean)
+	if clean == "" {
+		return "暂无内容。"
+	}
+	return replyExtraBlankLines.ReplaceAllString(clean, "\n\n")
+}
+
 // QQ allows five passive messages per incoming message. Split the reply within
 // the remaining slots, accounting for any messages already sent.
 func splitReply(text string, maxChunks int) []string {
 	if maxChunks <= 0 {
 		return nil
 	}
-	r := []rune(text)
+	// A tag split across messages cannot be recognized at delivery time.
+	r := []rune(cleanGroupReplyBody(text))
 	const width = 1500
 	if len(r) > width*maxChunks {
 		r = append(r[:width*maxChunks-50], []rune("\n（内容过长，已截断。）")...)

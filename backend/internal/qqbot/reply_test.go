@@ -74,15 +74,17 @@ func (r qqTestReply) text() string {
 func TestChatReplyWireFormat(t *testing.T) {
 	const mention = "<qqbot-at-user id=\"member\" />\n"
 	for _, tc := range []struct {
-		name, kind, event string
-		keyboard          *messageKeyboard
-		wantType          int
-		wantText          string
+		name, kind, event, input string
+		keyboard                 *messageKeyboard
+		wantType                 int
+		wantText                 string
+		wantMention              bool
 	}{
-		{"chat chunk", "chat", groupMessageCreate, nil, 0, mention + "正文"},
-		{"ambient chunk", "ambient_chat", groupAtMessageCreate, nil, 0, "正文"},
-		{"keyboard", "chat", interactionCreate, &messageKeyboard{}, 2, mention + "正文"},
-		{"command", "help", groupMessageCreate, nil, 2, mention + "正文"},
+		{name: "chat chunk", input: ` <qqbot-at-user id="other" /> 正<qqbot-at-user/>文 `, kind: "chat", event: groupMessageCreate, wantType: 0, wantText: "正文"},
+		{name: "ambient chunk", input: "正文\n\n <qqbot-at-user>\n\n1 < 2", kind: "ambient_chat", event: groupMessageCreate, wantType: 0, wantText: "正文\n\n1 < 2"},
+		{name: "keyboard", input: mention + "正文", kind: "chat", event: interactionCreate, keyboard: &messageKeyboard{}, wantType: 2, wantText: mention + "正文", wantMention: true},
+		{name: "command", input: `正<qqbot-at-user id="bad"/>文`, kind: "help", event: groupMessageCreate, wantType: 2, wantText: mention + "正文", wantMention: true},
+		{name: "code example", input: "```html\n<p><qqbot-at-user /></p>\n```", kind: "help", event: groupMessageCreate, wantType: 2, wantText: mention + "```html\n<p></p>\n```", wantMention: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			replies := make(chan qqTestReply, 1)
@@ -107,10 +109,16 @@ func TestChatReplyWireFormat(t *testing.T) {
 				GroupID: "group", MemberID: "member", MessageID: "incoming", ReplyReference: "quoted",
 			}
 			c = expectRepairDelivery(t, s, c, 1)
-			require.NoError(t, s.sendFormattedWithKeyboard(context.Background(), c, j, "正文", nil, 3, tc.keyboard))
+			require.NoError(t, s.sendFormattedWithKeyboard(context.Background(), c, j, tc.input, nil, 3, tc.keyboard))
 			reply := <-replies
 			require.Equal(t, tc.wantType, reply.MsgType)
 			require.Equal(t, tc.wantText, reply.text())
+			if tc.wantType == 0 {
+				require.NotContains(t, reply.Content, "qqbot-at-user")
+				require.True(t, strings.HasPrefix(reply.Content, "正文"))
+			} else if tc.wantMention {
+				require.Contains(t, reply.Markdown.Content, "qqbot-at-user")
+			}
 			require.Equal(t, tc.keyboard, reply.Keyboard)
 			require.Equal(t, 3, reply.Sequence)
 			require.Equal(t, "quoted", reply.Reference["message_id"])
@@ -129,4 +137,10 @@ func TestChatReplyWireFormat(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSplitReplyRemovesMentionsBeforeChunking(t *testing.T) {
+	start := strings.Repeat("中", 1499)
+	require.Equal(t, []string{start + "文"}, splitReply(start+`<qqbot-at-user id="other" />文`, 1))
+	require.Equal(t, []string{"暂无内容。"}, splitReply(" <qqbot-at-user /> ", 1))
 }
