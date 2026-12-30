@@ -1,6 +1,6 @@
 <template>
-  <div ref="root" class="relative" @keydown.esc="closeAndFocus">
-    <button ref="trigger" type="button" class="btn-ghost btn-icon" :aria-label="label" :title="label" :aria-expanded="open" aria-controls="customer-theme-picker" @click="toggle">
+  <div ref="root" :class="hideTrigger ? 'contents' : 'relative'" @keydown.esc="closeAndFocus">
+    <button v-if="!hideTrigger" ref="trigger" type="button" class="btn-ghost btn-icon" :aria-label="label" :title="label" :aria-expanded="open" aria-controls="customer-theme-picker" @click="toggle">
       <Icon name="sun" size="md" />
     </button>
     <div v-if="open" id="customer-theme-picker" class="fixed right-2 top-16 z-50 mt-2 w-72 sm:absolute sm:right-0 sm:top-full max-w-[calc(100vw-1rem)] rounded-xl border border-gray-200 bg-white p-4 shadow-xl dark:border-dark-700 dark:bg-dark-900">
@@ -41,6 +41,7 @@ import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { THEME_PRESETS, useSiteColorMode, useSiteTheme } from '@/composables/useSiteTheme'
 import { paletteHex } from '@/theme/palettes'
+const props = withDefaults(defineProps<{ hideTrigger?: boolean }>(), { hideTrigger: false })
 const { locale } = useI18n()
 const zh = computed(() => locale.value.startsWith('zh'))
 const label = computed(() => zh.value ? '外观与主题' : 'Appearance and themes')
@@ -51,12 +52,18 @@ const root = ref<HTMLElement | null>(null)
 const trigger = ref<HTMLButtonElement | null>(null)
 const modes = [{ id: 'light', zh: '浅色', en: 'Light' }, { id: 'dark', zh: '深色', en: 'Dark' }, { id: 'system', zh: '系统', en: 'System' }] as const
 const swatch = (item: typeof THEME_PRESETS[number]) => paletteHex(item.primary === 'black' ? 'neutral' : item.primary, 600)
+async function openPicker() {
+  open.value = true
+  await nextTick()
+  root.value?.querySelector<HTMLInputElement>('input:checked')?.focus()
+}
 async function toggle() {
   open.value = !open.value
   if (open.value) { await nextTick(); root.value?.querySelector<HTMLInputElement>('input:checked')?.focus() }
 }
-function closeAndFocus() { open.value = false; trigger.value?.focus() }
-function outside(event: PointerEvent) { if (!root.value?.contains(event.target as Node)) open.value = false }
+function closeAndFocus() { open.value = false; if (!props.hideTrigger) trigger.value?.focus() }
+function outside(event: PointerEvent) { if (open.value && !root.value?.contains(event.target as Node)) open.value = false }
 onMounted(() => document.addEventListener('pointerdown', outside))
 onBeforeUnmount(() => document.removeEventListener('pointerdown', outside))
+defineExpose({ openPicker, toggle })
 </script>

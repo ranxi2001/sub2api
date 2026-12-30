@@ -1,7 +1,8 @@
 <template>
-  <div v-if="subscriptionFeatureEnabled && hasActiveSubscriptions" class="relative" ref="containerRef">
+  <div v-if="subscriptionFeatureEnabled && hasActiveSubscriptions" :class="hideTrigger ? 'contents' : 'relative'" ref="containerRef">
     <!-- Mini Progress Display -->
     <button
+      v-if="!hideTrigger"
       @click="toggleTooltip"
       class="flex cursor-pointer items-center gap-2 rounded-xl bg-purple-50 px-3 py-1.5 transition-colors hover:bg-purple-100 dark:bg-purple-900/20 dark:hover:bg-purple-900/30"
       :title="t('subscriptionProgress.viewDetails')"
@@ -27,7 +28,7 @@
     <transition name="dropdown">
       <div
         v-if="tooltipOpen"
-        class="absolute right-0 z-50 mt-2 w-[340px] overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-dark-700 dark:bg-dark-800"
+        class="fixed right-2 top-16 z-50 mt-2 w-[340px] max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-dark-700 dark:bg-dark-800 sm:absolute sm:right-0 sm:top-full"
       >
         <div class="border-b border-gray-100 p-3 dark:border-dark-700">
           <h3 class="text-sm font-semibold text-gray-900 dark:text-white">
@@ -178,13 +179,26 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { useSubscriptionStore } from '@/stores'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import type { UserSubscription } from '@/types'
 import { getExpirationDateRelation } from '@/utils/subscriptionQuota'
+
+withDefaults(
+  defineProps<{
+    hideTrigger?: boolean
+  }>(),
+  {
+    hideTrigger: false,
+  }
+)
+
+const emit = defineEmits<{
+  'active-change': [count: number]
+}>()
 
 const { t } = useI18n()
 
@@ -287,15 +301,29 @@ function toggleTooltip() {
   tooltipOpen.value = !tooltipOpen.value
 }
 
+function openTooltip() {
+  tooltipOpen.value = true
+}
+
 function closeTooltip() {
   tooltipOpen.value = false
 }
 
+watch(
+  [subscriptionFeatureEnabled, () => activeSubscriptions.value.length],
+  ([enabled, count]) => {
+    emit('active-change', enabled ? count : 0)
+  },
+  { immediate: true }
+)
+
 function handleClickOutside(event: MouseEvent) {
-  if (containerRef.value && !containerRef.value.contains(event.target as Node)) {
+  if (tooltipOpen.value && containerRef.value && !containerRef.value.contains(event.target as Node)) {
     closeTooltip()
   }
 }
+
+defineExpose({ openTooltip, toggleTooltip, closeTooltip })
 
 onMounted(() => {
   document.addEventListener('click', handleClickOutside)
