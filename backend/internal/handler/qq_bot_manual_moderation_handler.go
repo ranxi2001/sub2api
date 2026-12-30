@@ -6,6 +6,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/qqbot"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/gin-gonic/gin"
 )
 
@@ -19,6 +20,12 @@ func (h *QQBotHandler) ManualModeration(c *gin.Context) {
 		response.BadRequest(c, "手动处置请求格式不正确")
 		return
 	}
+	subject, ok := middleware.GetAuthSubjectFromContext(c)
+	if !ok || subject.UserID <= 0 {
+		response.Forbidden(c, "缺少管理员身份")
+		return
+	}
+	req.ActorID = subject.UserID
 	result, err := h.bot.ManualModeration(c.Request.Context(), req)
 	if err != nil {
 		switch {

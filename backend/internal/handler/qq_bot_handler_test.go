@@ -309,3 +309,26 @@ func TestQQBotEmailBindingPreviewWithoutLoginAndNoTokenEcho(t *testing.T) {
 	require.Equal(t, 400, w.Code)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestQQBotUnmuteRequiresAuthenticatedAdminAndMember(t *testing.T) {
+	for _, tc := range []struct {
+		role   string
+		userID int64
+		status int
+	}{
+		{"user", 42, http.StatusForbidden},
+		{"admin", 0, http.StatusForbidden},
+		{"admin", 42, http.StatusBadRequest},
+	} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Set(string(middleware.ContextKeyUserRole), tc.role)
+		if tc.userID != 0 {
+			c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: tc.userID})
+		}
+		c.Request = httptest.NewRequest(http.MethodPost, "/moderation/actions", strings.NewReader(`{"app_id":"app","group_id":"group","action":"unmute","reason":"误判","actor_id":99}`))
+		h := NewQQBotHandler(qqbot.New(nil, qqTestEncryptor{}, true, nil))
+		h.ManualModeration(c)
+		require.Equal(t, tc.status, w.Code)
+	}
+}
