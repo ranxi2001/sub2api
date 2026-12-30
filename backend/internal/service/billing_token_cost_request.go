@@ -43,7 +43,7 @@ func (s *BillingService) CalculateTokenCostForRequest(req TokenCostRequest) (*Co
 		input.Resolver = nil
 		return s.CalculateCostUnified(input)
 	}
-	return s.CalculateCost(req.Model, req.Tokens, req.RateMultiplier)
+	return s.CalculateCostUnified(CostInput{Ctx: req.Ctx, Model: req.Model, Tokens: req.Tokens, RateMultiplier: req.RateMultiplier})
 }
 
 func (s *BillingService) tokenCostInput(req TokenCostRequest, resolved *ResolvedPricing) CostInput {

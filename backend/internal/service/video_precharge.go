@@ -38,7 +38,7 @@ func (s *OpenAIGatewayService) QuoteVideo(ctx context.Context, task VideoTask, k
 		return nil, ErrBillingServiceUnavailable
 	}
 	key = s.apiKeyWithFreshGroupMediaPricing(ctx, key)
-	ctx = usagePricingContext(ctx, key, platform)
+	ctx = usagePricingContext(s.billingService.WithBillingSettlement(ctx), key, platform)
 	if key.AgentPricing != nil {
 		ctx = WithAgentBillingTerms(ctx, key.AgentPricing)
 	}
@@ -82,7 +82,7 @@ func (s *OpenAIGatewayService) QuoteVideo(ctx context.Context, task VideoTask, k
 			usage.AgentPricing = key.AgentPricing
 		}
 	}
-	captureGatewayProcurementCost(&usage, account)
+	captureGatewayProcurementCost(&usage, account, s.billingService.BillingSettlement(ctx).Currency)
 	p := &postUsageBillingParams{Cost: cost, User: key.User, APIKey: key, Account: account, Subscription: sub, IsSubscriptionBill: usage.SubscriptionID != nil,
 		RequestPayloadHash: HashUsageRequestPayload([]byte(task.TaskID)), AccountRateMultiplier: acctRate, APIKeyService: keys, Platform: platform}
 	if err := prepareAgentUsageBilling(ctx, request, &usage, p, s.billingDeps()); err != nil {
@@ -120,7 +120,8 @@ func (s *OpenAIGatewayService) videoAdmissionCost(ctx context.Context, key *APIK
 		}
 	} else if unit == nil && tier != "4k" {
 		if fallback, ok := getDefaultGrokImagineVideoPrice(model, tier); ok {
-			unit = &fallback
+			settled := s.billingService.SettlePrice(ctx, fallback, "USD")
+			unit = &settled
 		}
 	}
 	if unit == nil || *unit < 0 {

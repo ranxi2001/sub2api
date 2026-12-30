@@ -72,12 +72,16 @@ func (h *ChannelHandler) QuotePriceCatalog(c *gin.Context) {
 	if _, ok := catalogInput(c, &req); !ok {
 		return
 	}
-	result, err := service.QuoteCatalogPrice(req)
+	if req.Currency == "" {
+		if current := h.pricingService.GetIdentifiedModelPricing(req.Model); current != nil {
+			req.Currency = current.OriginalCurrency()
+		} else if h.billingService != nil {
+			req.Currency = h.billingService.CatalogPriceCurrency(req.Model)
+		}
+	}
+	result, err := h.billingService.QuoteCatalogPrice(c.Request.Context(), req)
 	if response.ErrorFrom(c, err) {
 		return
-	}
-	if current := h.pricingService.GetIdentifiedModelPricing(req.Model); current != nil && current.UsesDomesticLedger() {
-		result.Currency = "CNY"
 	}
 	response.Success(c, result)
 }

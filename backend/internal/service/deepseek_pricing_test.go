@@ -517,7 +517,7 @@ func TestDeepseekOverrideFileTokenPrices(t *testing.T) {
 					want := 1000*slot.want.input + 500*slot.want.output + 2000*slot.want.cacheRead
 					require.InDelta(t, want, cost.TotalCost, 1e-12)
 					require.InDelta(t, want*1.25, cost.ActualCost, 1e-12)
-					stats := tryModelFilePricing(billing, tc.model, tokens, "", slot.at, false)
+					stats := tryModelFilePricing(t.Context(), billing, tc.model, tokens, "", slot.at, false)
 					require.NotNil(t, stats)
 					require.InDelta(t, want, *stats, 1e-12, "account statistics use the same override rates")
 				})

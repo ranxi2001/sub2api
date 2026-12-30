@@ -219,6 +219,12 @@ func (t *CatalogTariff) compile() *catalogRule {
 
 func manualCatalogCard(before catalogCard, edit CatalogEdit) (catalogCard, error) {
 	c := before
+	if edit.Currency != "" {
+		c.Currency = catalogCurrencyInput(edit.Currency)
+		if c.Currency != "USD" && c.Currency != "CNY" {
+			return c, invalidCatalog("Select USD or CNY as the original price currency.")
+		}
+	}
 	if (edit.Profile != nil && edit.ClearProfile) || (edit.Tariff != nil && edit.ClearTariff) {
 		return c, invalidCatalog("Cannot clear and replace the same setting.")
 	}
@@ -431,10 +437,12 @@ type CatalogQuoteInput struct {
 	Compare bool `json:"compare"`
 }
 type CatalogQuote struct {
-	Storage  float64 `json:"storage"`
-	Amount   float64 `json:"amount"`
-	Base     float64 `json:"base"`
-	Currency string  `json:"currency"`
+	Storage        float64 `json:"storage"`
+	Amount         float64 `json:"amount"`
+	Base           float64 `json:"base"`
+	Currency       string  `json:"currency"`
+	SourceAmount   float64 `json:"source_amount"`
+	SourceCurrency string  `json:"source_currency"`
 	// How the amount came about: the matching rules by name and, for visual
 	// rules, each step.
 	Matched []string           `json:"matched,omitempty"`
@@ -524,7 +532,9 @@ func QuoteCatalogPrice(in CatalogQuoteInput) (CatalogQuote, error) {
 			return out, invalidCatalog("Price exceeds the supported range.")
 		}
 	}
-	out.Amount, out.Storage, out.Base, out.Currency = bd.TotalCost+storage, storage, v["base"], "USD"
+	out.Amount, out.Storage, out.Base = bd.TotalCost+storage, storage, v["base"]
+	out.Currency = catalogOriginalCurrency(c.Currency, c.Domestic)
+	out.SourceCurrency, out.SourceAmount = out.Currency, out.Amount
 	return out, nil
 }
 
@@ -570,9 +580,12 @@ var errUnbillableCatalogTariff = infraerrors.InternalServer("CATALOG_TARIFF_UNBI
 // Explicit tariffs own their cache split, media rates and context thresholds.
 // Vendor presets remain the default for cards without an operator tariff.
 func (s *BillingService) priceUsage(p *ModelPricing, in CostInput, longContext bool) (*CostBreakdown, error) {
+	settlement := settlementFactor(s.BillingSettlement(in.Ctx), p.sourceCurrency)
 	rule := p.operatorRule
 	if rule == nil {
-		return s.computeTokenBreakdown(p, in.Tokens, in.RateMultiplier, in.ServiceTier, longContext), nil
+		bd := s.computeTokenBreakdown(p, in.Tokens, in.RateMultiplier, in.ServiceTier, longContext)
+		applyCostBreakdownMultiplier(bd, settlement)
+		return bd, nil
 	}
 	scope := &catalogScope{
 		numbers: catalogUsage(in.Tokens, in.RequestCount), tier: normalizeCatalogTier(in.ServiceTier),
@@ -603,6 +616,7 @@ func (s *BillingService) priceUsage(p *ModelPricing, in CostInput, longContext b
 		applyCostBreakdownMultiplier(bd, configuredServiceTierMultiplier(in.ServiceTier, p))
 	}
 	bd.ActualCost = bd.TotalCost * math.Max(0, in.RateMultiplier)
+	applyCostBreakdownMultiplier(bd, settlement)
 	return bd, nil
 }
 

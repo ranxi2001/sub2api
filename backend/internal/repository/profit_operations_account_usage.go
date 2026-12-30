@@ -8,7 +8,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
-func readAccountUsageProfit(ctx context.Context, tx *sql.Tx, f service.UpstreamOperationsFilter) (*service.ProfitOperationsSnapshot, error) {
+func readAccountUsageProfit(ctx context.Context, tx *sql.Tx, f service.UpstreamOperationsFilter, currencyUnknown bool) (*service.ProfitOperationsSnapshot, error) {
 	if err := accountUsageReady(ctx, tx, f.From, f.Until); err != nil {
 		return nil, err
 	}
@@ -46,7 +46,8 @@ func readAccountUsageProfit(ctx context.Context, tx *sql.Tx, f service.UpstreamO
 ), priced AS (
  SELECT f.*,c.standard_tokens,COALESCE(c.key,'unknown:account_missing') AS upstream_key,c.name AS account_name,c.channel_id,c.channel_name,c.channel_code,
  c.channel_remark,c.assignment,CASE $5 WHEN 'public' THEN public_model WHEN 'recorded' THEN model ELSE COALESCE(upstream_model,'(unknown upstream model)') END AS model_key,
- CASE WHEN procurement_source='legacy_token_debit' AND c.standard_tokens THEN standard_token_amount
+ CASE WHEN $13::bool THEN NULL
+      WHEN procurement_source='legacy_token_debit' AND c.standard_tokens THEN standard_token_amount
       WHEN procurement_source='snapshot' AND c.standard_tokens AND standard_token_amount IS NOT NULL THEN standard_token_amount
       WHEN procurement_source='legacy_rate' AND c.cost_basis='current_saved_multiplier' THEN
         (CASE WHEN c.standard_tokens THEN COALESCE(standard_token_amount,procurement_amount) ELSE procurement_amount END)*c.multiplier
@@ -62,17 +63,18 @@ func readAccountUsageProfit(ctx context.Context, tx *sql.Tx, f service.UpstreamO
  WHEN 'account' THEN COALESCE(account_name,'Deleted account')||' #'||account_id::text ELSE model_key END AS name FROM priced
 ), totals AS (
  SELECT grouping(key) AS is_total,key,max(name) AS name,COALESCE(sum(requests),0) AS requests,
- COALESCE(sum(standard_charge),0) AS standard_charge,COALESCE(sum(user_charge),0) AS request_income,CASE WHEN count(*)=0 THEN 0 ELSE sum(procurement_cost) END AS upstream_cost,
+ CASE WHEN NOT $13::bool THEN COALESCE(sum(standard_charge),0) END AS standard_charge,
+ CASE WHEN NOT $13::bool THEN COALESCE(sum(user_charge),0) END AS request_income,CASE WHEN count(*)=0 THEN 0 ELSE sum(procurement_cost) END AS upstream_cost,
  CASE WHEN count(*)=0 THEN 0 ELSE sum(user_charge-procurement_cost) END AS gross_profit,
  sum(user_charge-procurement_cost)/NULLIF(sum(user_charge) FILTER(WHERE procurement_cost IS NOT NULL),0) AS gross_margin,
  COALESCE(sum(requests) FILTER(WHERE procurement_cost IS NOT NULL),0) AS cost_covered_requests,
  COALESCE(sum(requests) FILTER(WHERE procurement_cost IS NULL),0) AS unknown_cost_requests,
- COALESCE(sum(user_charge) FILTER(WHERE procurement_cost IS NULL),0) AS unknown_cost_income,
- COALESCE(sum(procurement_cost) FILTER(WHERE procurement_source='settled'),0) AS covered_reconciled_cost,
- COALESCE(sum(procurement_cost) FILTER(WHERE procurement_source<>'settled'),0) AS covered_estimated_cost,
+ CASE WHEN NOT $13::bool THEN COALESCE(sum(user_charge) FILTER(WHERE procurement_cost IS NULL),0) END AS unknown_cost_income,
+ CASE WHEN NOT $13::bool THEN COALESCE(sum(procurement_cost) FILTER(WHERE procurement_source='settled'),0) END AS covered_reconciled_cost,
+ CASE WHEN NOT $13::bool THEN COALESCE(sum(procurement_cost) FILTER(WHERE procurement_source<>'settled'),0) END AS covered_estimated_cost,
  COALESCE(sum(requests) FILTER(WHERE (procurement_source IN ('legacy_rate','legacy_image') OR
    (procurement_source IN ('snapshot','legacy_token_debit') AND standard_tokens AND standard_token_amount IS NOT NULL)) AND procurement_cost IS NOT NULL),0) AS current_config_requests,
- 'procurement_coverage' AS cost_source,CASE WHEN $10='upstream' THEN max(channel_id) END AS channel_id,
+ CASE WHEN $13::bool THEN 'settlement_currency_unknown' ELSE 'procurement_coverage' END AS cost_source,CASE WHEN $10='upstream' THEN max(channel_id) END AS channel_id,
  max(channel_code) AS channel_code,max(channel_remark) AS channel_remark,max(assignment) AS assignment
  FROM named GROUP BY GROUPING SETS ((key),())
 ), members AS (
@@ -90,6 +92,9 @@ func readAccountUsageProfit(ctx context.Context, tx *sql.Tx, f service.UpstreamO
 		Scope: f, QueriedAt: time.Now().UTC(), Attribution: "current_account_channel",
 		Quality: service.ChannelOperationsSection{Status: "not_requested"}, Errors: service.ChannelOperationsSection{Status: "not_requested"},
 	}, Currency: "USD"}
-	err = tx.QueryRowContext(ctx, q, f.From, f.Until, f.AccountID, string(raw), f.ModelScope, f.GroupID, f.ChannelID, f.Upstream, f.Model, f.Dimension, size, offset).Scan(&out.Usage)
+	if currencyUnknown {
+		out.Currency = profitUnverifiedCurrency
+	}
+	err = tx.QueryRowContext(ctx, q, f.From, f.Until, f.AccountID, string(raw), f.ModelScope, f.GroupID, f.ChannelID, f.Upstream, f.Model, f.Dimension, size, offset, currencyUnknown).Scan(&out.Usage)
 	return out, err
 }

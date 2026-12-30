@@ -363,7 +363,7 @@ type OpenAIForwardResult struct {
 	VideoResolution    string
 	// VideoDurationSeconds 是提交时请求的生成时长（xAI 按输出秒数计费），已归一化到 1-15 秒。
 	VideoDurationSeconds int
-	// MiniMaxH3BaseCost is a server-only create-time tariff snapshot in USD.
+	// MiniMaxH3BaseCost is the create-time group tariff in wallet units.
 	MiniMaxH3BaseCost       *float64
 	VideoTaskTerminalStatus string
 	VideoTaskReceiptBody    []byte `json:"-"`

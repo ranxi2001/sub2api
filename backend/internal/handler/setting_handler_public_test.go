@@ -15,7 +15,31 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
+
+func TestSettingHandler_PublicBillingSettlementCurrency(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tt := range []struct {
+		currency string
+		values   map[string]string
+	}{
+		{"USD", map[string]string{service.SettingKeyModelPlazaUSDToCNYRate: "7.5"}},
+		{"CNY", map[string]string{service.SettingKeyBillingSettlement: `{"billing_settlement_currency":"CNY","billing_usd_to_cny_rate":7.24}`}},
+	} {
+		t.Run(tt.currency, func(t *testing.T) {
+			repo := &settingHandlerPublicRepoStub{values: tt.values}
+			h := NewSettingHandler(service.NewSettingService(repo, &config.Config{}), "test-version")
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/settings/public", nil)
+			h.GetPublicSettings(c)
+			require.Equal(t, http.StatusOK, recorder.Code)
+			require.Equal(t, tt.currency, gjson.Get(recorder.Body.String(), "data.billing_settlement_currency").String())
+			require.False(t, gjson.Get(recorder.Body.String(), "data.billing_usd_to_cny_rate").Exists())
+		})
+	}
+}
 
 func TestSettingHandler_GetPublicSettings_ExposesForceEmailOnThirdPartySignup(t *testing.T) {
 	gin.SetMode(gin.TestMode)

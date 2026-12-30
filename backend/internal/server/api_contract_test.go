@@ -45,6 +45,40 @@ func TestAPIContracts(t *testing.T) {
 		wantJSON   string
 	}{
 		{
+			name:       "GET /api/v1/admin/settings/billing-settlement defaults to legacy USD",
+			method:     http.MethodGet,
+			path:       "/api/v1/admin/settings/billing-settlement",
+			wantStatus: http.StatusOK,
+			wantJSON:   `{"code":0,"message":"success","data":{"billing_settlement_currency":"USD","billing_usd_to_cny_rate":0}}`,
+		},
+		{
+			name:       "PUT /api/v1/admin/settings/billing-settlement enables CNY with a fixed rate",
+			method:     http.MethodPut,
+			path:       "/api/v1/admin/settings/billing-settlement",
+			body:       `{"billing_settlement_currency":"CNY","billing_usd_to_cny_rate":7.24}`,
+			headers:    map[string]string{"Content-Type": "application/json"},
+			wantStatus: http.StatusOK,
+			wantJSON:   `{"code":0,"message":"success","data":{"billing_settlement_currency":"CNY","billing_usd_to_cny_rate":7.24}}`,
+		},
+		{
+			name:       "PUT /api/v1/admin/settings/billing-settlement accepts zero rate in USD mode",
+			method:     http.MethodPut,
+			path:       "/api/v1/admin/settings/billing-settlement",
+			body:       `{"billing_settlement_currency":"USD","billing_usd_to_cny_rate":0}`,
+			headers:    map[string]string{"Content-Type": "application/json"},
+			wantStatus: http.StatusOK,
+			wantJSON:   `{"code":0,"message":"success","data":{"billing_settlement_currency":"USD","billing_usd_to_cny_rate":0}}`,
+		},
+		{
+			name:       "PUT /api/v1/admin/settings/billing-settlement rejects zero rate in CNY mode",
+			method:     http.MethodPut,
+			path:       "/api/v1/admin/settings/billing-settlement",
+			body:       `{"billing_settlement_currency":"CNY","billing_usd_to_cny_rate":0}`,
+			headers:    map[string]string{"Content-Type": "application/json"},
+			wantStatus: http.StatusBadRequest,
+			wantJSON:   `{"code":400,"message":"CNY settlement requires a positive USD to CNY rate","reason":"BILLING_EXCHANGE_RATE_REQUIRED"}`,
+		},
+		{
 			name:       "GET /api/v1/admin/profit-operations/reconciliation",
 			method:     http.MethodGet,
 			path:       "/api/v1/admin/profit-operations/reconciliation?day=2024-02-01",
@@ -1931,6 +1965,8 @@ func newContractDeps(t *testing.T) *contractDeps {
 	v1Admin.GET("/collaboration/pending-count", ops.PendingCount)
 	v1Admin.GET("/subsites/:id/ops-groups", ops.OpsGroups)
 	v1Admin.GET("/settings", adminSettingHandler.GetSettings)
+	v1Admin.GET("/settings/billing-settlement", adminSettingHandler.GetBillingSettlement)
+	v1Admin.PUT("/settings/billing-settlement", adminSettingHandler.UpdateBillingSettlement)
 	v1Admin.POST("/accounts/bulk-update", adminAccountHandler.BulkUpdate)
 
 	return &contractDeps{
@@ -3284,7 +3320,9 @@ func (r *stubSettingRepo) Set(ctx context.Context, key, value string) error {
 func (r *stubSettingRepo) GetMultiple(ctx context.Context, keys []string) (map[string]string, error) {
 	out := make(map[string]string, len(keys))
 	for _, key := range keys {
-		out[key] = r.all[key]
+		if value, exists := r.all[key]; exists {
+			out[key] = value
+		}
 	}
 	return out, nil
 }

@@ -721,6 +721,8 @@ GET	/api/v1/admin/settings/astra-routing	read	admin	none	false	true	-
 PUT	/api/v1/admin/settings/astra-routing	write	admin	none	false	true	-
 GET	/api/v1/admin/settings/beta-policy	read	admin	none	false	true	-
 PUT	/api/v1/admin/settings/beta-policy	write	admin	none	false	true	-
+GET	/api/v1/admin/settings/billing-settlement	read	admin	none	false	true	-
+PUT	/api/v1/admin/settings/billing-settlement	dangerous	admin	route	false	true	-
 POST	/api/v1/admin/settings/email-template-preview	write	admin	none	false	true	-
 GET	/api/v1/admin/settings/email-templates	read	admin	none	false	true	-
 GET	/api/v1/admin/settings/email-templates/:event/:locale	read	admin	none	false	true	-

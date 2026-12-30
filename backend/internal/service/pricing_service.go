@@ -245,6 +245,7 @@ type LiteLLMModelPricing struct {
 	operatorProfile                     *CatalogProfile
 	operatorRule                        *catalogRule
 	catalogSource                       string
+	sourceCurrency                      string
 	managedTokenRates                   bool
 	exactModelPrice                     bool
 	domesticLedgerModel                 string   // canonical ID of the reviewed CNY numeric baseline
@@ -272,7 +273,7 @@ type LiteLLMModelPricing struct {
 	CacheReadInputImageTokenCost        float64  `json:"cache_read_input_image_token_cost"`
 	aliasTarget                         string   // Final catalog key for model-specific billing policies.
 	priceOverrides                      tokenPriceOverrides
-	// CacheStorageCostPerTokenPerHour 显式上下文缓存存储单价（每 token 每小时，USD），一般由定价覆盖文件提供，
+	// CacheStorageCostPerTokenPerHour 显式上下文缓存存储原价（每 Token 每小时），一般由定价覆盖文件提供，
 	// 配置后优先于内置价（见 BillingService.CacheStoragePricePerTokenHour）。
 	CacheStorageCostPerTokenPerHour float64 `json:"cache_storage_cost_per_token_per_hour"`
 
@@ -290,6 +291,7 @@ type PricingRemoteClient interface {
 
 // LiteLLMRawEntry 用于解析原始JSON数据
 type LiteLLMRawEntry struct {
+	SourceCurrency                      string   `json:"source_currency,omitempty"`
 	CacheCreationInputTokenCost12h      *float64 `json:"cache_creation_input_token_cost_12h"`
 	AliasOf                             string   `json:"alias_of,omitempty"`
 	InputCostPerToken                   *float64 `json:"input_cost_per_token"`
@@ -743,6 +745,7 @@ func (s *PricingService) parsePricingData(body []byte) (map[string]*LiteLLMModel
 		pricing := &LiteLLMModelPricing{
 			priceOverrides:        priceOverrides[modelName],
 			aliasTarget:           targets[modelName],
+			sourceCurrency:        catalogCurrencyInput(entry.SourceCurrency),
 			LiteLLMProvider:       entry.LiteLLMProvider,
 			Mode:                  entry.Mode,
 			SupportsPromptCaching: entry.SupportsPromptCaching,

@@ -101,6 +101,7 @@ func ProvideAuthService(
 	userPlatformQuotaRepo UserPlatformQuotaRepository,
 	lottery *LotteryService,
 	mcpOAuthService *MCPOAuthService,
+	subsiteService *SubsiteService,
 ) *AuthService {
 	svc := NewAuthService(
 		entClient,
@@ -123,6 +124,8 @@ func ProvideAuthService(
 	if mcpOAuthService != nil {
 		svc.SetMCPGrantRevoker(mcpOAuthService)
 	}
+	// Subsite openings reuse the platform captcha verifier.
+	subsiteService.SetCaptchaVerifier(svc)
 	return svc
 }
 
@@ -831,6 +834,11 @@ func ProvideScheduledTestService(
 	return svc
 }
 
+// ProvideScheduledTestServiceWithSettings gives Wire a fixed settings dependency.
+func ProvideScheduledTestServiceWithSettings(planRepo ScheduledTestPlanRepository, resultRepo ScheduledTestResultRepository, templateRepo QualityRuleTemplateRepository, accountTests *AccountTestService, settings SettingRepository) *ScheduledTestService {
+	return ProvideScheduledTestService(planRepo, resultRepo, templateRepo, accountTests, settings)
+}
+
 // ProvideScheduledTestRunnerService creates and starts ScheduledTestRunnerService.
 func ProvideScheduledTestRunnerService(
 	planRepo ScheduledTestPlanRepository,
@@ -1148,7 +1156,7 @@ var ProviderSet = wire.NewSet(
 	ProvideUsageService,
 	NewDashboardService,
 	ProvidePricingService,
-	NewBillingService,
+	ProvideBillingService,
 	ProvideBillingCacheService,
 	NewAnnouncementService,
 	ProvideAdminService,
@@ -1254,7 +1262,7 @@ var ProviderSet = wire.NewSet(
 	NewPelicanGroupTestService,
 	NewControlledExperimentGateway,
 	NewControlledExperimentService,
-	ProvideScheduledTestService,
+	ProvideScheduledTestServiceWithSettings,
 	ProvideScheduledTestRunnerService,
 	NewQualityJudgeService,
 	NewGroupCapacityService,

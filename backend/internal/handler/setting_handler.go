@@ -126,6 +126,8 @@ func (h *SettingHandler) GetPublicSettings(c *gin.Context) {
 		PublicTransitEnabled:     settings.PublicTransitEnabled,
 		PublicTransitPageEnabled: settings.PublicTransitPageEnabled,
 
+		BillingSettlementCurrency: settings.BillingSettlementCurrency,
+
 		ModelPlazaEnabled:       settings.ModelPlazaEnabled,
 		ModelPlazaMode:          settings.ModelPlazaMode,
 		ModelPlazaRequireAuth:   settings.ModelPlazaRequireAuth,

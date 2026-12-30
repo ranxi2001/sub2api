@@ -36,5 +36,5 @@ func TestQuotePriceCatalogHTTP(t *testing.T) {
 		Data service.CatalogQuote `json:"data"`
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
-	require.Equal(t, service.CatalogQuote{Amount: 1.5, Base: 1, Storage: 1, Currency: "USD"}, response.Data)
+	require.Equal(t, service.CatalogQuote{Amount: 1.5, Base: 1, Storage: 1, Currency: "USD", SourceAmount: 1.5, SourceCurrency: "USD"}, response.Data)
 }

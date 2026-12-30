@@ -531,6 +531,8 @@ type PublicSettings struct {
 	APIKeyMultiGroupEnabled bool `json:"api_key_multi_group_enabled"`
 
 	// Model Plaza feature (public group/model pricing showcase)
+	BillingSettlementCurrency string `json:"billing_settlement_currency"`
+
 	ModelPlazaEnabled       bool   `json:"model_plaza_enabled"`
 	ModelPlazaMode          string `json:"model_plaza_mode"`
 	ModelPlazaRequireAuth   bool   `json:"model_plaza_require_auth"`

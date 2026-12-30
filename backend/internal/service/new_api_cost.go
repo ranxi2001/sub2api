@@ -52,10 +52,19 @@ func newAPICostScaleForPlatform(platform string, applyUSDRate bool) float64 {
 // mutating the shared account, raw ratio or wallet. No fixed ratio means no
 // converted cost. Persistence in usage/profit snapshots is a separate step.
 func NewAPIGatewayCostForRequest(a *Account, targetPlatform string) (float64, bool) {
+	return newAPIGatewayCostForSettlement(a, targetPlatform, "USD")
+}
+
+func newAPIGatewayCostForSettlement(a *Account, targetPlatform, currency string) (float64, bool) {
 	if !a.IsGateway() || !NewAPICostSyncEnabled(a) {
 		return 0, false
 	}
-	return NewAPICostToSync(decodeUpstreamBillingProbeSnapshot(a.Extra), NewAPICostScaleForRequest(a, targetPlatform))
+	scale := NewAPICostScaleForRequest(a, targetPlatform)
+	// In CNY mode the usage total already incorporates the configured FX rate.
+	if scale == 7 && currency == "CNY" {
+		scale = 1
+	}
+	return NewAPICostToSync(decodeUpstreamBillingProbeSnapshot(a.Extra), scale)
 }
 
 func NewAPICostSyncEnabled(a *Account) bool {

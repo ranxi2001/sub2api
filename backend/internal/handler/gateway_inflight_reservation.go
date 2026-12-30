@@ -10,7 +10,7 @@ import (
 	"github.com/tidwall/gjson"
 )
 
-// inflightReservationEstimator 估算单请求在途预留金额（USD）；false 表示无法定价。
+// inflightReservationEstimator 估算单请求在途预留金额；false 表示无法定价。
 type inflightReservationEstimator interface {
 	EstimateInflightReservation(ctx context.Context, apiKey *service.APIKey, req service.InflightEstimateRequest) (float64, bool)
 }
@@ -179,6 +179,11 @@ func reserveInflightBalanceCtx(
 	subscription *service.UserSubscription,
 	req service.InflightEstimateRequest,
 ) (context.Context, func(), error) {
+	if provider, ok := estimator.(interface {
+		WithBillingSettlement(context.Context) context.Context
+	}); ok {
+		ctx = provider.WithBillingSettlement(ctx)
+	}
 	if apiKey != nil && apiKey.TeamID != nil {
 		if req.Model == "" {
 			return ctx, inflightNoop, nil

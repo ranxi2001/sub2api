@@ -527,6 +527,8 @@ func (s *SettingService) getBasePublicSettings(ctx context.Context) (*PublicSett
 		PublicTransitEnabled:     settings[SettingKeyPublicTransitEnabled] == "true",
 		PublicTransitPageEnabled: publicTransitPageEnabledFromSettings(settings),
 
+		BillingSettlementCurrency: s.GetBillingSettlement(ctx).Currency,
+
 		ModelPlazaEnabled:       settings[SettingKeyModelPlazaEnabled] == "true",
 		ModelPlazaMode:          normalizeModelPlazaMode(settings[SettingKeyModelPlazaMode]),
 		ModelPlazaRequireAuth:   settings[SettingKeyModelPlazaRequireAuth] == "true",
@@ -920,6 +922,8 @@ type PublicSettingsInjectionPayload struct {
 
 	// Presentation only. ModelPlazaEnabled and ModelPlazaRequireAuth still gate access.
 	ModelPlazaMode string `json:"model_plaza_mode"`
+
+	BillingSettlementCurrency string `json:"billing_settlement_currency"`
 	// Site theme: allowlisted names only; the frontend maps them to built-in palettes.
 	ThemePrimary             string  `json:"theme_primary"`
 	ThemeNeutral             string  `json:"theme_neutral"`
@@ -1015,6 +1019,7 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		PelicanShowcaseEnabled:                settings.PelicanShowcaseEnabled,
 		SubscriptionEnabled:                   settings.SubscriptionEnabled,
 		APIKeyMultiGroupEnabled:               settings.APIKeyMultiGroupEnabled,
+		BillingSettlementCurrency:             settings.BillingSettlementCurrency,
 		ModelPlazaEnabled:                     settings.ModelPlazaEnabled,
 		ModelPlazaMode:                        settings.ModelPlazaMode,
 		ModelPlazaRequireAuth:                 settings.ModelPlazaRequireAuth,
