@@ -55,6 +55,14 @@ vi.mock('vue-i18n', async (importOriginal) => {
   }
 })
 
+function selectSection(view: VueWrapper, section: 'accounts' | 'rules') {
+  // OpsSideTabs can expose tabs or native navigation buttons.
+  const tab = view.findAll('[role="tab"], nav button:not([role])')
+    .find(item => item.text() === `tokenGuardV2.${section}Tab`)
+  if (!tab) throw new Error(`Missing guard section: ${section}`)
+  return tab.trigger('click')
+}
+
 let wrapper: VueWrapper | undefined
 let restoreConfirmation: (() => void) | undefined
 
@@ -144,7 +152,7 @@ describe('TokenGuardV2View', () => {
 
     const modes = wrapper.findAll('input[type="radio"]').map(input => input.attributes('value'))
     expect(modes).toEqual(['password_totp', 'email_otp_url'])
-    expect(wrapper.findAll('input[type="password"]').map(input => input.element.value)).toEqual(['', ''])
+    expect(wrapper.findAll<HTMLInputElement>('input[type="password"]').map(input => input.element.value)).toEqual(['', ''])
 
     expect(wrapper.text()).toContain('SOCKS5H')
     await wrapper.get('#token-guard-v2-proxy').setValue('proxy:8')
@@ -307,7 +315,7 @@ describe('TokenGuardV2View', () => {
     expect(wrapper.get('tbody').text()).toContain('Primary')
     expect(wrapper.get('tbody').text()).not.toContain('Secondary')
 
-    await wrapper.get('[data-testid="guard-tab-rules"]').trigger('click')
+    await selectSection(wrapper, 'rules')
     expect(wrapper.text()).toContain('tokenGuardV2.ruleProbeInterval')
     expect(wrapper.text()).toContain('tokenGuardV2.ruleRetryInterval')
     expect(wrapper.text()).toContain('tokenGuardV2.ruleCooldown')
@@ -328,7 +336,7 @@ describe('TokenGuardV2View', () => {
       },
     })
     await flushPromises()
-    await wrapper.get('[data-testid="guard-tab-rules"]').trigger('click')
+    await selectSection(wrapper, 'rules')
     await wrapper.get('#token-guard-v2-rule-probe').setValue('15')
 
     api.listGuard.mockResolvedValueOnce({
@@ -714,16 +722,16 @@ describe('inspection recovery progress', () => {
   it('does not let a rule submission invalidate the post-action account read', async () => {
     const data = await api.listGuard()
     const view = await mountControls()
-    await view.get('[data-testid="guard-tab-rules"]').trigger('click')
+    await selectSection(view, 'rules')
     await view.get('#token-guard-v2-rule-threshold').setValue('3')
-    await view.get('[data-testid="guard-tab-accounts"]').trigger('click')
+    await selectSection(view, 'accounts')
     const fresh = deferred<TokenGuardV2Status>()
     api.reloginGuard.mockResolvedValue(queuedTask)
     api.listGuard.mockReturnValueOnce(fresh.promise)
 
     await view.findAll('button').find(button => button.text() === 'tokenGuardV2.reloginNow')!.trigger('click')
     await flushPromises()
-    await view.get('[data-testid="guard-tab-rules"]').trigger('click')
+    await selectSection(view, 'rules')
     const rulesForm = view.get('#token-guard-v2-rules')
     expect(rulesForm.get('button[type="submit"]').attributes('disabled')).toBeDefined()
     // Programmatic form submission must honor the same exclusion as the button.
@@ -734,20 +742,20 @@ describe('inspection recovery progress', () => {
     fresh.resolve({ ...data, accounts: [{ ...data.accounts[0], latest_task: queuedTask }] })
     await flushPromises()
     expect(rulesForm.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
-    await view.get('[data-testid="guard-tab-accounts"]').trigger('click')
+    await selectSection(view, 'accounts')
     expect(view.get('[data-testid="automation-state-42"]').text()).toBe('tokenGuardV2.automationStates.queued')
   })
 
   it('does not start an account action while a rule save is pending', async () => {
     const data = await api.listGuard()
     const view = await mountControls()
-    await view.get('[data-testid="guard-tab-rules"]').trigger('click')
+    await selectSection(view, 'rules')
     await view.get('#token-guard-v2-rule-threshold').setValue('3')
     const saved = deferred<TokenGuardV2Rules>()
     api.saveRules.mockReturnValueOnce(saved.promise)
     await view.get('#token-guard-v2-rules').trigger('submit')
     await flushPromises()
-    await view.get('[data-testid="guard-tab-accounts"]').trigger('click')
+    await selectSection(view, 'accounts')
     const action = view.findAll('button').find(button => button.text() === 'tokenGuardV2.reloginNow')!
     expect(action.attributes('disabled')).toBeDefined()
     // Dispatch directly to exercise the function guard as well as disabled UI.
