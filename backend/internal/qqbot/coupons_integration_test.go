@@ -3,10 +3,12 @@
 package qqbot
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"sync"
 	"testing"
@@ -252,4 +254,62 @@ func TestCouponPeriodicMilestoneAndGuaranteedRewards(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, records.Items[0].IsGuaranteed)
 	require.Equal(t, 2, records.Items[0].CouponQuantity)
+}
+
+func TestCouponLimitSkipsWithoutRollingBackCheckin(t *testing.T) {
+	ctx := context.Background()
+	db := testDB(t)
+	s := savedBot(t, db)
+	uid := user(t, db)
+	bind(t, db, uid, "member")
+	tid := couponFixture(t, db)
+	_, err := db.Exec(`UPDATE recharge_coupon_templates SET per_user_limit=1 WHERE id=$1`, tid)
+	require.NoError(t, err)
+	_, err = coupon.Issue(ctx, db, tid, uid, 1, "admin", "seed-limit", time.Now())
+	require.NoError(t, err)
+	c, err := s.Config(ctx)
+	require.NoError(t, err)
+	require.NoError(t, s.SaveCheckinConfig(ctx, CheckinConfig{Enabled: true, CouponTemplateID: tid, CouponQuantity: 1}))
+
+	var logs bytes.Buffer
+	previousLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previousLogger) })
+	text, err := s.reward(ctx, c, Job{GroupID: "group", MemberID: "member"}, "checkin")
+	require.NoError(t, err)
+	require.Contains(t, logs.String(), "QQ bot activity coupon reward skipped")
+	require.Contains(t, logs.String(), `"user_id":`)
+	require.Contains(t, text, "签到成功")
+	require.NotContains(t, text, "充值优惠券")
+	var balance float64
+	require.NoError(t, db.QueryRow(`SELECT balance FROM users WHERE id=$1`, uid).Scan(&balance))
+	require.Equal(t, 0.1, balance)
+	var checkins, coupons int
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM qq_bot_rewards WHERE user_id=$1 AND kind='checkin'`, uid).Scan(&checkins))
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM user_recharge_coupons WHERE user_id=$1 AND template_id=$2`, uid, tid).Scan(&coupons))
+	require.Equal(t, 1, checkins)
+	require.Equal(t, 1, coupons)
+	var status string
+	require.NoError(t, db.QueryRow(`SELECT status FROM qq_bot_reward_codes WHERE user_id=$1 AND source_kind='checkin'`, uid).Scan(&status))
+	require.Equal(t, "skipped", status)
+}
+
+func TestMissingCouponTemplateStillFailsCheckin(t *testing.T) {
+	ctx := context.Background()
+	db := testDB(t)
+	s := savedBot(t, db)
+	uid := user(t, db)
+	bind(t, db, uid, "member")
+	tid := couponFixture(t, db)
+	c, err := s.Config(ctx)
+	require.NoError(t, err)
+	require.NoError(t, s.SaveCheckinConfig(ctx, CheckinConfig{Enabled: true, CouponTemplateID: tid, CouponQuantity: 1}))
+	_, err = db.Exec(`DELETE FROM recharge_coupon_templates WHERE id=$1`, tid)
+	require.NoError(t, err)
+
+	_, err = s.reward(ctx, c, Job{GroupID: "group", MemberID: "member"}, "checkin")
+	require.ErrorIs(t, err, coupon.ErrUnavailable)
+	var checkins int
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM qq_bot_rewards WHERE user_id=$1 AND kind='checkin'`, uid).Scan(&checkins))
+	require.Zero(t, checkins)
 }
