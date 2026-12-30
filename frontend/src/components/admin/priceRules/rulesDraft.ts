@@ -11,6 +11,22 @@ export const extraPrices = [
 ] as const
 export type RulePrice = typeof basePrices[number] | typeof extraPrices[number]
 
+export const rateLabels = {
+  write_5m: 'write5m', write_30m: 'write30m', write_1h: 'write1h', write_12h: 'write12h',
+  per_request: 'flatPrice', storage_per_hour: 'storagePerHour', image_input: 'imageInput', image_cached: 'imageCached',
+  image_output: 'imageOutput', audio_input: 'audioInput', audio_cached: 'audioCached', audio_output: 'audioOutput',
+} as const
+export const rateGroups = [
+  { label: 'cacheRates', fields: ['write_5m', 'write_30m', 'write_1h', 'write_12h', 'storage_per_hour'] },
+  { label: 'mediaRates', fields: ['image_input', 'image_cached', 'image_output', 'audio_input', 'audio_cached', 'audio_output'] },
+] as const
+
+// Blank dimensions follow the same four base rates in the card and the rule tiers.
+export const rateBase = {
+  write_5m: 'write', write_30m: 'write', write_1h: 'write', write_12h: 'write',
+  image_input: 'input', audio_input: 'input', image_cached: 'read', audio_cached: 'read', image_output: 'output', audio_output: 'output'
+} as const satisfies Record<Exclude<typeof extraPrices[number], 'per_request'>, typeof basePrices[number]>
+
 export const conditionFields = ['context', 'output', 'time', 'weekday', 'date', 'service_tier', 'effort', 'param', 'header'] as const
 export type ConditionField = typeof conditionFields[number]
 export const textOps = ['is', 'is_not', 'contains', 'exists', 'missing', 'gt', 'gte', 'lt', 'lte'] as const

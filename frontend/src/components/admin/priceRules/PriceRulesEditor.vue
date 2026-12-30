@@ -46,7 +46,7 @@
           <summary class="cursor-pointer text-xs text-gray-500 dark:text-dark-300">{{ r('morePrices') }}</summary>
           <div class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
             <label v-for="key in extraPrices" :key="key" class="min-w-0 text-xs">
-              {{ p(extraLabels[key]) }}
+              {{ p(rateLabels[key]) }}
               <input v-model="tier.prices[key]" type="number" min="0" step="any" class="input mt-1 w-full" :placeholder="inherited(key, tier)" :data-testid="'tier-' + key" />
             </label>
           </div>
@@ -110,7 +110,7 @@ import type { PriceRules } from '@/utils/priceRules'
 import PriceConditions from './PriceConditions.vue'
 import PriceValueMultipliers from './PriceValueMultipliers.vue'
 import {
-  addAdjustment, addTemplate, addTier, addValueMultipliers, basePrices, coveredBy, extraPrices, moveRule, templateNames, toDraft,
+  addAdjustment, addTemplate, addTier, addValueMultipliers, basePrices, coveredBy, rateBase, rateLabels, extraPrices, moveRule, templateNames, toDraft,
   type Amount, type DraftTier, type RulePrice, type RuleProblem, type RulesDraft, type TemplateName
 } from './rulesDraft'
 
@@ -127,20 +127,11 @@ const byValue = ref(false)
 const room = computed(() => 20 - draft.value.adjustments.length)
 const p = (key: string) => t('priceCatalog.' + key)
 const r = (key: string) => t('priceCatalog.rules.' + key)
-const extraLabels: Record<typeof extraPrices[number], string> = {
-  write_5m: 'write5m', write_30m: 'write30m', write_1h: 'write1h', write_12h: 'write12h',
-  image_input: 'imageInput', image_cached: 'imageCached', image_output: 'imageOutput',
-  audio_input: 'audioInput', audio_cached: 'audioCached', audio_output: 'audioOutput', per_request: 'flatPrice'
-}
-const general: Partial<Record<RulePrice, RulePrice>> = {
-  write_5m: 'write', write_30m: 'write', write_1h: 'write', write_12h: 'write',
-  image_input: 'input', audio_input: 'input', image_cached: 'read', audio_cached: 'read', image_output: 'output', audio_output: 'output'
-}
 const filled = (value?: Amount) => String(value ?? '').trim() !== ''
 // The same order as the gateway: the tier, the card, then the general price.
 function inherited(key: RulePrice, tier?: DraftTier): string {
   if (filled(props.base[key])) return String(props.base[key])
-  const fallback = general[key]
+  const fallback = key in rateBase ? rateBase[key as keyof typeof rateBase] : undefined
   if (!fallback) return '0'
   return String(filled(tier?.prices[fallback]) ? tier!.prices[fallback] : filled(props.base[fallback]) ? props.base[fallback] : 0)
 }
