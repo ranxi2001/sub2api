@@ -23,9 +23,11 @@ const authStore = reactive({
   isSimpleMode: false,
 })
 
+const appStoreState = reactive({ contactInfo: '', docUrl: '', cachedPublicSettings: {} })
+
 vi.mock('@/stores', () => ({
   useAuthStore: () => authStore,
-  useAppStore: () => ({ contactInfo: '', docUrl: '', cachedPublicSettings: {} }),
+  useAppStore: () => appStoreState,
   useOnboardingStore: () => ({ replay: vi.fn() }),
 }))
 
@@ -182,5 +184,86 @@ describe('AppHeader user ID', () => {
     expect(wrapper.find('button[aria-label="复制用户 ID：42"]').exists()).toBe(false)
     expect(wrapper.find('button[aria-label="用户菜单"]').exists()).toBe(false)
     expect(copyToClipboard).not.toHaveBeenCalled()
+  })
+})
+
+describe('AppHeader adaptive overflow menu', () => {
+  const originalInnerWidth = window.innerWidth
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    summary.value = null
+    authStore.isSimpleMode = false
+    appStoreState.docUrl = ''
+    authStore.user = {
+      id: 42,
+      username: 'Example',
+      email: 'example@example.com',
+      role: 'admin',
+      balance: 128.5,
+    }
+  })
+
+  afterEach(() => {
+    appStoreState.docUrl = ''
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      writable: true,
+      value: originalInnerWidth,
+    })
+  })
+
+  async function setHeaderWidth(
+    wrapper: ReturnType<typeof mountHeader>,
+    containerW: number,
+    viewportW = containerW,
+  ) {
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      writable: true,
+      value: viewportW,
+    })
+    const inner = wrapper.get('header > div').element as HTMLElement
+    Object.defineProperty(inner, 'clientWidth', { configurable: true, value: containerW })
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+  }
+
+  it('keeps mobile menu button shrink-0 and folds overflowing admin tools into More on narrow widths', async () => {
+    const wrapper = mountHeader()
+    await setHeaderWidth(wrapper, 390, 390)
+
+    const toggleBtn = wrapper.get('button[aria-label="切换菜单"]')
+    expect(toggleBtn.classes()).toContain('shrink-0')
+    expect(toggleBtn.element.parentElement?.className).toContain('shrink-0')
+
+    // Core priority tools remain inline
+    expect(wrapper.get('[data-testid="header-balance"]').text()).toContain('$128.50')
+    expect(wrapper.find('button[aria-label="用户菜单"]').exists()).toBe(true)
+
+    // Overflow admin shortcut moves into More menu with its badge preserved
+    await wrapper.get('[data-testid="header-more-button"]').trigger('click')
+    expect(wrapper.find('[data-testid="header-more-menu"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="more-item-public-transit"]').exists()).toBe(true)
+  })
+
+  it('enforces admin-only permission inside More menu so regular users never see public-transit', async () => {
+    authStore.user!.role = 'user'
+    appStoreState.docUrl = 'https://docs.example.com'
+    const wrapper = mountHeader()
+    await setHeaderWidth(wrapper, 360, 360)
+
+    await wrapper.get('[data-testid="header-more-button"]').trigger('click')
+    expect(wrapper.find('[data-testid="header-more-menu"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="more-item-docs"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="more-item-public-transit"]').exists()).toBe(false)
+  })
+
+  it('keeps all default controls inline and hides More button when header width is ample', async () => {
+    authStore.user!.role = 'admin'
+    const wrapper = mountHeader()
+    await setHeaderWidth(wrapper, 980, 980)
+
+    expect(wrapper.find('[data-testid="header-more-button"]').exists()).toBe(false)
   })
 })
