@@ -7,6 +7,7 @@ import en from '@/i18n/locales/en/priceCatalog'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import NewApiExpressionImport from '../NewApiExpressionImport.vue'
+import { escapedPeakFormula, peakDraft, peakFormula } from './newApiExpressionFixtures'
 
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 41 } }) }))
 const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: { ...common, priceCatalog: en } } })
@@ -21,6 +22,7 @@ const apply = '[data-testid="apply-new-api"]'
 const undo = '[data-testid="undo-new-api"]'
 const replace = 'update:modelValue'
 const badge = '[data-testid="new-feature-badge"]'
+const confirmCny = '[data-testid="confirm-new-api-cny"]'
 
 describe('New API import', () => {
   afterEach(() => localStorage.clear())
@@ -46,17 +48,49 @@ describe('New API import', () => {
     view.unmount()
   })
 
-  it('rejects a different ledger and rechecks time zones before applying', async () => {
+  it('opens CNY import only on confirmation, keeps amounts, and rechecks the time zone', async () => {
     const view = render('CNY')
     await view.get(open).trigger('click')
-    expect(view.text()).toContain('CNY')
+    expect(view.text()).toContain(en.newApiImport.currency)
     expect(view.find(apply).exists()).toBe(false)
-    await view.setProps({ currency: 'USD' })
-    await view.get(source).setValue('hour("UTC") < 5 ? tier("a", p) : tier("b", c)')
+    expect(view.find(source).exists()).toBe(false)
+    expect(view.get<HTMLInputElement>(confirmCny).element.checked).toBe(false)
+    await view.get(confirmCny).setValue(true)
+    expect(view.text()).toContain('Preview · CNY')
+    await view.get(source).setValue(escapedPeakFormula)
+    expect(view.get('[data-testid="new-api-preview"]').text()).toBe(peakDraft)
     expect(view.get(apply).attributes('disabled')).toBeUndefined()
     await view.setProps({ timezone: 'Asia/Shanghai' })
     expect(view.get(apply).attributes('disabled')).toBeDefined()
+    expect(view.get('[role="alert"]').text()).toContain('UTC')
     expect(view.emitted(replace)).toBeUndefined()
+    await view.setProps({ timezone: 'UTC' })
+    await view.get(apply).trigger('click')
+    expect(view.emitted(replace)).toEqual([[peakDraft]])
+    await view.get(open).trigger('click')
+    expect(view.get<HTMLInputElement>(confirmCny).element.checked).toBe(false)
+    expect(view.find(apply).exists()).toBe(false)
+    view.unmount()
+  })
+
+  it('keeps default USD, clears the source and requires a fresh confirmation on ledger changes', async () => {
+    const view = render()
+    await view.get(open).trigger('click')
+    expect(view.text()).toContain('Preview · USD')
+    expect(view.find(confirmCny).exists()).toBe(false)
+    await view.get(source).setValue(peakFormula)
+    expect(view.get('[data-testid="new-api-preview"]').text()).toBe(peakDraft)
+    await view.setProps({ currency: 'CNY' })
+    expect(view.find(apply).exists()).toBe(false)
+    await view.get(confirmCny).setValue(true)
+    expect(view.get<HTMLTextAreaElement>(source).element.value).toBe('')
+    await view.get(source).setValue(escapedPeakFormula)
+    await view.get(confirmCny).setValue(false)
+    expect(view.find(apply).exists()).toBe(false)
+    expect(view.emitted(replace)).toBeUndefined()
+    await view.setProps({ currency: 'USD' })
+    await view.setProps({ currency: 'CNY' })
+    expect(view.get<HTMLInputElement>(confirmCny).element.checked).toBe(false)
     view.unmount()
   })
 
