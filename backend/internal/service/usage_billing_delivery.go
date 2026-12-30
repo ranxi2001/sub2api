@@ -128,6 +128,9 @@ func applyDurableUsageBilling(ctx context.Context, repo DurableUsageBillingRepos
 	if err != nil {
 		return false, err
 	}
+	if cmd.CustomTaskHoldID != "" && (recovered == nil || !recovered.Settled) {
+		return false, ErrUsageBillingOutcomeUnknown
+	}
 	if target, ok := ctx.Value(probePenaltyResultKey{}).(*ForwardResult); ok && target != nil {
 		if recovered == nil || !recovered.Settled {
 			return false, ErrUsageBillingOutcomeUnknown

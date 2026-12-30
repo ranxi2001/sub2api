@@ -57,7 +57,7 @@ func (r *usageBillingRepository) ApplyUsage(ctx context.Context, cmd *service.Us
 		cmd.AccountID != usage.AccountID || cmd.UserID != usage.UserID {
 		return nil, service.ErrUsageBillingRequestConflict
 	}
-	if cmd.TeamID == nil && cmd.FundingLeaseID != "" {
+	if cmd.TeamID == nil && cmd.FundingLeaseID != "" && cmd.CustomTaskHoldID == "" {
 		// Run after releasing the SQL permit. Keep the original failure visible,
 		// but give the existing recovery worker the exact command to replay.
 		defer func() {
@@ -107,6 +107,9 @@ func (r *usageBillingRepository) applyWithUsage(ctx context.Context, cmd *servic
 			return result, nil, nil
 		}
 		return result, canonical, err
+	}
+	if err := captureCustomTaskHold(ctx, tx, cmd, usage); err != nil {
+		return nil, nil, err
 	}
 	var queuedID int64
 	if r.balanceMergeEnabled(cmd.UserID) && canQueueBalance(cmd, usage) {
@@ -360,7 +363,7 @@ func (r *usageBillingRepository) applyBatchImageBalanceHold(
 
 func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand, result *service.UsageBillingApplyResult) error {
 	if cmd.SubscriptionCost > 0 && cmd.SubscriptionID != nil {
-		if err := incrementUsageBillingSubscription(ctx, tx, *cmd.SubscriptionID, cmd.SubscriptionCost); err != nil {
+		if err := incrementUsageBillingSubscription(ctx, tx, *cmd.SubscriptionID, cmd.SubscriptionCost, cmd.CustomTaskHoldID != ""); err != nil {
 			return err
 		}
 	}
@@ -370,7 +373,7 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 			return err
 		}
 	} else if cmd.BalanceCost > 0 && !result.BalanceQueued {
-		newBalance, sufficient, err := deductUsageBillingBalance(ctx, tx, cmd.UserID, cmd.BalanceCost)
+		newBalance, sufficient, err := deductUsageBillingPayableBalance(ctx, tx, cmd)
 		if err != nil {
 			return err
 		}
@@ -409,7 +412,7 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 		result.PlatformQuotaApplied = true
 	}
 	if cmd.TeamID == nil && cmd.BalanceCost > 0 && !result.BalanceQueued {
-		if err := advanceAutoCreditAfterDebit(ctx, tx, cmd, result); err != nil {
+		if err := advanceAutoCreditAfterDebit(ctx, tx, cmd, result); err != nil && (cmd.CustomTaskHoldID == "" || !errors.Is(err, service.ErrUserNotFound)) {
 			return err
 		}
 	}
@@ -428,7 +431,7 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 	return nil
 }
 
-func incrementUsageBillingSubscription(ctx context.Context, tx *sql.Tx, subscriptionID int64, costUSD float64) error {
+func incrementUsageBillingSubscription(ctx context.Context, tx *sql.Tx, subscriptionID int64, costUSD float64, heldCustomTask bool) error {
 	const updateSQL = `
 		UPDATE user_subscriptions us
 		SET
@@ -438,11 +441,10 @@ func incrementUsageBillingSubscription(ctx context.Context, tx *sql.Tx, subscrip
 			updated_at = NOW()
 		FROM groups g
 		WHERE us.id = $2
-			AND us.deleted_at IS NULL
 			AND us.group_id = g.id
-			AND g.deleted_at IS NULL
+			AND ($3 OR (us.deleted_at IS NULL AND g.deleted_at IS NULL))
 	`
-	res, err := tx.ExecContext(ctx, updateSQL, costUSD, subscriptionID)
+	res, err := tx.ExecContext(ctx, updateSQL, costUSD, subscriptionID, heldCustomTask)
 	if err != nil {
 		return err
 	}

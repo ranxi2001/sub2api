@@ -73,6 +73,9 @@ func (r *usageBillingRepository) ApplyBatch(ctx context.Context, cmds []*service
 	}
 	for i := range cmds {
 		if applied[i] {
+			if err := rejectBoundCustomTaskWithoutHold(ctx, tx, cmds[i]); err != nil {
+				return nil, err
+			}
 			outcomes[i].Result = &service.UsageBillingApplyResult{Applied: true}
 		}
 	}
@@ -141,6 +144,9 @@ func validateUsageBillingBatch(cmds []*service.UsageBillingCommand) (int64, erro
 	for i, cmd := range cmds {
 		if cmd == nil {
 			return 0, errUsageBillingBatchNilCommand
+		}
+		if cmd.CustomTaskHoldID != "" {
+			return 0, service.ErrUsageBillingRequestConflict
 		}
 		cmd.Normalize()
 		if cmd.RequestID == "" {
@@ -369,7 +375,7 @@ func applyUsageBillingBatchSubscriptions(ctx context.Context, tx *sql.Tx, cmds [
 		return *cmd.SubscriptionID, cmd.SubscriptionCost, true
 	})
 	for _, id := range ids {
-		if err := incrementUsageBillingSubscription(ctx, tx, id, groups[id].sum.InexactFloat64()); err != nil {
+		if err := incrementUsageBillingSubscription(ctx, tx, id, groups[id].sum.InexactFloat64(), false); err != nil {
 			return err
 		}
 	}
