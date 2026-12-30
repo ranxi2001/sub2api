@@ -1,12 +1,13 @@
 <template>
-  <div v-if="facts && (facts.context_tokens || media.length || abilityText || stats)" class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-600 dark:text-dark-200" data-plaza-facts>
-    <span v-if="facts.context_tokens" class="font-medium tabular-nums" :title="contextTitle">
+  <div v-if="facts?.context_tokens || media.length || abilityText || stats" class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-600 dark:text-dark-200" data-plaza-facts>
+    <span v-if="facts?.context_tokens" class="font-medium tabular-nums" :title="contextTitle">
       {{ t('modelPlaza.facts.contextShort', { count: formatTokens(facts.context_tokens) }) }}
     </span>
     <span v-for="text in media" :key="text" class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-dark-700">{{ text }}</span>
     <span v-if="abilityText" class="min-w-0 truncate text-gray-500 dark:text-dark-300" :title="abilityText">{{ abilityText }}</span>
     <span v-if="stats" class="inline-flex w-full items-center gap-1.5 text-gray-500 dark:text-dark-300" :title="t('modelPlaza.facts.measuredHint')">
-      <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="tone" aria-hidden="true"></span>{{ stats }}
+      <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="tone" aria-hidden="true"></span>
+      <span>{{ t('modelPlaza.facts.measuredShort') }} · {{ stats }}</span>
     </span>
   </div>
 </template>
