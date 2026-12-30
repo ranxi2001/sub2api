@@ -109,7 +109,7 @@ export interface PluginPreview {
 export async function preview(file: File): Promise<PluginPreview> {
   const form = new FormData()
   form.append('plugin', file)
-  const { data } = await apiClient.post<PluginPreview>('/admin/plugins/preview', form, {
+  const { data } = await apiClient.post<PluginPreview>('/admin/plugins/upload/preview', form, {
     headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000
   })
   return data

@@ -15,16 +15,16 @@ enableAutoUnmount(afterEach)
 const {
   listPlugins,
   uploadPlugin,
-  previewPlugin,
   enablePlugin,
+  previewPlugin,
   savePluginConfig,
   createUISession,
   stepUpRun,
 } = vi.hoisted(() => ({
   listPlugins: vi.fn(),
   uploadPlugin: vi.fn(),
-  previewPlugin: vi.fn(),
   enablePlugin: vi.fn(),
+  previewPlugin: vi.fn(),
   savePluginConfig: vi.fn(),
   createUISession: vi.fn(),
   stepUpRun: vi.fn((action: () => Promise<unknown>) => action()),
@@ -35,8 +35,8 @@ vi.mock('@/api/admin', () => ({
     plugins: {
       list: listPlugins,
       upload: uploadPlugin,
-      preview: previewPlugin,
       enable: enablePlugin,
+      preview: previewPlugin,
       disable: vi.fn(),
       remove: vi.fn(),
       getConfig: vi.fn().mockResolvedValue({}),

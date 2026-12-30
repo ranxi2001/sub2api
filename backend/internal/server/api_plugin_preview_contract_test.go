@@ -38,7 +38,7 @@ func TestPluginPreviewAPIContract(t *testing.T) {
 	cfg := &config.Config{Plugins: config.PluginConfig{DataDir: filepath.Join(root, "plugins"), AllowUnsigned: true, MaxUploadBytes: 1024 * 1024, MaxUncompressedBytes: 1024 * 1024}}
 	manager := service.NewPluginManager(previewContractRepo{}, nil, cfg, service.PluginHostInfo{Version: "0.1.179"}, nil)
 	router := gin.New()
-	router.POST("/api/v1/admin/plugins/preview", adminhandler.NewPluginHandler(manager).Preview)
+	router.POST("/api/v1/admin/plugins/upload/preview", adminhandler.NewPluginHandler(manager).Preview)
 	archive, err := base64.StdEncoding.DecodeString(previewContractArchive)
 	require.NoError(t, err)
 	var body bytes.Buffer
@@ -48,7 +48,7 @@ func TestPluginPreviewAPIContract(t *testing.T) {
 	_, err = part.Write(archive)
 	require.NoError(t, err)
 	require.NoError(t, form.Close())
-	request := httptest.NewRequest(http.MethodPost, "/api/v1/admin/plugins/preview", &body)
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/admin/plugins/upload/preview", &body)
 	request.Header.Set("Content-Type", form.FormDataContentType())
 	recorder := httptest.NewRecorder()
 	router.ServeHTTP(recorder, request)
