@@ -868,3 +868,14 @@ func TestAutonomousImageFollowupsAreBounded(t *testing.T) {
 	require.EqualValues(t, 4, h.calls.Load(), "three image followups can bypass sampling and cooldown, then the normal gates resume")
 	require.EqualValues(t, 4, h.sends.Load())
 }
+
+func requirePlainReply(t *testing.T, reply *qqTestReply, id, idx, text string) {
+	t.Helper()
+	require.NotNil(t, reply)
+	require.Equal(t, 0, reply.MsgType)
+	require.Equal(t, id, reply.MsgID)
+	require.Equal(t, idx, reply.Reference["message_id"])
+	require.NotContains(t, reply.Content, "qqbot-at-user")
+	require.Equal(t, text, reply.Content)
+}
+
