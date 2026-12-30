@@ -11,7 +11,6 @@ export const NEW_FEATURE_NOTICES = {
   qqbotWebSearch: 'qqbot-web-search-v1',
   webChat: 'web-chat-workbench-v1',
   upstreamRoutes: 'upstream-api-format-routes-20261226',
-
   supplierPortal: 'supplier-portal-20261225',
   supplierRateCatalog: 'supplier-standard-rate-catalog-20261227',
   openRouterPriceSource: 'openrouter-price-source-v1',
@@ -37,7 +36,6 @@ export const NEW_FEATURE_NOTICES = {
   codexVideoReadBridge: 'codex-video-read-bridge-v1',
   codexVideoReadAudio: 'codex-video-read-audio-v1',
   codexVideoAutoAudio: 'codex-video-auto-audio-v1',
-
   usageDiscountPreview: 'usage-discount-preview-20261214',
  companyCollaboration: 'company-teams-subsites-20261211',
   subsiteConsole: 'subsite-console-v2-20261225',
