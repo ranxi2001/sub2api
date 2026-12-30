@@ -213,6 +213,9 @@ func (st *catalogState) selectedPrices(changes []catalogChange, selections map[s
 			return nil, invalidCatalog("The selected source has no price for this model in the preview.")
 		}
 		c := *quote
+		if st.URL == openRouterCatalogURL {
+			c.ExactModel = true
+		}
 		if c.LiteLLMProvider == "" && d.After != nil {
 			c.LiteLLMProvider = d.After.LiteLLMProvider
 		}

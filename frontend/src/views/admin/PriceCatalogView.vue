@@ -175,7 +175,7 @@
           ><div class="flex flex-wrap items-center gap-3">
             <div class="flex-1">
               <p class="text-sm">{{ p('reviewHint') }}</p>
-              <p class="mt-1 text-xs text-gray-500">{{ p('previewHint') }}</p>
+              <p class="mt-1 text-xs text-gray-500">{{ p(catalog.status.url === openRouterURL ? 'openRouterHint' : 'previewHint') }}</p>
               <p v-for="r in catalog.reference_sources" :key="r.url" class="text-xs text-gray-500">
                 {{ referenceName(r.url) }} · {{ r.error || r.hash?.slice(0, 12) }}
               </p>
@@ -236,7 +236,7 @@
                   >
                     <option value="">{{ p('skipRow') }}</option>
                     <option value="primary">
-                      {{ d.kind === 'removed' ? p('withdrawPrice') : p('primaryQuote') }}
+                      {{ d.kind === 'removed' ? p('withdrawPrice') : p(catalog.status.url === openRouterURL ? 'openRouter' : 'primaryQuote') }}
                     </option>
                     <option
                       v-for="e in (d.evidence ?? []).filter((item) => item.price)"
@@ -315,13 +315,14 @@
                 :key="entry.key"
                 :class="sourceKey === entry.key && 'bg-primary-50 dark:bg-primary-950/40'"
               >
-                <td>
+                <td><div class="flex items-center gap-2">
                   <label class="flex cursor-pointer items-center gap-2"
                     ><input v-model="sourceKey" type="radio" name="catalog-source" :value="entry.key" />{{
                       p(entry.key)
                     }}</label
                   >
-                </td>
+                  <NewFeatureBadge v-if="entry.key === 'openRouter'" :notice-id="NEW_FEATURE_NOTICES.openRouterPriceSource" :user-id="auth.user?.id" />
+                </div></td>
                 <td class="break-all text-xs text-gray-500">{{ entry.url || p('customHint') }}</td>
               </tr>
               <tr v-if="!shownSources.length">
@@ -342,6 +343,7 @@
           </select></label
         >
         <p class="text-sm text-gray-500">{{ p('selectHint') }}</p>
+        <p v-if="sourceKey === 'openRouter'" class="text-sm text-gray-500">{{ p('openRouterHint') }}</p>
         <p class="text-sm text-gray-500">{{ p('referenceHint') }}</p>
         <p v-if="error" role="alert" class="alert-error">{{ error }}</p>
       </div>
@@ -488,6 +490,7 @@ const sourceKey = ref('newSource'),
   sourceSearch = ref(''),
   customURL = ref(''),
   minutes = ref(60)
+const openRouterURL = 'https://openrouter.ai/api/v1/models'
 const sources = computed(() => {
   const presets = [
     {
@@ -496,6 +499,7 @@ const sources = computed(() => {
     },
     { key: 'base', url: 'https://basellm.github.io/llm-metadata/api/newapi/ratio_config-v1-base.json' },
     { key: 'modelsDev', url: 'https://models.dev/api.json' },
+    { key: 'openRouter', url: openRouterURL },
   ]
   const legacy = catalog.value?.status.url
   if (legacy && !catalog.value?.managed && !presets.some((s) => s.url === legacy))

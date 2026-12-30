@@ -12,6 +12,7 @@ export const NEW_FEATURE_NOTICES = {
   upstreamRoutes: 'upstream-api-format-routes-20261226',
   supplierPortal: 'supplier-portal-20261225',
   supplierRateCatalog: 'supplier-standard-rate-catalog-20261227',
+  openRouterPriceSource: 'openrouter-price-source-v1',
   paofuOps: 'paofu-ops-v1',
   settingsFieldSearch: 'settings-field-search-v1',
   wanfubaoPayment: 'wanfubao-payment-v1',

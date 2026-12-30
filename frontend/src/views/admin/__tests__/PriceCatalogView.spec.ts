@@ -1,12 +1,14 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
+import { createPinia } from 'pinia'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import en from '@/i18n/locales/en/priceCatalog'
 import zh from '@/i18n/locales/zh/priceCatalog'
 import dashboard from '@/i18n/locales/en/dashboard'
 import { describe, expect, it, vi } from 'vitest'
 import PriceCatalogView from '../PriceCatalogView.vue'
 
-const api = vi.hoisted(() => ({ get: vi.fn(), apply: vi.fn(), edit: vi.fn(), quote: vi.fn() }))
+const api = vi.hoisted(() => ({ get: vi.fn(), apply: vi.fn(), check: vi.fn(), configure: vi.fn(), edit: vi.fn(), quote: vi.fn() }))
 vi.mock('@/api/admin/priceCatalog', () => ({ priceCatalogAPI: api }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 } }) }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<div><slot /></div>' } }))
@@ -41,6 +43,69 @@ describe('PriceCatalogView', () => {
     expect(wrapper.get('[role="dialog"]').text()).toContain(messages.choose)
     expect(wrapper.get<HTMLInputElement>('input[name="catalog-source"]:checked').element.value).toBe(url ? 'modelsDev' : 'custom')
     wrapper.unmount()
+  })
+
+  it('selects the public OpenRouter source and applies its quote only after review', async () => {
+    const url = 'https://openrouter.ai/api/v1/models'
+    const row = { model: 'vendor/output-only', source: 'synced', litellm_provider: 'openrouter', input_cost_per_token: 0,
+      output_cost_per_token: 2.3e-7, cache_read_input_token_cost: 0, cache_creation_input_token_cost: 0 }
+    const initial = { managed: true, rows: [], changes: [], reference_sources: [],
+      status: { revision: 4, url: '', minutes: 60, hash: '', pending_hash: '', result: '' } }
+    const configured = { ...initial, status: { ...initial.status, revision: 5, url } }
+    const pending = { ...configured, status: { ...configured.status, revision: 6, pending_hash: 'openrouter-snapshot' },
+      changes: [{ model: row.model, kind: 'added', after: row, before: null, conflict: false, evidence: [], verification: 'unverified' }] }
+    api.get.mockReset().mockResolvedValueOnce(initial).mockResolvedValueOnce(configured).mockResolvedValueOnce(pending)
+      .mockResolvedValue({ ...configured, rows: [row] })
+    api.apply.mockClear()
+    api.configure.mockResolvedValue({ saved: true })
+    api.check.mockResolvedValue({ saved: true })
+    api.apply.mockResolvedValue({ saved: true })
+    localStorage.clear()
+    const storageKey = 'sub2api:new-feature-notices:v1:1'
+    localStorage.setItem(storageKey, JSON.stringify([NEW_FEATURE_NOTICES.globalPriceCatalog]))
+    const show = () => mount(PriceCatalogView, { global: {
+      plugins: [createPinia(), createI18n({ legacy: false, locale: 'en', messages: { en: {
+        priceCatalog: en, common: { newFeature: 'New', dismissNewFeature: 'Dismiss new feature' },
+      } } })],
+      stubs: { teleport: true },
+    } })
+    const wrapper = show()
+    const button = (label: string) => wrapper.findAll('button').find(item => item.text() === label)!
+    await flushPromises()
+    await button(en.choose).trigger('click')
+    const dialog = wrapper.get('[role="dialog"]')
+    await dialog.get('input[type="search"]').setValue('OpenRouter')
+    expect(dialog.text()).toContain(url)
+    await dialog.get('input[value="openRouter"]').setValue(true)
+    expect(dialog.text()).toContain(en.openRouterHint)
+    await dialog.get('[data-testid="new-feature-badge"]').trigger('click')
+    expect(dialog.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+    await button(en.save).trigger('click')
+    await flushPromises()
+    expect(api.configure).toHaveBeenCalledWith(4, url, 60)
+    expect(api.apply).not.toHaveBeenCalled()
+    await button(en.check).trigger('click')
+    await flushPromises()
+    expect(api.check).toHaveBeenCalledWith(5)
+    const apply = wrapper.get('[data-testid="apply-prices"]')
+    expect(apply.attributes('disabled')).toBeDefined()
+    const source = wrapper.get('[data-model="vendor/output-only"] select')
+    expect(source.get('option[value="primary"]').text()).toBe(en.openRouter)
+    await source.setValue('primary')
+    await apply.trigger('click')
+    await flushPromises()
+    expect(api.apply).toHaveBeenCalledWith(6, 'openrouter-snapshot', { [row.model]: 'primary' })
+    expect(JSON.parse(localStorage.getItem(storageKey) ?? '[]')).toEqual([
+      NEW_FEATURE_NOTICES.globalPriceCatalog, NEW_FEATURE_NOTICES.openRouterPriceSource,
+    ])
+    wrapper.unmount()
+    const reopened = show()
+    await flushPromises()
+    await reopened.findAll('button').find(item => item.text() === en.choose)!.trigger('click')
+    const restored = reopened.get('[role="dialog"]')
+    expect(restored.get<HTMLInputElement>('input[name="catalog-source"]:checked').element.value).toBe('openRouter')
+    expect(restored.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+    reopened.unmount()
   })
 
   it('can save one disputed reference price and a sole primary quote while leaving other rows untouched', async () => {

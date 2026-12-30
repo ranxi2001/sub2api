@@ -39,6 +39,8 @@ export default {
   newSource: 'Sub2API new-model feed',
   base: 'BaseLLM pricing preset',
   modelsDev: 'models.dev pricing preset',
+  openRouter: 'OpenRouter public model prices',
+  openRouterHint: 'Approve flat USD token prices by exact OpenRouter model ID. Manual prices and models missing from the feed stay active.',
   custom: 'Custom LiteLLM file',
   interval: 'Automatic checks',
   off: 'Manual only',
