@@ -10,9 +10,7 @@
           <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ p('desc') }}</p>
         </div>
         <div class="flex flex-wrap gap-2">
-          <button class="btn btn-secondary" :disabled="busy || !catalog" @click="openSource">
-            {{ p('choose') }}</button
-          ><button class="btn btn-primary" :disabled="busy || !catalog" @click="openEdit()">
+          <button class="btn btn-primary" :disabled="busy || !catalog" @click="openEdit()">
             {{ p('add') }}
           </button>
         </div>
@@ -26,9 +24,12 @@
             <strong class="font-medium">{{ activeSourceName }}</strong>
             <p class="break-all text-xs text-gray-500">{{ catalog.status.url }}</p>
           </div>
-          <button class="btn btn-secondary" :disabled="busy || !catalog.status.url" @click="checkSource">
-            {{ busy ? p('ongoing') : p('check') }}
-          </button>
+          <div class="flex flex-wrap gap-2">
+            <button class="btn btn-secondary" :disabled="busy" @click="openSource">{{ p('choose') }}</button>
+            <button class="btn btn-secondary" :disabled="busy || !catalog.status.url" @click="checkSource">
+              {{ busy ? p('ongoing') : p('check') }}
+            </button>
+          </div>
         </div>
         <dl class="mt-4 grid grid-cols-2 gap-3 border-t pt-3 text-sm dark:border-dark-700 lg:grid-cols-4">
           <div>

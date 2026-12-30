@@ -658,7 +658,7 @@ const routes: RouteRecordRaw[] = [
     path: '/admin/price-catalog',
     name: 'AdminPriceCatalog',
     component: () => import('@/views/admin/PriceCatalogView.vue'),
-    meta: { requiresAuth: true, requiresAdmin: true, title: 'Global model prices', titleKey: 'priceCatalog.title' }
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Global model settings', titleKey: 'priceCatalog.title' }
   },
   {
     path: '/admin/custom-upstream',

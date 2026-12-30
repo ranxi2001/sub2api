@@ -94,7 +94,7 @@ export default {
     requestQuantityHint: '返回内容里没有时用它，提交时也按它预估费用',
     defaultQuantity: '都没有时按多少算',
     cachedHint: '包含在输入 Token 里',
-    priceHint: '单价在「全局模型价卡」里按模型设置，规则和表达式也能用。',
+    priceHint: '单价在「全局模型配置」里按模型设置，规则和表达式也能用。',
     useAs: '把它用作',
     showFields: '看字段',
     editText: '改内容',
