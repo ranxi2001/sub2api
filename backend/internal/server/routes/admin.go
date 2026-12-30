@@ -69,6 +69,8 @@ func RegisterAdminRoutes(
 		admin.PUT("/supplier-accounts/:id/product", gin.HandlerFunc(stepUpAuth), h.Supplier.AdminAssignRateProduct)
 	}
 	registerQQBotAdminRoutes(admin, h)
+	admin.GET("/weekly-priority", middleware.AdminOnly(), h.Admin.Account.WeeklyPriority)
+	admin.PUT("/weekly-priority", gin.HandlerFunc(stepUpAuth), middleware.AdminOnly(), h.Admin.Account.WeeklyPriority)
 	if h.User != nil {
 		admin.GET("/gift-credits", middleware.AdminOnly(), h.User.AdminGifts)
 		admin.POST("/gift-credits", gin.HandlerFunc(stepUpAuth), middleware.AdminOnly(), h.User.AdminGifts)

@@ -840,6 +840,8 @@ PUT	/api/v1/admin/user-attributes/:id	write	admin	none	false	true	-
 POST	/api/v1/admin/user-attributes/batch	write	admin	none	false	true	-
 PUT	/api/v1/admin/user-attributes/reorder	write	admin	none	false	true	-
 GET	/api/v1/admin/user-recharges	read	admin	none	false	true	-
+GET	/api/v1/admin/weekly-priority	read	admin	none	false	false	-
+PUT	/api/v1/admin/weekly-priority	dangerous	admin	route	false	false	-
 GET	/api/v1/admin/gift-credits	read	admin	none	false	false	-
 POST	/api/v1/admin/gift-credits	dangerous	admin	route	false	false	-
 GET	/api/v1/admin/users	read	admin	none	false	true	users.read
