@@ -72,7 +72,11 @@ func TestImageEditFormForwardingPreservesMappingAndUploads(t *testing.T) {
 			}
 			c, parsed := imageFormContext(t, openAIImagesEditsEndpoint, contentType, body)
 			account := b64BackfillAccount(false)
-			account.Credentials["base_url"] = "https://rpm.tosky.io/v1"
+			base := "https://images.example.com/v1"
+			if input == "json" {
+				base = "https://relay.example.com/v1"
+			}
+			account.Credentials["base_url"] = base
 			account.Credentials["model_mapping"] = map[string]any{"gpt-image-2": "gpt-image-1"}
 			upstream := imageFormUpstream()
 			svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: upstream}
@@ -81,7 +85,7 @@ func TestImageEditFormForwardingPreservesMappingAndUploads(t *testing.T) {
 			require.Equal(t, 1, result.ImageCount)
 			require.Len(t, upstream.requests, 1, "an edit is submitted only once")
 			req := upstream.requests[0]
-			require.Equal(t, "https://rpm.tosky.io/v1/images/edits", req.URL.String())
+			require.Equal(t, base+"/images/edits", req.URL.String())
 			require.Equal(t, "Bearer sk-test", req.Header.Get("Authorization"))
 			require.EqualValues(t, len(upstream.bodies[0]), req.ContentLength)
 			require.NoError(t, req.ParseMultipartForm(1<<20))
@@ -107,10 +111,9 @@ func TestImageEditFormForwardingPreservesMappingAndUploads(t *testing.T) {
 
 func TestImageEditFormForwardingScope(t *testing.T) {
 	for _, tc := range []struct{ name, ids, base, endpoint string }{
-		{"disabled", "", "https://rpm.tosky.io", openAIImagesEditsEndpoint},
-		{"other account", "17", "https://rpm.tosky.io", openAIImagesEditsEndpoint},
-		{"other host", "7", "https://relay.example.com", openAIImagesEditsEndpoint},
-		{"generations", "7", "https://rpm.tosky.io", openAIImagesGenerationsEndpoint},
+		{"disabled", "", "https://images.example.com", openAIImagesEditsEndpoint},
+		{"other account", "17", "https://images.example.com", openAIImagesEditsEndpoint},
+		{"generations", "7", "https://images.example.com", openAIImagesGenerationsEndpoint},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("SUB2API_IMAGE_EDIT_FORM_ACCOUNT_IDS", tc.ids)
@@ -148,7 +151,7 @@ func TestImageEditFormRemoteDownloadPolicyAndFailures(t *testing.T) {
 			body := imageFormJSON(t, tc.refs...)
 			c, parsed := imageFormContext(t, openAIImagesEditsEndpoint, "application/json", body)
 			account := b64BackfillAccount(false)
-			account.Credentials["base_url"] = "https://rpm.tosky.io/v1"
+			account.Credentials["base_url"] = "https://images.example.com/v1"
 			proxyID := int64(1)
 			account.ProxyID = &proxyID
 			account.Proxy = &Proxy{Protocol: "http", Host: "proxy.example.com", Port: 8080}

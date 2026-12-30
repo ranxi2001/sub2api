@@ -992,6 +992,8 @@ export default { qqbot: {
   "connection": "QQ 接入",
   "encryptionRequired": "保存密钥前需在服务器配置固定的 TOTP_ENCRYPTION_KEY，避免重启后无法解密。",
   "clearSecret": "清除已保存密钥",
+  "sitePublicURL": "站点公开地址（可选）",
+  "sitePublicURLHint": "填写 HTTP(S) 地址后，群内绑定引导会附上个人资料页链接。留空则只显示操作说明。",
   "sandbox": "使用 QQ 沙箱环境",
   "webhook": "QQ 开放平台 HTTPS 回调地址",
   "eventsHelp": "接入 GROUP_AT_MESSAGE_CREATE 和 GROUP_MESSAGE_CREATE，并由群主在 QQ 中开启“接收所有消息”。帮助一次展示全部指令，按钮点击后填入指令，由用户发送。兼容旧版回调按钮需订阅 INTERACTION_CREATE，并开通互动回应接口权限。活动指令和生图无需 {'@'}，普通聊天需 {'@'} 机器人（指定群可开启自主回复）；全量模式识别 {'@'} 需 bot_state 接口权限。邀请奖励还需群成员加入、退出和申请事件，申请事件要求群管理员身份。",

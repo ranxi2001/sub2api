@@ -127,7 +127,7 @@ export default {
   "openingFee": "Subsite opening fee",
   "openingFeeHint": "Charged once from the applicant's main-site balance when an opening is submitted; automatically refunded in full if the application is closed while still pending (rejected). Set 0 for free opening.",
   "platformSuffixes": "Platform domain suffixes",
-  "platformSuffixesHint": "One suffix per line (e.g. zhake.win). Applicants pick a prefix that is combined with a suffix into the full platform domain. A suffix may be any domain hosted with the platform, not only domains owned by the main site (e.g. onefly.si).",
+  "platformSuffixesHint": "One suffix per line (e.g. zhake.win). Applicants pick a prefix that is combined with a suffix into the full platform domain. A suffix may be any domain hosted with the platform, not only domains owned by the main site (e.g. suffix.example.com).",
   "platformReservedPrefixes": "Reserved prefixes",
   "platformReservedPrefixesHint": "One per line. Applicants cannot register these prefixes (e.g. admin, api and other official entry points). Saving an empty list restores the built-in defaults.",
   "platformPrefixMinLength": "Minimum prefix length",

@@ -11,6 +11,7 @@ import (
 var ErrDisabled = errors.New("QQ 机器人尚未启用")
 
 type Config struct {
+	SitePublicURL            string                   `json:"site_public_url"`
 	InviteCouponTemplateID   int64                    `json:"invite_coupon_template_id,omitempty"`
 	InviteCouponQuantity     int                      `json:"invite_coupon_quantity,omitempty"`
 	SetupWarning             string                   `json:"setup_warning,omitempty"`

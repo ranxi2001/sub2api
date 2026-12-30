@@ -9,7 +9,7 @@ release_tag=vX.Y.Z # 替换为实际发布版本
 curl -fsSL "https://raw.githubusercontent.com/ranxi2001/sub2api/$release_tag/deploy/upgrade-k3s.sh" | sudo bash -s -- --version "$release_tag"
 ```
 
-要求 root、Python 3.9+、curl 和 k3s；默认 namespace `tosky-canary`、Deployment `tosky-nerd`、容器 `sub2api`，可通过 `--namespace`、`--deployment`、`--container` 覆盖。仅支持已有单节点、单副本 Deployment，保留 Secret、PVC、资源、角色和更新策略。**该升级脚本不支持本目录的 StatefulSet；不要把其默认 namespace/Deployment 套用到请求副本模板。**`--dry-run` 只读解析版本与工作负载，不拉镜像或更新 Deployment。
+要求 root、Python 3.9+、curl 和 k3s；默认 namespace `sub2api-canary`、Deployment `sub2api`、容器 `sub2api`，可通过 `--namespace`、`--deployment`、`--container` 覆盖。仅支持已有单节点、单副本 Deployment，保留 Secret、PVC、资源、角色和更新策略。**该升级脚本不支持本目录的 StatefulSet；不要把其默认 namespace/Deployment 套用到请求副本模板。**`--dry-run` 只读解析版本与工作负载，不拉镜像或更新 Deployment。
 
 脚本自动解析稳定 Release 的完整 commit、匹配架构的 GHCR digest，验证标签并预拉取。临时容器不挂载生产数据，只检查二进制；同镜像初始化容器及 `verify-runtime` 的二进制摘要一起更新。相同版本和校验值时只验收，不强制重启。
 

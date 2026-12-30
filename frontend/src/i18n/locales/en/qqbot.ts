@@ -992,6 +992,8 @@ export default { qqbot: {
   "connection": "QQ connection",
   "encryptionRequired": "Configure a fixed TOTP_ENCRYPTION_KEY on the server before storing secrets.",
   "clearSecret": "Clear stored secret",
+  "sitePublicURL": "Public site URL (optional)",
+  "sitePublicURLHint": "Enter an HTTP(S) URL to include a profile link in group binding instructions. Leave blank for text only.",
   "sandbox": "Use QQ sandbox",
   "webhook": "HTTPS callback for QQ Open Platform",
   "eventsHelp": "Handle GROUP_AT_MESSAGE_CREATE and GROUP_MESSAGE_CREATE. The group owner must enable QQ Receive all messages. Help lists all commands at once; buttons fill in a command for the user to send. Legacy callback buttons require INTERACTION_CREATE and interaction response API access. Activity commands and image generation work without a mention; chat requires mentioning the bot unless autonomous replies are enabled for that group. Identifying mentions in full-message mode requires bot_state API access. Invitation rewards also require join, leave and join request events; join requests require group administrator permissions.",

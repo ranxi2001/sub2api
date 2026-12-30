@@ -83,7 +83,7 @@ func (s *Service) inviteInfo(ctx context.Context, c Config, j Job) (string, erro
  WHERE b.app_id=$1 AND b.member_id=$2 AND u.status='active' AND u.deleted_at IS NULL`, c.AppID, j.MemberID).Scan(&userID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Sprintf("🎁 **邀请奖励**\n每人奖励：%s\n每日上限：%d 人\n\n%s\n%s\n\n%s",
-			c.inviteRewardDescription(), c.InviteDailyLimit, conditions, requirement.invite(), bindFirst), nil
+			c.inviteRewardDescription(), c.InviteDailyLimit, conditions, requirement.invite(), bindFirst(c)), nil
 	}
 	if err != nil {
 		return "", err

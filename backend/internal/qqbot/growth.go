@@ -63,7 +63,7 @@ func (s *Service) processGrowthTasks(ctx context.Context, c Config, j Job, at ti
 	}
 	uid, err := boundUser(ctx, tx, c.AppID, j.MemberID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return bindFirst, 0, nil
+		return bindFirst(c), 0, nil
 	}
 	if err != nil {
 		return "", 0, err
@@ -71,7 +71,7 @@ func (s *Service) processGrowthTasks(ctx context.Context, c Config, j Job, at ti
 	var active int64
 	err = tx.QueryRowContext(ctx, `SELECT id FROM users WHERE id=$1 AND status='active' AND deleted_at IS NULL FOR UPDATE`, uid).Scan(&active)
 	if errors.Is(err, sql.ErrNoRows) {
-		return bindFirst, 0, nil
+		return bindFirst(c), 0, nil
 	}
 	if err != nil {
 		return "", 0, err

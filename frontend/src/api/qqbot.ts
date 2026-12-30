@@ -80,6 +80,7 @@ export interface QQBotConfig {
   health_notifications?: QQHealthNotificationConfig
   autonomous?: QQAutonomousConfig
   enabled: boolean; app_id: string; app_secret: string; app_secret_set: boolean; sandbox: boolean
+  site_public_url?: string
   allowed_groups: string[]; base_url: string; api_key: string; api_key_set: boolean
   custom_commands: QQBotCustomCommand[]
   site_knowledge?: QQSiteKnowledgeConfig

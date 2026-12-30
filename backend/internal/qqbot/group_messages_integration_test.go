@@ -112,7 +112,7 @@ func TestQQBotFullGroupCommandsAndMentionedChat(t *testing.T) {
 	}
 	enqueue("unbound-account", "/我的余额", "unbound-member", nil)
 	s.runOne(ctx)
-	require.Contains(t, lastReply.Load(), bindFirst)
+	require.Contains(t, lastReply.Load(), defaultBindingGuidance)
 	require.Zero(t, chats.Load())
 	require.Zero(t, images.Load())
 	beforeModels := replies.Load()

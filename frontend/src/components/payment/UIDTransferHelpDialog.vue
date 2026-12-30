@@ -50,7 +50,7 @@ const { t } = useI18n()
 const provider = computed(() => props.method === 'okx_pay' ? 'okx' : 'binance')
 const steps = computed(() => ['prepare', 'order', `${provider.value}.transfer`, 'confirm'])
 const apps = [
-  { name: 'binance', url: 'https://www.bsmkweb.net/register?ref=TOSKY' },
+  { name: 'binance', url: 'https://www.bsmkweb.net/register' },
   { name: 'okx', url: 'https://www.okx.com/join/88596413' },
 ] as const
 </script>

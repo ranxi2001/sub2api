@@ -4,7 +4,7 @@
 
 将 `SUB2API_IMAGE_EDIT_FORM_ACCOUNT_IDS` 设为逗号分隔的**上游账号 ID**（例如虚构的 `101,102`），并重启应用进程后，可为指定账号启用转换。默认空值，关闭兼容模式。Docker Compose 的四套配置均透传此变量；修改 `.env` 后需要重新创建应用容器。systemd 或 Kubernetes 部署需自行将变量注入应用进程。
 
-转换必须同时满足：账号类型为 API Key、上游 base URL 主机名严格匹配 `rpm.tosky.io`、端点为 `/v1/images/edits`、账号 ID 在白名单中。OAuth、generations 和未命中白名单的请求继续使用原路径。
+转换必须同时满足：账号类型为 API Key、端点为 `/v1/images/edits`、账号 ID 在白名单中。OAuth、generations 和未命中白名单的请求继续使用原路径。
 
 - JSON 中唯一的 `images[].image_url` 转为 multipart `image` 文件；`mask.image_url` 同样转为 `mask` 文件。支持 base64 data URL 和公共 HTTP(S) URL；不支持 `file_id`。
 - multipart 中唯一的 `image`、`image[]` 或 `image[0]` 上传统一命名为 `image`，保留文件字节、mask、其他字段以及映射后的模型名。

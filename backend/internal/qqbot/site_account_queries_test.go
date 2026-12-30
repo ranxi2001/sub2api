@@ -54,7 +54,7 @@ func TestSiteAccountBalanceUsesTrustedIdentityAndNeverWrites(t *testing.T) {
 				require.Contains(t, result.Text, "账户查询失败")
 				require.Equal(t, "account_query_failed", result.Decision.ErrorCode)
 			default:
-				require.Contains(t, result.Text, bindFirst)
+				require.Contains(t, result.Text, defaultBindingGuidance)
 				require.Equal(t, "binding_required", result.Decision.ErrorCode)
 			}
 			require.NotContains(t, result.Text, "secret-database-detail")
