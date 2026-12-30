@@ -1,7 +1,7 @@
 <template>
   <AppLayout>
     <main class="space-y-5">
-      <header class="flex flex-wrap items-start justify-between gap-4">
+      <header class="flex flex-wrap items-center justify-between gap-4">
         <div>
           <div class="flex items-center gap-2">
             <h1 class="text-2xl font-semibold">{{ p('title') }}</h1>
@@ -9,24 +9,22 @@
           </div>
           <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ p('desc') }}</p>
         </div>
-        <div class="flex flex-wrap gap-2">
-          <button class="btn btn-primary" :disabled="busy || !catalog" @click="openEdit()">
-            {{ p('add') }}
-          </button>
-        </div>
+        <button class="btn btn-primary" :disabled="busy || !catalog" aria-haspopup="dialog" @click="openEdit()">
+          {{ p('add') }}
+        </button>
       </header>
       <p v-if="error && !dialog" role="alert" class="alert-error">{{ error }}</p>
       <p v-if="message" role="status" class="text-sm text-emerald-700 dark:text-emerald-300">{{ message }}</p>
-      <section v-if="catalog" class="card p-4">
-        <div class="flex flex-wrap items-center justify-between gap-4">
+      <section v-if="catalog" class="card p-4" :aria-label="p('source')">
+        <div class="grid items-center gap-4 lg:grid-cols-[minmax(0,1fr)_auto]">
           <div class="min-w-0">
-            <div class="text-xs text-gray-500">{{ p('source') }}</div>
-            <strong class="font-medium">{{ activeSourceName }}</strong>
-            <p class="break-all text-xs text-gray-500">{{ catalog.status.url }}</p>
+            <h2 class="text-xs text-gray-500 dark:text-dark-300">{{ p('source') }}</h2>
+            <strong class="font-semibold">{{ activeSourceName }}</strong>
+            <p v-if="catalog.status.url" class="break-all text-xs text-gray-500 dark:text-dark-300">{{ catalog.status.url }}</p>
           </div>
           <div class="flex flex-wrap gap-2">
-            <button class="btn btn-secondary" :disabled="busy" @click="openSource">{{ p('choose') }}</button>
-            <button class="btn btn-secondary" :disabled="busy || !catalog.status.url" @click="checkSource">
+            <button class="btn btn-secondary max-sm:grow" :disabled="busy" aria-haspopup="dialog" @click="openSource">{{ p('choose') }}</button>
+            <button class="btn btn-secondary max-sm:grow" :disabled="busy || !catalog.status.url" @click="checkSource">
               {{ busy ? p('ongoing') : p('check') }}
             </button>
           </div>
@@ -158,7 +156,7 @@
                   </td>
                 </template>
                 <td>
-                  <button class="link" :disabled="busy" @click="openEdit(row)">{{ p('edit') }}</button>
+                  <button class="link" :disabled="busy" aria-haspopup="dialog" @click="openEdit(row)">{{ p('edit') }}</button>
                 </td>
               </tr>
               <tr v-if="!filteredRows.length">
