@@ -182,7 +182,7 @@
                 />
               </div>
             </component>
-            <PriceExpressionField v-if="mode === 'expression'" v-model="expression" :problem="expressionIssue" />
+            <PriceExpressionField v-if="mode === 'expression'" v-model="expression" :problem="expressionIssue" :timezone="timezone" :currency="currency" />
             <PriceRulesEditor
               v-else-if="mode === 'rules'" v-model="rules" :base="inheritedPrices" :currency="currency" :problem="ruleIssue" :sources="ruleSources"
             />

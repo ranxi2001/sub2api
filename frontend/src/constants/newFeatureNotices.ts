@@ -241,6 +241,7 @@ export const NEW_FEATURE_NOTICES = {
   benchmarkSync: 'model-benchmarks-sync-v1',
   catalogProfiles: 'catalog-model-profiles-tariffs-v1',
   priceRules: 'catalog-price-rules-v1',
+  newApiExpressionImport: 'catalog-new-api-expression-import-v1',
   customUpstream: 'custom-upstream-interfaces-rewrites-v1',
   catfkRecharge: 'native-catfk-recharge-v1',
   liandongDirectPayment: 'liandong-direct-payment-20261227',
