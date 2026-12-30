@@ -100,6 +100,7 @@ type ModelPricing struct {
 	operatorRule        *catalogRule
 	domesticLedgerModel string
 	aliasTarget         string // Catalog pricing identity only. Never used for routing.
+	exactModelPrice     bool
 	// UltrafastMultiplier is model-owned and independent of operator Fast pricing.
 	UltrafastMultiplier                float64
 	InputPricePerToken                 float64 // 每token输入价格 (USD)
@@ -1919,6 +1920,9 @@ func (s *BillingService) getModelPricingAt(model string, pricingAt time.Time) (*
 			return pricing, nil
 		}
 		retry, retryErr := s.getModelPricingAtOnce(stripped, pricingAt, true)
+		if retryErr == nil && retry.exactModelPrice {
+			retryErr = ErrModelPricingUnavailable
+		}
 		if retryErr == nil && (retry.operatorRule != nil || retry.InputPricePerToken > 0 || retry.OutputPricePerToken > 0) {
 			return retry, nil
 		}
@@ -1969,6 +1973,7 @@ func (s *BillingService) getModelPricingAtOnce(model string, pricingAt time.Time
 				domesticLedgerModel:                litellmPricing.domesticLedgerModel,
 				priceOverrides:                     litellmPricing.priceOverrides,
 				aliasTarget:                        litellmPricing.aliasTarget,
+				exactModelPrice:                    litellmPricing.exactModelPrice,
 				InputPricePerToken:                 litellmPricing.InputCostPerToken,
 				InputPricePerTokenPriority:         litellmPricing.InputCostPerTokenPriority,
 				OutputPricePerToken:                litellmPricing.OutputCostPerToken,
@@ -2526,8 +2531,8 @@ func (s *BillingService) applyModelSpecificPricingPolicy(model string, pricing *
 // calculateTokenCost 对分组/渠道自定义定价（Source 非 LiteLLM）传 false：
 // 强制覆盖会把运营者配置的售价盖回官方价，违反自定义定价语义。
 func (s *BillingService) applyModelSpecificPricingPolicyEx(model string, pricing *ModelPricing, forceDeepSeekRates bool, pricingAt time.Time) *ModelPricing {
-	if pricing == nil {
-		return nil
+	if pricing == nil || pricing.exactModelPrice {
+		return pricing
 	}
 	// DeepSeek 模型：目录/回退数据使用官方低谷价；override_file 显式覆盖的字段保留。
 	// （Flash 三档为 2026-09-10 官方降价后口径）。这是覆盖远端旧价的关键——远端
