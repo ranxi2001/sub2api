@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 )
@@ -467,7 +468,13 @@ func (s *Service) reserveUsage(ctx context.Context, c Config, j Job, kind string
 	return tx.Commit()
 }
 
-func (s *Service) reward(ctx context.Context, c Config, j Job, kind string) (string, error) {
+func (s *Service) reward(ctx context.Context, c Config, j Job, kind string) (text string, retErr error) {
+	var userID int64
+	defer func() {
+		if retErr != nil {
+			slog.ErrorContext(ctx, "QQ bot reward settlement failed", "user_id", userID, "kind", kind, "err", retErr)
+		}
+	}()
 	if kind != "checkin" && kind != "invite" {
 		return "", errors.New("奖励类型不正确")
 	}
@@ -524,7 +531,6 @@ func (s *Service) reward(ctx context.Context, c Config, j Job, kind string) (str
 			return "", err
 		}
 	}
-	var userID int64
 	err = tx.QueryRowContext(ctx, `SELECT b.user_id FROM qq_bot_bindings b JOIN users u ON u.id=b.user_id WHERE b.app_id=$1 AND b.member_id=$2 AND u.status='active' AND u.deleted_at IS NULL`, c.AppID, j.MemberID).Scan(&userID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return bindFirst(c), nil
@@ -628,8 +634,9 @@ func (s *Service) reward(ctx context.Context, c Config, j Job, kind string) (str
 	if kind == "invite" {
 		couponID, couponQuantity = c.InviteCouponTemplateID, c.InviteCouponQuantity
 	}
+	couponGranted := false
 	if couponQuantity > 0 {
-		_, err = grantActivityReward(ctx, tx, c, Job{GroupID: j.GroupID, MemberID: recipientMember}, userID, key+":coupon", kind, "日常活动优惠券", GrowthReward{Type: "coupon", CouponTemplateID: couponID, Quantity: couponQuantity}, rewardAt)
+		couponGranted, err = grantActivityReward(ctx, tx, c, Job{GroupID: j.GroupID, MemberID: recipientMember}, userID, key+":coupon", kind, "日常活动优惠券", GrowthReward{Type: "coupon", CouponTemplateID: couponID, Quantity: couponQuantity}, rewardAt)
 		if err != nil {
 			return "", err
 		}
@@ -666,8 +673,8 @@ func (s *Service) reward(ctx context.Context, c Config, j Job, kind string) (str
 	if kind == "invite" {
 		return "🎁 邀请奖励已发放：" + c.inviteRewardDescription(), nil
 	}
-	text := fmt.Sprintf("✅ **签到成功**\n到账：USD %.2f\n累计签到 %d 天\n连签 %d 天", amount, checkinTotal, streak)
-	if couponQuantity > 0 {
+	text = fmt.Sprintf("✅ **签到成功**\n到账：USD %.2f\n累计签到 %d 天\n连签 %d 天", amount, checkinTotal, streak)
+	if couponGranted {
 		text += fmt.Sprintf("\n充值优惠券 × %d，发送「我的优惠券」查看", couponQuantity)
 	}
 	text += milestoneText

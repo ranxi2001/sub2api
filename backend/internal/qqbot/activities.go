@@ -272,6 +272,9 @@ func (s *Service) saveActivityConfig(ctx context.Context, key string, lock int64
 		if next.RewardDistribution == nil {
 			next.RewardDistribution = current.RewardDistribution
 		}
+		if next.MinAmount == 0 && next.MaxAmount == 0 {
+			next.MinAmount, next.MaxAmount = current.MinAmount, current.MaxAmount
+		}
 		if next.Milestones == nil {
 			next.Milestones = current.Milestones
 		}

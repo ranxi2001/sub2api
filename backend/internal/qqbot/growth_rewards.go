@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 	"unicode"
@@ -143,6 +144,13 @@ func grantActivityReward(ctx context.Context, tx *sql.Tx, c Config, j Job, uid i
 	switch reward.Type {
 	case "coupon":
 		_, err = coupon.Issue(ctx, tx, reward.CouponTemplateID, uid, reward.Quantity, "qq_"+source, key, at)
+		if errors.Is(err, coupon.ErrLimit) {
+			if _, updateErr := tx.ExecContext(ctx, `UPDATE qq_bot_reward_codes SET status='skipped' WHERE id=$1`, id); updateErr != nil {
+				return false, updateErr
+			}
+			slog.WarnContext(ctx, "QQ bot activity coupon reward skipped", "user_id", uid, "source", source, "reward_type", reward.Type, "err", err)
+			return false, nil
+		}
 		if err == nil {
 			_, err = tx.ExecContext(ctx, `UPDATE qq_bot_reward_codes SET coupon_template_id=$2 WHERE id=$1`, id, reward.CouponTemplateID)
 		}
