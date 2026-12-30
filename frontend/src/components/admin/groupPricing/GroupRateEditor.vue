@@ -1,9 +1,9 @@
 <template>
-  <section class="min-w-0 space-y-3" :aria-label="group.name">
+  <section ref="editor" class="min-w-0 space-y-3" :aria-label="group.name">
     <div class="flex flex-wrap items-start justify-between gap-2">
       <div class="min-w-0">
         <h4 class="break-words text-base font-semibold text-gray-900 dark:text-gray-100">{{ group.name }}</h4>
-        <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+        <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300">
           <span>{{ group.platform }} · #{{ group.id }}</span>
           <span>{{ w('rate') }} {{ group.rate_multiplier }}×</span>
           <span v-if="group.image_rate_independent">{{ w('imageRate') }} {{ group.image_rate_multiplier }}×</span>
@@ -52,21 +52,23 @@
       </p>
       <template v-else>
         <div class="space-y-3">
-          <div class="text-sm font-medium">{{ t('admin.groupPricing.units', {unit: w(units[draft.mode])}) }}</div>
+          <div class="text-sm font-medium">{{ t('admin.groupPricing.units', {unit: w(units[draft.mode])}) }} · {{ currency || w('settlement') }}</div>
           <div v-if="draft.mode === 'token'" class="grid grid-cols-2 gap-3">
             <label v-for="field in primaryFields" :key="field" class="min-w-0">
               <span class="input-label">{{ w(field) }}</span>
               <input v-bind="attrs(field)" @input="write(field, $event)" />
-              <span v-if="preview(field)" class="mt-1 block break-words text-xs tabular-nums text-primary-700 dark:text-primary-400">{{ preview(field) }}</span>
+              <span v-if="error(field)" :id="errorId(field)" role="alert" class="mt-1 block text-xs text-red-700 dark:text-red-300">{{ w(error(field)) }}</span>
+              <span v-for="line in preview(field)" :key="line" class="mt-1 block break-words text-xs tabular-nums text-primary-700 dark:text-primary-300">{{ line }}</span>
             </label>
           </div>
-          <div v-else class="grid grid-cols-2 items-end gap-3">
+          <div v-else class="grid grid-cols-2 items-start gap-3">
             <label class="min-w-0">
               <span class="input-label">{{ w('amount') }}</span>
               <input v-bind="attrs(draft.mode)" @input="writeUnit" />
+              <span v-if="error(draft.mode)" :id="errorId(draft.mode)" role="alert" class="mt-1 block text-xs text-red-700 dark:text-red-300">{{ w(error(draft.mode)) }}</span>
             </label>
-            <div class="flex min-h-[42px] items-center rounded-lg bg-primary-50 px-3 py-2 text-sm font-semibold tabular-nums text-primary-800 dark:bg-primary-900/20 dark:text-primary-300">
-              {{ preview(draft.mode) || '—' }}
+            <div class="mt-[1.625rem] flex min-h-[42px] min-w-0 items-center [overflow-wrap:anywhere] rounded-lg bg-primary-50 px-3 py-2 text-sm font-semibold tabular-nums text-primary-800 dark:bg-primary-900/20 dark:text-primary-300">
+              {{ preview(draft.mode)[0] || '—' }}
             </div>
           </div>
           <details v-if="draft.mode === 'token'" class="rounded-lg border border-gray-200 px-3 py-2 dark:border-dark-600">
@@ -75,11 +77,11 @@
               <label v-for="field in extras" :key="field" class="min-w-0">
                 <span class="input-label">{{ w(field) }}</span>
                 <input v-bind="attrs(field)" @input="write(field, $event)" />
+                <span v-if="error(field)" :id="errorId(field)" role="alert" class="mt-1 block text-xs text-red-700 dark:text-red-300">{{ w(error(field)) }}</span>
               </label>
               <p v-if="group.platform === 'openai'" class="self-end text-xs text-gray-500">{{ w('minimumHint') }}</p>
             </div>
           </details>
-          <p v-if="issue" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ w(issue) }}</p>
         </div>
         <div class="space-y-1 rounded-xl bg-gray-50 p-3 text-xs leading-relaxed text-gray-600 dark:bg-dark-900 dark:text-gray-300">
           <p v-if="draft.rule && draft.mode !== draft.initial.mode" class="font-medium text-amber-700 dark:text-amber-400">{{ w('modeChange') }}</p>
@@ -94,27 +96,41 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { cacheFields, effectiveRate, pending, pricingIssue, primaryFields, type PriceDraft, type PriceField, type PriceMode } from './groupPrice'
+import { cacheFields, pending, priceFieldIssue, primaryFields, type PriceDraft, type PriceField, type PriceMode } from './groupPrice'
+import { previewRates, units, type Settlement } from './groupPriceReview'
 import type { PricingRow } from './useGroupPricing'
 
-const props = defineProps<{ row: PricingRow; hasEdits: boolean }>()
+const props = defineProps<{ row: PricingRow; hasEdits: boolean; currency?: Settlement }>()
 const emit = defineEmits<{ update: [value: PriceDraft]; reset: []; full: []; reload: [] }>()
 const { t } = useI18n()
 const w = (key: string) => t('admin.groupPricing.' + key)
 const group = computed(() => props.row.group)
 const draft = computed(() => props.row.draft)
-const issue = computed(() => pricingIssue(draft.value))
+const editor = ref<HTMLElement>()
+const id = useId()
+const error = (field: PriceField) => priceFieldIssue(draft.value, field)
+const errorId = (field: PriceField) => id + '-price-' + field
+
+function focusIssue() {
+  const input = editor.value?.querySelector<HTMLInputElement>('input[aria-invalid="true"]')
+  const details = input?.closest('details')
+  if (details) details.open = true
+  const target = input ?? editor.value?.querySelector<HTMLButtonElement>('[role="alert"] button, [aria-pressed="true"]')
+  target?.focus()
+}
+defineExpose({ focusIssue })
 const methods = ['token', 'image', 'per_request', 'video'] as const
 const hints = { token: 'tokenHint', image: 'imageHint', per_request: 'callHint', video: 'videoHint' }
-const units = { token: 'unitToken', image: 'unitImage', per_request: 'unitRequest', video: 'unitVideo' }
 const extras = computed<readonly PriceField[]>(() => group.value.platform === 'openai'
   ? [...cacheFields, 'image_minimum_charge'] : cacheFields)
 
 function attrs(field: PriceField) {
   return {
-    value: draft.value.values[field], class: 'input tabular-nums', inputmode: 'decimal' as const,
+    value: draft.value.values[field], class: ['input tabular-nums', error(field) && 'border-red-600 dark:border-red-400'],
+    inputmode: 'decimal' as const, 'aria-invalid': !!error(field),
+    'aria-describedby': error(field) ? errorId(field) : undefined,
     'data-testid': 'rate-field-' + field, autocomplete: 'off',
     placeholder: draft.value.mode === 'token' && field !== 'image_minimum_charge' ? w('default') : '0.00',
   }
@@ -135,10 +151,8 @@ function writeUnit(event: Event) {
 }
 
 function preview(field: PriceField) {
-  const raw = draft.value.values[field]?.trim()
-  if (!raw || issue.value) return ''
-  const rate = effectiveRate(group.value, field === 'image_input_price' || field === 'image_output_price' ? 'image' : draft.value.mode)
-  const value = Number(raw) * rate
-  return Number.isFinite(value) ? t('admin.groupPricing.after', { value: Number(value.toPrecision(10)) }) : ''
+  if (error(field)) return []
+  return previewRates(group.value, draft.value, field, props.currency)
+    .map(item => t('admin.groupPricing.' + item.label, { value: item.value }))
 }
 </script>

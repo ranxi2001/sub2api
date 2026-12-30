@@ -25,6 +25,7 @@ export const NEW_FEATURE_NOTICES = {
   betaPolicyAllowlists: 'anthropic-beta-policy-allowlists-v1',
   groupPublishedModels: 'group-published-models-control-v1',
   groupModelPricing: 'group-model-pricing-panel-v1',
+  groupPriceReview: 'group-price-review-v1',
   fundsLedger: 'channel-funds-ledger-20261221',
   userRechargeRecords: 'user-recharge-history-20261221',
   announcementSubsites: 'announcement-include-subsites-v1',
