@@ -985,6 +985,7 @@ export default {
       effort: '推理强度',
       defaultEffort: '默认',
       efforts: { 'non-reasoning': '不推理', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '超高', max: '最高' },
+      bestScores: '评测 · 各项最高',
       scoreColumns: { intelligence: '综合智能', coding: '编程', agentic: '智能体', tokens_per_second: '输出速度（Token/秒）' },
       sourceNote: '评测版本 {version}，数据更新于 {date}，不代表本站各分组的实际表现。模型数据参考',
       successRate: '成功率 {rate}%',

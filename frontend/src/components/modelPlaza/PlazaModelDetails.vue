@@ -19,7 +19,7 @@
       <div
         class="flex min-w-0 items-center gap-2 pt-3 text-xs font-medium text-gray-500 dark:text-dark-300 sm:pt-0 sm:text-sm"
       >
-        <PlazaModelIcon :platform="entry.platform" :icon="profile?.icon" :class="platformTextClass(entry.platform)" />
+        <PlazaModelIcon :platform="entry.platform" :vendor="entry.vendor" :icon="profile?.icon" :class="platformTextClass(entry.platform)" />
         <span class="truncate">{{ entry.vendor || platformLabel(entry.platform) }}</span>
         <span aria-hidden="true" class="text-gray-400">·</span>
         <span class="shrink-0">{{ t('modelPlaza.catalog.offers', { count: entry.offers.length }) }}</span>
@@ -28,6 +28,10 @@
         </button>
       </div>
     </div>
+    <PlazaFactsLine
+      v-if="active === 'prices'" class="shrink-0 border-b px-4 py-3 sm:px-6 dark:border-dark-700"
+      :facts="entry.facts" :measured="offers[0]?.model.stats" :show-scores="!!scoreSource"
+    />
     <div v-if="profile && (profile.description || profile.tags?.length || profile.endpoints?.length || profile.display_name || profile.status === 'preview')" class="max-h-[24dvh] shrink-0 space-y-2 overflow-y-auto border-b px-4 py-3 text-sm dark:border-dark-700 sm:px-6">
       <div v-if="profile.display_name || profile.status === 'preview'" class="flex flex-wrap items-center gap-2">
         <code v-if="profile.display_name" class="text-xs text-gray-500 dark:text-dark-300">{{ entry.name }}</code>
@@ -69,6 +73,7 @@
 import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
+import PlazaFactsLine from './PlazaFactsLine.vue'
 import PlazaModelIcon from './PlazaModelIcon.vue'
 import { platformLabel, platformTextClass } from '@/utils/platformColors'
 import type { ModelScoreSource } from '@/api/modelPlaza'

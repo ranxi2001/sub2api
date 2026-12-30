@@ -86,9 +86,22 @@ const pick = (wrapper: Wrapper, filter: string, label: string) =>
   wrapper.findAll(`[data-filter="${filter}"]`).find(button => button.text().includes(label))!.trigger('click')
 
 describe('plaza model facts', () => {
+  it('identifies the manufacturer and shows benchmarks alongside default pricing', async () => {
+    const data = response()
+    data.facts!.alpha.vendor = 'Google'
+    const wrapper = await render({ model: 'openai/alpha' }, data)
+    const card = wrapper.findAll('[data-model-card]').find(item => item.text().includes('alpha'))!
+    expect(card.get('platform-icon-stub').attributes('platform')).toBe('gemini')
+    expect(wrapper.findAll('[data-score-summary]').length).toBeGreaterThan(1)
+    expect(wrapper.find('[data-plaza-default]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('shows specifications on the card and credits scores in the details', async () => {
     const wrapper = await render({ model: 'openai/alpha', tab: 'facts' })
     const card = wrapper.findAll('[data-model-card]').find(item => item.text().includes('alpha'))!
+    expect(card.get('[data-score-summary]').text()).toContain('57.6')
+    expect(card.get('[data-score-summary]').text()).toContain('95')
     expect(card.text()).toContain('Acme')
     expect(card.get('[data-plaza-facts]').text()).toContain('400K 上下文')
     expect(card.get('[data-plaza-facts]').text()).toContain('推理、工具调用')

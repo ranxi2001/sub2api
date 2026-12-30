@@ -63,7 +63,7 @@
         <button type="button" class="shrink-0 rounded p-0.5" :aria-label="t('common.close')" @click="missing = ''"><Icon name="x" size="sm" /></button>
       </div>
       <PlazaCatalogResults
-        v-if="filtered.length" :entries="visible" :view="view" :unit="unit"
+        v-if="filtered.length" :show-scores="!!scoreSource" :entries="visible" :view="view" :unit="unit"
         :price-display="priceDisplay" :performance-enabled="performanceEnabled" @open="openDetails"
       />
       <div v-else class="rounded-2xl border border-dashed border-gray-300 py-16 text-center text-sm text-gray-500 dark:border-dark-600 dark:text-dark-300">
@@ -71,7 +71,7 @@
         <p>{{ t(entries.length ? 'modelPlaza.noSearchResult' : 'modelPlaza.catalog.empty') }}</p>
         <button v-if="active" type="button" class="reset mt-3" @click="reset">{{ t('common.reset') }}</button>
       </div>
-      <p v-if="filtered.length && scoreSource && scoreSorts.includes(sort)" class="text-xs text-gray-500 dark:text-dark-300" data-score-credit>
+      <p v-if="filtered.length && scoreSource && (scoreSorts.includes(sort) || visible.some(item => item.facts?.scores?.length))" class="text-xs text-gray-500 dark:text-dark-300" data-score-credit>
         {{ t('modelPlaza.facts.sourceNote', { version: scoreSource.version, date: scoreSource.updated }) }}
         <a :href="scoreSource.url" target="_blank" rel="noopener noreferrer" class="underline underline-offset-2">{{ scoreSource.name }}</a>
       </p>

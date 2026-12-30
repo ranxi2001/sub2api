@@ -6,7 +6,7 @@
     >
       <div class="flex items-start gap-3">
         <span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl" :class="platformBadgeLightClass(row.entry.platform)">
-          <PlazaModelIcon :platform="row.entry.platform" :icon="row.profile?.icon" />
+          <PlazaModelIcon :platform="row.entry.platform" :vendor="row.vendor" :icon="row.profile?.icon" />
         </span>
         <div class="min-w-0 flex-1">
           <h2 class="line-clamp-2 font-mono text-[15px] font-semibold leading-5 text-gray-950 [overflow-wrap:anywhere] dark:text-white" :title="row.entry.name">
@@ -40,7 +40,7 @@
           <span v-if="row.profile.tags && row.profile.tags.length > 3" class="text-gray-500">+{{ row.profile.tags.length - 3 }}</span>
         </div>
       </div>
-      <PlazaFactsLine :facts="row.entry.facts" :measured="row.stats" />
+      <PlazaFactsLine :show-scores="showScores" :facts="row.entry.facts" :measured="row.stats" />
       <div v-if="row.tiers.length || row.periods.length > 1" class="flex items-center gap-2 text-xs">
         <label v-if="row.tiers.length" class="price-control" :title="row.tierHint">
           <span class="shrink-0">{{ t('modelPlaza.catalog.context') }}</span>
@@ -101,14 +101,14 @@
           <tr v-for="(period, index) in row.periods" :key="index" class="catalog-period hover:bg-gray-50 dark:hover:bg-dark-700/40">
             <td v-if="index === 0" :rowspan="row.periods.length">
               <div class="flex items-center gap-2">
-                <PlazaModelIcon :platform="row.entry.platform" :icon="row.profile?.icon" :class="platformTextClass(row.entry.platform)" />
+                <PlazaModelIcon :platform="row.entry.platform" :vendor="row.vendor" :icon="row.profile?.icon" :class="platformTextClass(row.entry.platform)" />
                 <div class="w-40 [overflow-wrap:anywhere] 2xl:w-56">
                   <button type="button" class="text-left font-mono font-semibold hover:underline" @click="emit('open', row.entry)">
                     {{ row.profile?.display_name || row.entry.name }}
                   </button>
                   <p v-if="row.profile?.display_name" class="text-xs text-gray-500">{{ row.entry.name }}</p>
                   <p class="text-xs text-gray-500 dark:text-dark-300">{{ row.vendor || platformLabel(row.entry.platform) }}<span v-if="row.profile?.status === 'preview'" class="ml-2 text-amber-700 dark:text-amber-300">{{ t('modelPlaza.catalog.previewStatus') }}</span></p>
-                  <PlazaFactsLine class="mt-1" :facts="row.entry.facts" :measured="row.stats" />
+                  <PlazaFactsLine class="mt-1" :show-scores="showScores" :facts="row.entry.facts" :measured="row.stats" />
                 </div>
                 <button type="button" class="copy-button" :aria-label="t('modelPlaza.table.copyModelId', { model: row.entry.name })" @click="copyToClipboard(row.entry.name)">
                   <Icon name="copy" size="sm" />
@@ -181,6 +181,7 @@ import {
 
 const props = defineProps<{
   entries: CatalogEntry[]
+  showScores?: boolean
   performanceEnabled?: boolean
   priceDisplay?: PlazaPriceDisplay
   view: 'grid' | 'table'

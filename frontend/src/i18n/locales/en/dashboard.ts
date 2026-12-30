@@ -980,6 +980,7 @@ export default {
       effort: 'Reasoning effort',
       defaultEffort: 'Default',
       efforts: { 'non-reasoning': 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Maximum' },
+      bestScores: 'Benchmark highs',
       scoreColumns: { intelligence: 'Intelligence', coding: 'Coding', agentic: 'Agentic', tokens_per_second: 'Output speed (tokens/s)' },
       sourceNote: 'Benchmark version {version}, updated {date}. It does not describe the groups of this site. Model data from',
       successRate: '{rate}% success',
