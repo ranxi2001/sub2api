@@ -1,5 +1,6 @@
 import type { CustomApi, CustomApiCall, CustomApiUnit, CustomApiUsage } from '@/api/admin/customUpstream'
 import { parseJson } from './jsonFields'
+import { fromTaskPriceDraft, toTaskPriceDraft, type DraftTaskPriceProfile } from './taskPriceDraft'
 
 export const methods = ['POST', 'PUT', 'PATCH', 'GET', 'DELETE'] as const
 export const submitMethods = ['POST', 'PUT', 'PATCH'] as const
@@ -26,6 +27,7 @@ export interface ApiDraft {
   others: DraftCall[]
   response: { task_id: string; status: string; succeeded: string; failed: string; result: string; error: string }
   usage_profiles: string
+  task_prices: DraftTaskPriceProfile[]
   usage: {
     kind: CustomApiUsage['kind']
     unit: CustomApiUnit
@@ -64,6 +66,7 @@ export function toApiDraft(api?: Partial<CustomApi>): ApiDraft {
       failed: (response.failed ?? []).join(', '), result: response.result ?? '', error: response.error ?? ''
     },
     usage_profiles: api?.usage_profiles?.length ? JSON.stringify(api.usage_profiles, null, 2) : '',
+    task_prices: toTaskPriceDraft(api?.task_prices),
     usage: {
       kind: usage?.kind ?? 'units', unit: usage?.unit ?? 'second', response_path: usage?.response_path ?? '',
       request_path: usage?.request_path ?? '', default: usage?.default ?? '', divide: usage?.divide ?? '', request_divide: usage?.request_divide ?? '',
@@ -181,7 +184,7 @@ export function fromApiDraft(draft: ApiDraft, strict = true): CustomApi {
       task_id: text(response.task_id), status: text(response.status), result: text(response.result), error: text(response.error),
       ...(response.status.trim() ? { succeeded, failed } : {})
     },
-    usage: measured
+    usage: measured, task_prices: fromTaskPriceDraft(draft.task_prices)
   }
 }
 

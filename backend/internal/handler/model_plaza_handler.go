@@ -71,6 +71,7 @@ type modelPlazaTimePricing struct {
 
 // modelPlazaModel 广场模型条目：实收口径展示定价（白名单形态）+ 官方参考价。
 type modelPlazaModel struct {
+	TaskPricing              []service.PlazaTaskPrice        `json:"task_pricing,omitempty"`
 	TokenRates               *service.PlazaTokenRates        `json:"token_rates,omitempty"`
 	DefaultTokenRates        *service.PlazaTokenRates        `json:"default_token_rates,omitempty"`
 	Profile                  *service.CatalogProfile         `json:"profile,omitempty"`
@@ -360,8 +361,8 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64, de
 			continue
 		}
 		models = append(models, modelPlazaModel{
-
-			Profile: m.Profile, Provider: m.Provider, TariffMode: m.TariffMode, PriceUnit: m.PriceUnit, PriceRules: m.PriceRules,
+			TaskPricing: m.TaskPricing,
+			Profile:     m.Profile, Provider: m.Provider, TariffMode: m.TariffMode, PriceUnit: m.PriceUnit, PriceRules: m.PriceRules,
 			TokenRates: m.TokenRates, DefaultTokenRates: m.DefaultTokenRates,
 			Name:                     m.Name,
 			Platform:                 m.Platform,

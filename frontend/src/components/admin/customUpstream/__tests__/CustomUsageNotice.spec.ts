@@ -24,16 +24,18 @@ describe('custom usage notice', () => {
  it('survives reload and stays independent of older and later notices', async () => {
   const old = NEW_FEATURE_NOTICES.customUpstream
   const current = NEW_FEATURE_NOTICES.customUsageProfiles
-  const later = 'future-feature-test'
+  const later = NEW_FEATURE_NOTICES.customTaskPrices
   expect(new Set([old, current, later]).size).toBe(3)
   localStorage.setItem(storage, JSON.stringify([old]))
   const first = open()
-  await first.get('[data-testid="new-feature-badge"]').trigger('click')
-  expect(first.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+  const usageBadge = '[data-testid="new-feature-badge"]:not([data-testid="task-prices-editor"] *)'
+  await first.get(usageBadge).trigger('click')
+  expect(first.find(usageBadge).exists()).toBe(false)
   expect(JSON.parse(localStorage.getItem(storage)!)).toEqual([old, current])
   first.unmount()
   const reloaded = open()
-  expect(reloaded.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+  expect(reloaded.find(usageBadge).exists()).toBe(false)
+  expect(reloaded.find('[data-testid="task-prices-editor"] [data-testid="new-feature-badge"]').exists()).toBe(true)
   expect(JSON.parse(localStorage.getItem(storage)!)).not.toContain(later)
   reloaded.unmount()
   const future = mount(NewFeatureBadge, { props: { userId: 101, noticeId: later }, global: { plugins: [createPinia(), englishTexts()] } })

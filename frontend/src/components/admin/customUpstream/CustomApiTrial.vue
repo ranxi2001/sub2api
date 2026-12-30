@@ -58,6 +58,7 @@
           </dd>
         </template>
       </dl>
+      <TaskPriceResult v-if="reading?.state !== 'failed' && reading?.meter.task_price" :result="reading.meter.task_price" :price="reading.price" :currency="reading.currency" :estimate-retained="reading.meter.estimate_retained" />
       <p v-if="readError" class="mt-2 text-xs text-red-600 dark:text-red-300">{{ readError }}</p>
     </section>
   </div>
@@ -69,9 +70,11 @@ import { useI18n } from 'vue-i18n'
 import { customUpstreamAPI as api, type CustomApi, type CustomApiReading } from '@/api/admin/customUpstream'
 import AccountSearch, { type FoundAccount } from './AccountSearch.vue'
 import SampleBox, { type FieldUse } from './SampleBox.vue'
-import { fromApiDraft, pathParts, splitList, type ApiDraft, type PathField, type SampleName } from './customApiDraft'
+import TaskPriceResult from './TaskPriceResult.vue'
+import { ApiProblem, fromApiDraft, pathParts, splitList, type ApiDraft, type PathField, type SampleName } from './customApiDraft'
 import { parseJson, readPath, shownValue } from './jsonFields'
 import { meterText, moneyText, upstreamErrorText } from './customApiText'
+import { TaskPriceDraftProblem } from './taskPriceDraft'
 
 const samples = defineModel<Record<SampleName, string>>('samples', { required: true })
 const props = defineProps<{ draft: ApiDraft; uses: Record<SampleName, FieldUse[]>; picking?: PathField }>()
@@ -97,19 +100,17 @@ const taskId = computed(() => {
   return sample ? shownValue(readPath(sample.value, props.draft.response.task_id.trim())) : ''
 })
 
-function attempt(): CustomApi | undefined {
-  try {
-    return fromApiDraft(props.draft, false)
-  } catch {
+async function send(query: boolean): Promise<CustomApiReading | undefined> {
+  const request = samples.value.request.trim() ? parseJson(samples.value.request) : { value: undefined }
+  if (!request || !account.value) {
+    failure.value = e('badRequest')
     return undefined
   }
-}
-
-async function send(query: boolean): Promise<CustomApiReading | undefined> {
-  const draft = attempt()
-  const request = samples.value.request.trim() ? parseJson(samples.value.request) : { value: undefined }
-  if (!draft || !request || !account.value) {
-    failure.value = e(draft ? 'badRequest' : 'badBody')
+  let draft: CustomApi
+  try {
+    draft = fromApiDraft(props.draft, false)
+  } catch (error) {
+    failure.value = error instanceof TaskPriceDraftProblem ? t('taskPrices.problems.' + error.code) : e('badBody')
     return undefined
   }
   const name = query ? 'queried' : 'submitted'
@@ -162,28 +163,37 @@ const reading = ref<CustomApiReading>()
 const readError = ref('')
 let timer: ReturnType<typeof setTimeout> | undefined
 let round = 0
-watch([() => props.draft, samples], () => {
+watch([() => props.draft, samples, path], () => {
+  round++
   clearTimeout(timer)
+  if (reading.value?.meter.task_price) reading.value = undefined
   timer = setTimeout(read, 300)
 }, { deep: true, immediate: true })
 async function read() {
-  const current = ++round
+  const current = round
   const answer = parseJson(samples.value[final.value])
-  const draft = attempt()
-  if (!answer || !draft?.submit.path || draft.async && !draft.query?.path) {
+  if (!answer || !props.draft.submit.path || props.draft.async && !props.draft.query.path) {
     reading.value = undefined
     readError.value = ''
     return
   }
   try {
-    const result = await api.read({ api: draft, request: parseJson(samples.value.request)?.value, response: answer.value })
+    const draft = fromApiDraft(props.draft, false)
+    const request = parseJson(samples.value.request)
+    if (samples.value.request.trim() && !request) {
+      reading.value = undefined
+      readError.value = e('badRequest')
+      return
+    }
+    const result = await api.read({ api: draft, request: request?.value, response: answer.value, ...(path.value && needsPath.value ? { path: path.value } : {}) })
     if (current !== round) return
     reading.value = result
     readError.value = ''
   } catch (error) {
     if (current !== round) return
     reading.value = undefined
-    readError.value = upstreamErrorText(error, t)
+    if (error instanceof ApiProblem) readError.value = t('customUpstream.problems.' + error.code)
+    else readError.value = error instanceof TaskPriceDraftProblem ? t('taskPrices.problems.' + error.code) : upstreamErrorText(error, t)
   }
 }
 onBeforeUnmount(() => {
@@ -212,6 +222,10 @@ const rows = computed(() => {
   if (current.error) add('error', current.error)
   if (current.state === 'failed') {
     add('usage', e('failedFree'))
+    return out
+  }
+  if (current.meter.task_price) {
+    if (current.model) add('model', current.model)
     return out
   }
   const usage = meterText(current.meter, t, locale.value)

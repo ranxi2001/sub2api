@@ -76,6 +76,9 @@ func (s *OpenAIGatewayService) CaptureCustomTaskPricing(ctx context.Context, tas
 	settlement := s.billingService.BillingSettlement(ctx)
 	ctx = withBillingSettlement(ctx, settlement)
 	p := customAPITaskPrice{Version: customAPITaskPricingVersion, Kind: task.Data.Meter.Kind, Unit: task.Data.Meter.Unit, Rate: &rate, Settlement: &settlement}
+	if p.Kind == customAPIFormula {
+		return p.freezeFormula(task)
+	}
 	result := CustomAPIResult(task.Model, task.UpstreamModel, task.Data.Meter)
 	_, _, models := s.openAIRecordUsageBillingModels(ctx, account, key, result, customAPITaskChannelUsageFields(task))
 	settings := s.settingService.modelBillingConfigForUsage(ctx)
@@ -196,6 +199,9 @@ func (p *customAPITaskPrice) checkAdmission(ctx context.Context, billing *Billin
 func (p *customAPITaskPrice) cost(ctx context.Context, billing *BillingService, meter CustomAPIMeter, tokens UsageTokens, at time.Time) (*CostBreakdown, error) {
 	if p.Version != customAPITaskPricingVersion || p.Rate == nil || !validFrozenCustomAmount(*p.Rate) || billing == nil {
 		return nil, errInvalidCustomAPITaskPrice
+	}
+	if p.Kind == customAPIFormula {
+		return meter.formulaCost(*p.Rate)
 	}
 	input := CostInput{Ctx: withBillingSettlement(ctx, p.billingSettlement()), Tokens: tokens, RequestCount: 1, RateMultiplier: *p.Rate, PricingAt: at, Resolver: &ModelPricingResolver{}}
 	if meter.Kind == CustomAPIPerUnit {

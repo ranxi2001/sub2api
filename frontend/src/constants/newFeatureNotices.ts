@@ -37,6 +37,7 @@ export const NEW_FEATURE_NOTICES = {
   codexVideoReadBridge: 'codex-video-read-bridge-v1',
   codexVideoReadAudio: 'codex-video-read-audio-v1',
   codexVideoAutoAudio: 'codex-video-auto-audio-v1',
+  customTaskPrices: 'custom-api-task-prices-v1',
   usageDiscountPreview: 'usage-discount-preview-20261214',
  companyCollaboration: 'company-teams-subsites-20261211',
   subsiteConsole: 'subsite-console-v2-20261225',

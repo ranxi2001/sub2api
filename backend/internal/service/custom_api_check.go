@@ -136,7 +136,10 @@ func (s *OpenAIGatewayService) CheckCustomAPI(ctx context.Context, config *Custo
 		out.Answer = shortCustomAnswer(answer)
 	}
 	api = api.WithUsage(api.UsageForModel(out.Model))
-	out.Meter = api.Expect(in.Request)
+	out.Meter, err = s.ExpectCustomAPI(ctx, api, out.Model, in.Request)
+	if err != nil {
+		return fail(err.Error())
+	}
 	if events := strings.HasPrefix(strings.TrimSpace(string(answer[:min(len(answer), 64)])), "data:"); events {
 		out.State = CustomTaskSucceeded
 		for line := range strings.Lines(string(answer)) {
@@ -150,10 +153,7 @@ func (s *OpenAIGatewayService) CheckCustomAPI(ctx context.Context, config *Custo
 	}
 	if out.Model != "" && out.Meter.Measured() {
 		if cost, err := s.QuoteCustomAPI(ctx, out.Model, out.Meter); err == nil {
-			out.Price, out.Rule, out.Currency = &cost.TotalCost, cost.PricingRule, "USD"
-			if s.billingService.pricingService.GetIdentifiedModelPricing(out.Model).UsesDomesticLedger() {
-				out.Currency = "CNY"
-			}
+			out.Price, out.Rule, out.Currency = &cost.TotalCost, cost.PricingRule, s.customQuoteCurrency(ctx, out.Model, out.Meter)
 		}
 	}
 	return out, nil

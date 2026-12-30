@@ -127,6 +127,8 @@
           </div>
         </section>
 
+        <TaskPricesEditor v-model="draft.task_prices" :user-id="auth.user?.id" :problem="taskPriceProblem" @sample="trial?.show('request')" />
+
         <section class="space-y-3">
           <h3 class="heading">{{ e('usage') }}</h3>
           <div class="grid gap-2 sm:grid-cols-3" role="radiogroup" :aria-label="e('usage')">
@@ -174,7 +176,7 @@
       />
     </div>
     <template #footer>
-      <p v-if="problem || error" role="alert" class="mr-auto min-w-0 text-sm text-red-600 dark:text-red-300" data-testid="api-problem">{{ problem ? t('customUpstream.problems.' + problem.code) : error }}</p>
+      <p v-if="problem || error" role="alert" class="mr-auto min-w-0 text-sm text-red-600 dark:text-red-300" data-testid="api-problem">{{ problem ? t((taskPriceProblem ? 'taskPrices.problems.' : 'customUpstream.problems.') + problem.code) : error }}</p>
       <button type="button" class="btn btn-secondary" :disabled="busy" @click="close">{{ t('common.cancel') }}</button>
       <button type="submit" form="custom-api-form" class="btn btn-primary" :disabled="busy" data-testid="api-save">{{ t(busy ? 'common.saving' : 'common.save') }}</button>
     </template>
@@ -193,6 +195,7 @@ import { useAuthStore } from '@/stores/auth'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import CustomApiTrial from './CustomApiTrial.vue'
+import TaskPricesEditor from './TaskPricesEditor.vue'
 import CustomUsageProfiles from './CustomUsageProfiles.vue'
 import FieldPath from './FieldPath.vue'
 import type { FieldUse } from './SampleBox.vue'
@@ -202,6 +205,7 @@ import {
   type DraftCall, type PathField, type SampleName
 } from './customApiDraft'
 import { guessFields, parseJson, readPath, shownValue, type GuessedFields } from './jsonFields'
+import { TaskPriceDraftProblem } from './taskPriceDraft'
 
 const props = defineProps<{
   /** The interface to edit. Without it a new one starts. */
@@ -232,7 +236,7 @@ function nameChanged() {
 }
 function useExample(name: ApiExampleName) {
   const { api, samples: answers }: ApiExample = apiExamples[name]
-  Object.assign(draft, toApiDraft(api), { name: draft.name || api.name || '', disabled: false })
+  Object.assign(draft, toApiDraft(api), { name: draft.name || api.name || '', disabled: false, task_prices: draft.task_prices })
   draft.id = api.id ? suggestId(api.id, props.taken) : ''
   ownId.value = !!api.id && !draft.name
   if (!api.id) nameChanged()
@@ -308,7 +312,8 @@ function classify(value: string, state: 'succeeded' | 'failed') {
 }
 
 const form = ref<HTMLFormElement>()
-const problem = ref<ApiProblem | null>(null)
+const problem = ref<ApiProblem | TaskPriceDraftProblem | null>(null)
+const taskPriceProblem = computed(() => problem.value instanceof TaskPriceDraftProblem ? problem.value : undefined)
 const wrong = (field: string) => problem.value?.field === field ? '!border-red-400' : ''
 watch(draft, () => { problem.value = null })
 async function save() {
@@ -318,8 +323,9 @@ async function save() {
     if (!props.existing && props.taken.includes(api.id)) throw new ApiProblem('basics', 'id', 'id_taken')
     emit('save', api)
   } catch (error) {
-    if (!(error instanceof ApiProblem)) throw error
+    if (!(error instanceof ApiProblem || error instanceof TaskPriceDraftProblem)) throw error
     problem.value = error
+    if (error instanceof TaskPriceDraftProblem) return
     await nextTick()
     const input = form.value?.querySelector<HTMLElement>('.\\!border-red-400')
     input?.closest('details')?.setAttribute('open', '')

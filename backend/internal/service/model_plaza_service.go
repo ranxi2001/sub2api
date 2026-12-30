@@ -27,6 +27,7 @@ type PlazaOfficialPricing struct {
 
 // PlazaModel 模型广场中单个模型条目：按实收口径合成的展示定价 + 官方参考价。
 type PlazaModel struct {
+	TaskPricing       []PlazaTaskPrice
 	TokenRates        *PlazaTokenRates
 	DefaultTokenRates *PlazaTokenRates
 	Profile           *CatalogProfile
@@ -171,6 +172,7 @@ func (s *ModelPlazaService) ListGroupsForMode(ctx context.Context, mode string) 
 	if err != nil {
 		return nil, err
 	}
+	taskAPIs := s.plazaTaskAPIs(ctx)
 
 	officialMemo := make(map[string]*PlazaOfficialPricing)
 	defaults := make(plazaDefaultPrices)
@@ -181,7 +183,7 @@ func (s *ModelPlazaService) ListGroupsForMode(ctx context.Context, mode string) 
 		if len(accounts[g.ID]) == 0 {
 			continue
 		}
-		models := s.pricedGroupModels(ctx, g, byGroup[g.ID], accounts[g.ID], nil, defaults)
+		models := s.pricedGroupModels(ctx, g, byGroup[g.ID], accounts[g.ID], nil, defaults, taskAPIs)
 		if len(models) == 0 {
 			continue
 		}
@@ -279,7 +281,7 @@ func (s *ModelPlazaService) plazaAccounts(ctx context.Context, ids []int64) (map
 
 // RestrictModels controls admission, not the source of a model's price.
 // The status panel uses this same catalog, including group and user limits.
-func (s *ModelPlazaService) pricedGroupModels(ctx context.Context, g *Group, channels []*Channel, accounts []Account, selected *PlazaPerformanceModel, defaults plazaDefaultPrices) []PlazaModel {
+func (s *ModelPlazaService) pricedGroupModels(ctx context.Context, g *Group, channels []*Channel, accounts []Account, selected *PlazaPerformanceModel, defaults plazaDefaultPrices, taskAPIs ...map[string]*CustomAPIRoute) []PlazaModel {
 	seen := make(map[plazaModelKey]bool)
 	var models []PlazaModel
 
@@ -328,10 +330,17 @@ func (s *ModelPlazaService) pricedGroupModels(ctx context.Context, g *Group, cha
 			if !ok && platform == PlatformOpenAI && billingKey != key {
 				m, ok = s.plazaQuote(ctx, g, prices, key, key, defaults)
 			}
+			var taskPricing []PlazaTaskPrice
+			if len(taskAPIs) != 0 {
+				taskPricing = s.plazaTaskPrices(ctx, g, accounts, key, taskAPIs[0])
+			}
+			if !ok && len(taskPricing) != 0 {
+				m, ok = PlazaModel{Name: name, Platform: platform}, true
+			}
 			if !ok {
 				return
 			}
-
+			m.TaskPricing = taskPricing
 			// Only disclose operator-supplied metadata of the public model.
 			// Mapped/internal model descriptions and identifiers stay private.
 			m.Profile, m.Provider = s.pricingService.catalogProfile(name)

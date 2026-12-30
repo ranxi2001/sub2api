@@ -189,7 +189,11 @@ func (h *OpenAIGatewayHandler) submitCustomAPI(c *gin.Context, reqLog *zap.Logge
 	}
 	usage := api.UsageForModel(model)
 	api = api.WithUsage(usage)
-	expected := api.Expect(clientBody)
+	expected, err := h.gatewayService.ExpectCustomAPI(c.Request.Context(), api, model, clientBody)
+	if err != nil {
+		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Missing or invalid task pricing parameters")
+		return
+	}
 	inflightDone, err := reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription,
 		service.InflightEstimateRequest{Model: model, BodyBytes: len(clientBody), Custom: &expected})
 	if err != nil {
