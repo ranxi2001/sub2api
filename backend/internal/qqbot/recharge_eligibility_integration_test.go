@@ -73,16 +73,17 @@ func TestRechargeEligibilityUsesPrincipalCodesAndRollingWindow(t *testing.T) {
 	_, err = db.Exec(`INSERT INTO redeem_codes(code,type,value,status,used_by,used_at) VALUES
  ('recent','balance',3,'used',$1,NOW()),('twenty-code','balance',6,'used',$1,NOW()-INTERVAL '20 days'),('old-code','balance',2,'used',$1,NOW()-INTERVAL '31 days'),
  ('online','balance',25,'used',$1,NOW()),('refunding','balance',99,'used',$1,NOW()),
- ('pending','balance',99,'used',$1,NOW()),('gift','admin_balance',100,'used',$1,NOW()),
+ ('pending','balance',99,'used',$1,NOW()),
+ ('admin-positive','admin_balance',15,'used',$1,NOW()),('admin-negative','admin_balance',-7,'used',$1,NOW()),
  ('unused','balance',100,'unused',$1,NULL)`, uid)
 	require.NoError(t, err)
 	for _, tc := range []struct {
 		days   int
 		recent string
-	}{{0, "41"}, {1, "31"}, {7, "31"}, {30, "41"}, {60, "143"}, {3650, "143"}} {
+	}{{0, "56"}, {1, "46"}, {7, "46"}, {30, "56"}, {60, "158"}, {3650, "158"}} {
 		e, err := (RechargeRequirement{RechargeWindowDays: tc.days}).eligibility(ctx, db, uid, false)
 		require.NoError(t, err)
-		require.Equal(t, "143", e.Total.String())
+		require.Equal(t, "158", e.Total.String())
 		require.Equal(t, tc.recent, e.Recent.String(), "window: %d days", tc.days)
 	}
 }
@@ -150,6 +151,29 @@ func TestInviteRechargeChecksInviterAndReportsConditions(t *testing.T) {
 	require.Contains(t, info, "充值资格：已满足")
 	require.Contains(t, info, "近 60 天充值：USD 10.00")
 	require.Contains(t, info, "今日已奖励：1/10 人")
+}
+
+func TestInviteActivityRechargeQualificationIncludesAdminBalance(t *testing.T) {
+	ctx := context.Background()
+	db := testDB(t)
+	s := savedBot(t, db)
+	inviter, invitee := user(t, db), user(t, db)
+	bind(t, db, inviter, "admin-credit-inviter")
+	bind(t, db, invitee, "admin-credit-invitee")
+	_, err := db.Exec(`INSERT INTO qq_bot_members(app_id,group_id,member_id,inviter_id,invited_at,joined_at)
+ VALUES('app','group','admin-credit-invitee','admin-credit-inviter',NOW()-INTERVAL '2 minutes',NOW()-INTERVAL '1 minute')`)
+	require.NoError(t, err)
+	require.NoError(t, s.SaveInviteConfig(ctx, InviteConfig{Enabled: true, InviteReward: 1,
+		RechargeRequirement: RechargeRequirement{MinRechargeTotal: 15}}))
+	page, err := s.ListActivityRecords(ctx, "invite", "", 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, "recharge_required", page.Items[0].Status)
+	_, err = db.Exec(`INSERT INTO redeem_codes(code,type,value,status,used_by,used_at)
+ VALUES('admin-credit-positive','admin_balance',15,'used',$1,NOW()),('admin-credit-negative','admin_balance',-7,'used',$1,NOW())`, inviter)
+	require.NoError(t, err)
+	page, err = s.ListActivityRecords(ctx, "invite", "", 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, "pending_reward", page.Items[0].Status)
 }
 
 func TestCheckinRechargeEligibilityWaitsForRefund(t *testing.T) {
