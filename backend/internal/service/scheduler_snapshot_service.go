@@ -210,6 +210,7 @@ func (s *SchedulerSnapshotService) Start() {
 		defer s.wg.Done()
 		s.runInitialRebuild()
 	}()
+	s.startWeeklyPriority()
 
 	interval := s.outboxPollInterval()
 	if s.outboxRepo != nil && interval > 0 {
