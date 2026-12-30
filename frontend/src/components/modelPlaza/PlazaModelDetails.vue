@@ -56,7 +56,21 @@
         :offers="offers" :price-display="priceDisplay" :token-unit="tokenUnit"
       />
       <PlazaScrollArea v-else-if="visited.has(tab)" :label="label(tab)" :content-class="tab === 'status' ? 'space-y-4 py-4' : 'py-5'">
-        <PlazaModelFacts v-if="tab === 'facts'" :entry="entry" :source="scoreSource" />
+        <template v-if="tab === 'facts'">
+          <div class="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-primary-50 px-4 py-3 text-sm dark:bg-primary-400/10" data-facts-price>
+            <button type="button" class="font-semibold text-primary-700 hover:underline dark:text-primary-200" @click="select('prices')">
+              {{ t('modelPlaza.catalog.modelPrices') }} →
+            </button>
+            <template v-if="preview.length">
+              <span class="text-xs">{{ offers[0].group.name }} · {{ t('modelPlaza.catalog.tokenUnit', { unit: tokenUnit }) }}</span>
+              <span v-for="price in preview" :key="price.label" class="flex items-baseline gap-2 tabular-nums">
+                {{ t(price.label) }} <PlazaPriceLines :price="price" />
+              </span>
+            </template>
+            <span v-else class="text-xs">{{ t('modelPlaza.catalog.offers', { count: offers.length }) }}</span>
+          </div>
+          <PlazaModelFacts :entry="entry" :source="scoreSource" />
+        </template>
         <PlazaModelUsage v-else-if="tab === 'usage'" :offers="offers" :image-output="entry.facts?.output?.includes('image')" />
         <template v-else>
           <PlazaGroupSection
@@ -78,7 +92,8 @@ import PlazaModelIcon from './PlazaModelIcon.vue'
 import { platformLabel, platformTextClass } from '@/utils/platformColors'
 import type { ModelScoreSource } from '@/api/modelPlaza'
 import type { PlazaPriceDisplay } from '@/utils/plazaCurrency'
-import type { CatalogEntry } from './plazaCatalog'
+import PlazaPriceLines from './PlazaPriceLines.vue'
+import { offerMode, summarizeOffer, tokenIntervals, type CatalogEntry } from './plazaCatalog'
 import PlazaScrollArea from './PlazaScrollArea.vue'
 import PlazaPriceComparison from './PlazaPriceComparison.vue'
 import PlazaGroupSection from './PlazaGroupSection.vue'
@@ -117,6 +132,15 @@ const offers = computed(() => {
   const list = props.entry.offers
   if (props.initialGroup == null) return list
   return [...list].sort((a, b) => Number(b.group.id === props.initialGroup) - Number(a.group.id === props.initialGroup))
+})
+
+// Tiered and time-dependent quotes need the full comparison controls.
+const preview = computed(() => {
+  const first = offers.value[0]
+  if (!first || offerMode(first) !== 'token' || first.model.time_pricing || first.model.price_rules ||
+    tokenIntervals(first.model).length) return []
+  return summarizeOffer(first, props.tokenUnit === '1K' ? 1000 : 1000000, props.priceDisplay)
+    .filter(price => price.lines.length)
 })
 
 watch(() => props.performanceEnabled, enabled => { if (!enabled) visited.value.delete('status') })

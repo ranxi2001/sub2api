@@ -17,7 +17,7 @@ const aliases: Record<string, string> = {
 }
 const manufacturer = computed(() => {
   const name = props.vendor?.toLowerCase().replace(/[ ._-]/g, '') ?? ''
-  const id = Object.hasOwn(aliases, name) ? aliases[name] : name
+  const id = Object.prototype.hasOwnProperty.call(aliases, name) ? aliases[name] : name
   return id && isKnownPlatform(id) ? id : props.platform
 })
 const resolved = computed(() => props.icon && isKnownPlatform(props.icon.toLowerCase())

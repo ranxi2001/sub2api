@@ -108,6 +108,7 @@ describe('plaza model facts', () => {
     // A rate below 100 is never rounded up to a perfect one.
     expect(card.text()).toContain('成功率 99.9% · 首字 1.2 秒')
     const panel = wrapper.get('[role=tabpanel]:not([hidden])')
+    expect(panel.get('[data-facts-price]').text()).toContain('输入')
     expect(panel.text()).toContain('400K (400,000)')
     expect(panel.text()).toContain('128K (128,000)')
     expect(panel.get('[data-plaza-scores]').text()).toContain('57.6')
