@@ -7,7 +7,7 @@
       <div class="flex items-baseline justify-between gap-1">
         <dt class="shrink-0 text-gray-500 dark:text-dark-300">{{ t('nav.customerSummary.balance') }}</dt>
         <dd class="flex min-w-0 items-baseline justify-end gap-1">
-          <span class="shrink-0 whitespace-nowrap font-semibold tabular-nums text-gray-900 dark:text-white" data-testid="sidebar-balance">{{ money(authStore.user?.balance) }}</span>
+          <span class="shrink-0 whitespace-nowrap font-semibold tabular-nums text-gray-900 dark:text-white" data-testid="sidebar-balance">{{ money(authStore.user?.balance, false) }}</span>
           <span v-if="outstanding !== null" class="min-w-0 truncate text-[11px] tabular-nums leading-4 tracking-tight text-amber-600 dark:text-amber-400" data-testid="sidebar-outstanding">{{ t('nav.customerSummary.outstanding', { amount: money(outstanding) }) }}</span>
         </dd>
       </div>
@@ -27,6 +27,8 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
+import { useAppStore } from '@/stores/app'
+import { settlementSymbol, historicalAmountPrefix } from '@/utils/settlementCurrency'
 import { useCustomerSummary } from '@/composables/useCustomerSummary'
 import { getMyAutoCredit } from '@/api/autoCredit'
 
@@ -34,17 +36,18 @@ const props = defineProps<{ showPurchase: boolean }>()
 defineEmits<{ navigate: [path: string] }>()
 const { t, locale } = useI18n()
 const authStore = useAuthStore()
+const appStore = useAppStore()
 const { stats, refresh } = useCustomerSummary()
 // Recharge page when paid top-up is available; otherwise the redemption page.
 const topUpTarget = computed(() => (props.showPurchase ? '/purchase' : '/redeem'))
 // VIP auto-credit amount still owed; stays hidden when the endpoint is
 // unavailable, the feature is off, or nothing is outstanding.
 const outstanding = ref<number | null>(null)
-function money(value: unknown): string {
+function money(value: unknown, historical = true): string {
   // The product renders amounts with a plain $ symbol (see the dashboard and
   // UserAutoCredit); Intl currency formatting would print US$ under zh locales.
   return typeof value === 'number' && Number.isFinite(value)
-    ? '$' + new Intl.NumberFormat(locale.value, { minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(value)
+    ? (historical ? historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency) : settlementSymbol(appStore.cachedPublicSettings?.billing_settlement_currency)) + new Intl.NumberFormat(locale.value, { minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(value)
     : '—'
 }
 onMounted(() => {

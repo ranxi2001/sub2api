@@ -88,6 +88,7 @@ export default {
   "walletNotSplit": "钱包消费只记在渠道合计，不按账号或模型拆分",
   "walletCurrency": "此时段上游钱包消费为 {currency}，不能与本站 USD 请求收费相减",
   "amountUnavailable": "不可用",
+  "settlementCurrencyUnknown": "此时段无法核实请求收费与上游成本是否使用同一币种",
   "billed": "上游账单 {bills}/{supplier} 笔",
   "partialBills": "账单已匹配 {bills}/{supplier} 笔",
   "awaitingBills": "尚未匹配账单（{bills}/{supplier} 笔）",

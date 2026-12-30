@@ -42,7 +42,7 @@ import { useI18n } from 'vue-i18n'
 import { getMyAutoCredit, type UserAutoCreditState } from '@/api/autoCredit'
 import { formatDateTime } from '@/utils/format'
 
-defineProps<{ showHistory?: boolean }>()
+const props = withDefaults(defineProps<{ showHistory?: boolean; costPrefix?: string }>(), { costPrefix: '$' })
 const { t } = useI18n()
 const state = ref<UserAutoCreditState | null>(null)
 const loading = ref(false)
@@ -55,7 +55,7 @@ const visible = computed(() => state.value && (
 
 function money(amount: string): string {
   const [whole, fraction = ''] = amount.split('.')
-  return `$${whole}.${fraction.replace(/0+$/, '').padEnd(2, '0')}`
+  return `${props.costPrefix}${whole}.${fraction.replace(/0+$/, '').padEnd(2, '0')}`
 }
 
 async function load(beforeId = 0) {

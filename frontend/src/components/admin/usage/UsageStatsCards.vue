@@ -89,7 +89,7 @@
       <div class="min-w-0 flex-1">
         <p class="text-xs font-medium text-gray-500">{{ t('usage.totalCost') }}</p>
         <p class="text-xl font-bold text-green-600">
-          ${{ (stats?.total_actual_cost || 0).toFixed(4) }}
+          {{ costPrefix }}{{ (stats?.total_actual_cost || 0).toFixed(4) }}
         </p>
         <p class="text-xs text-gray-400">
           <template v-if="showAccountCost && totalAccountCost != null">
@@ -98,7 +98,7 @@
           </template>
           <span>
             {{ t('usage.standardCost') }}
-            <span :class="{ 'line-through': strikeStandardCost }">${{ (stats?.total_cost || 0).toFixed(4) }}</span>
+            <span :class="{ 'line-through': strikeStandardCost }">{{ costPrefix }}{{ (stats?.total_cost || 0).toFixed(4) }}</span>
           </span>
         </p>
       </div>
@@ -126,6 +126,7 @@ import HelpTooltip from '@/components/common/HelpTooltip.vue'
 const props = withDefaults(defineProps<{
   stats: (AdminUsageStatsResponse | UsageStatsResponse) | null
   showAccountCost?: boolean
+  costPrefix?: string
   strikeStandardCost?: boolean
   /** Show the RPM/TPM card, averaged over rateWindow (the range the stats were loaded for). */
   showRate?: boolean
@@ -134,6 +135,7 @@ const props = withDefaults(defineProps<{
   noticeUserId?: number | null
 }>(), {
   showAccountCost: true,
+  costPrefix: '$',
   strikeStandardCost: false,
   showRate: false,
   rateWindow: null,

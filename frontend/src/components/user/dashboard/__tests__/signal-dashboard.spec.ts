@@ -9,7 +9,7 @@ const preferredMotion = ref('no-preference')
 const canUseBatchImage = ref(false)
 const push = vi.fn()
 const refreshBatchImageAccess = vi.fn()
-const publicSettings = { usage_show_upstream_response_model_to_users: false }
+const publicSettings: { usage_show_upstream_response_model_to_users: boolean; billing_settlement_currency?: 'USD' | 'CNY' } = { usage_show_upstream_response_model_to_users: false }
 
 vi.mock('vue-i18n', async (original) => ({ ...await original<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('@vueuse/core', async (original) => ({ ...await original<typeof import('@vueuse/core')>(), usePreferredReducedMotion: () => preferredMotion }))
@@ -75,6 +75,7 @@ beforeEach(() => {
   preferredMotion.value = 'no-preference'
   canUseBatchImage.value = false
   publicSettings.usage_show_upstream_response_model_to_users = false
+  publicSettings.billing_settlement_currency = undefined
 })
 
 describe('SIGNAL dashboard accounting and access contracts', () => {
@@ -103,6 +104,19 @@ describe('SIGNAL dashboard accounting and access contracts', () => {
     expect(readings[2].text()).toContain('1.5K TPM')
     expect(readings[3].text()).toContain('1.23s')
     wrapper.unmount()
+  })
+
+  it('labels the current balance in CNY but leaves untagged history unitless', () => {
+    publicSettings.billing_settlement_currency = 'CNY'
+    const wrapper = mount(Stats, { props: { stats, balance: 12.34, isSimple: false, platformQuotas: [quota({})] } })
+    expect(wrapper.find('.signal-metric--balance').text()).toContain('¥12.34')
+    expect(wrapper.find('.signal-metric--cost').text()).toContain('1.2345')
+    expect(wrapper.find('.signal-metric--cost').text()).not.toContain('$')
+    expect(wrapper.findAll('.signal-platform')[1].text()).toContain('$76.00 / $100.00')
+    wrapper.unmount()
+    const recent = mount(Recent, { props: { data: [log()], loading: false }, global: { stubs: { RouterLink: true } } })
+    expect(recent.find('.signal-actual').text()).toBe('0.1235')
+    recent.unmount()
   })
 
   it('keeps quota-only platforms, disabled zero, null omission and other reconciliation', () => {

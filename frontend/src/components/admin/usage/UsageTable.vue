@@ -236,7 +236,7 @@
             @mouseleave="!isMobile && scheduleHide(hideTooltip)"
             @click="showTooltip($event, row)">
             <span class="flex items-center gap-1.5">
-              <span class="font-medium text-green-600 dark:text-green-400">${{ row.actual_cost?.toFixed(6) || '0.000000' }}</span>
+              <span class="font-medium text-green-600 dark:text-green-400">{{ costPrefix }}{{ row.actual_cost?.toFixed(6) || '0.000000' }}</span>
               <span v-if="row.discount_original_rate != null" data-testid="usage-discount-marker" class="ml-1 inline-flex rounded bg-emerald-100 px-1 py-px text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">{{ t('usage.discountApplied', { actual: formatMultiplier(row.rate_multiplier), original: formatMultiplier(row.discount_original_rate) }) }}</span>
               <span
                 v-if="showLongContextBadge && row.long_context_billing_applied"
@@ -249,7 +249,7 @@
                 <Icon name="infoCircle" size="xs" class="text-gray-400" />
               </span>
             </span>
-            <span v-if="row.discount_original_rate != null" data-testid="usage-discount-saved" class="mt-0.5 block text-[11px] text-emerald-600 dark:text-emerald-400">{{ t('usage.discountSaved', { amount: discountSaved(row).toFixed(8) }) }}</span>
+            <span v-if="row.discount_original_rate != null" data-testid="usage-discount-saved" class="mt-0.5 block text-[11px] text-emerald-600 dark:text-emerald-400">{{ t(costPrefix ? 'usage.discountSaved' : 'usage.discountSavedCredits', { amount: discountSaved(row).toFixed(8) }) }}</span>
             <span v-if="showAccountBilling && row.account_rate_multiplier != null" class="mt-0.5 block text-[11px] text-orange-500 dark:text-orange-400">
               A ${{ accountBilled(row).toFixed(6) }}
             </span>
@@ -453,7 +453,7 @@
             <div class="text-xs font-semibold text-gray-300 mb-1">{{ t('usage.costDetails') }}</div>
             <div v-if="tooltipData?.customer_cost_details?.probe_penalty" class="flex items-center justify-between gap-4" data-testid="probe-penalty-adjustment">
               <span class="text-gray-400">{{ t('admin.accounts.probePenalty.adjustment') }}</span>
-              <span class="font-medium text-amber-300">${{ tooltipData.customer_cost_details.probe_penalty.adjustment.toFixed(8) }}</span>
+              <span class="font-medium text-amber-300">{{ costPrefix }}{{ tooltipData.customer_cost_details.probe_penalty.adjustment.toFixed(8) }}</span>
             </div>
             <div v-if="tooltipData && tooltipData.input_cost > 0" class="flex items-center justify-between gap-4">
               <span class="text-gray-400">{{ t('admin.usage.inputCost') }}</span>
@@ -517,20 +517,20 @@
               </div>
               <div class="flex items-center justify-between gap-4">
                 <span class="text-gray-400">{{ t('usage.imageUnitPrice') }}</span>
-                <span class="font-medium text-sky-300">${{ imageUnitPrice(tooltipData).toFixed(8) }}</span>
+                <span class="font-medium text-sky-300">{{ costPrefix }}{{ imageUnitPrice(tooltipData).toFixed(8) }}</span>
               </div>
               <div class="flex items-center justify-between gap-4">
                 <span class="text-gray-400">{{ t('usage.imageTotalPrice') }}</span>
-                <span class="font-medium text-white">${{ tooltipData.total_cost?.toFixed(8) || '0.00000000' }}</span>
+                <span class="font-medium text-white">{{ costPrefix }}{{ tooltipData.total_cost?.toFixed(8) || '0.00000000' }}</span>
               </div>
             </template>
             <div v-else class="flex items-center justify-between gap-4">
               <span class="text-gray-400">{{ t('usage.unitPrice') }}</span>
-              <span class="font-medium text-sky-300">${{ tooltipData?.total_cost?.toFixed(8) || '0.00000000' }}</span>
+              <span class="font-medium text-sky-300">{{ costPrefix }}{{ tooltipData?.total_cost?.toFixed(8) || '0.00000000' }}</span>
             </div>
             <div v-for="price in cachePrices" :key="price.kind" :data-testid="'cache-unit-' + price.kind" class="flex items-center justify-between gap-4">
               <span class="text-gray-400">{{ cachePriceLabel(price.kind) }}</span>
-              <span class="font-medium text-sky-300">{{ price.unit_price === null ? '—' : formatTokenPricePerMillion(price.unit_price, 1) }} {{ t('usage.perMillionTokens') }}</span>
+              <span class="font-medium text-sky-300">{{ price.unit_price === null ? '—' : formatTokenPricePerMillion(price.unit_price, 1, { withCurrencySymbol: !!costPrefix }) }} {{ t('usage.perMillionTokens') }}</span>
             </div>
             <div v-if="tooltipData && tooltipData.cache_creation_cost > 0" class="flex items-center justify-between gap-4">
               <span class="text-gray-400">{{ t('admin.usage.cacheCreationCost') }}</span>
@@ -542,7 +542,7 @@
             </div>
             <div v-if="otherCost > 0" class="flex items-center justify-between gap-4" data-testid="usage-other-cost">
               <span class="text-gray-400">{{ t('usage.otherCost') }}</span>
-              <span class="font-medium text-white">${{ otherCost.toFixed(8) }}</span>
+              <span class="font-medium text-white">{{ costPrefix }}{{ otherCost.toFixed(8) }}</span>
             </div>
           </div>
           <!-- Rate and Summary -->
@@ -560,11 +560,11 @@
           </div>
           <div class="flex items-center justify-between gap-6">
             <span class="text-gray-400">{{ t('usage.original') }}</span>
-            <span class="font-medium text-white">{{ customerCostsUnavailable ? '—' : '$' + (customerSnapshot?.total_cost ?? tooltipData?.total_cost ?? 0).toFixed(8) }}</span>
+            <span class="font-medium text-white">{{ customerCostsUnavailable ? '—' : costPrefix + (customerSnapshot?.total_cost ?? tooltipData?.total_cost ?? 0).toFixed(8) }}</span>
           </div>
           <div class="flex items-center justify-between gap-6">
             <span class="text-gray-400">{{ t('usage.userBilled') }}</span>
-            <span class="font-semibold text-green-400">${{ tooltipData?.actual_cost?.toFixed(8) || '0.00000000' }}</span>
+            <span class="font-semibold text-green-400">{{ costPrefix }}{{ tooltipData?.actual_cost?.toFixed(8) || '0.00000000' }}</span>
           </div>
           <!-- Account billing (separated from user billing) -->
           <template v-if="showAccountBilling">
@@ -654,6 +654,7 @@ import IpGeoCell from '@/components/common/IpGeoCell.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { fetchBatch, getEntry } from '@/utils/ipGeoLookup'
 import { userVisibleUpstreamResponseModel } from '@/utils/upstreamResponseModel'
+import { historicalAmountPrefix } from '@/utils/settlementCurrency'
 import type { AdminUsageLog, CustomerCacheCostKind } from '@/types'
 import { customerCostSnapshot, customerCostsUnknown, customerCachePrices, type CostComponent } from '@/utils/customerCostDetails'
 import type { Column } from '@/components/common/types'
@@ -695,6 +696,7 @@ const { t } = useI18n()
 const { width: viewportWidth } = useWindowSize()
 const isMobile = computed(() => viewportWidth.value < 768)
 const appStore = useAppStore()
+const costPrefix = computed(() => props.cacheRateAudience === 'user' ? historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency) : '$')
 const copiedRequestId = ref<string | null>(null)
 const showAccountBilling = props.showAccountBilling
 const showUpstreamEndpoint = props.showUpstreamEndpoint
@@ -810,7 +812,7 @@ function customerAmount(component: CostComponent): string {
   if (customerCostsUnavailable.value) return '—'
   const detail = customerSnapshot.value
   const amount = detail ? detail[component] : (tooltipData.value?.[component] ?? 0)
-  return '$' + amount.toFixed(8)
+  return costPrefix.value + amount.toFixed(8)
 }
 // Fees and minimum charges of price rules belong to the request, not to its tokens.
 const otherCost = computed(() => {
@@ -823,7 +825,7 @@ const otherCost = computed(() => {
 })
 function customerUnitPrice(component: CostComponent, tokens: number): string {
   if (customerCostsUnavailable.value) return '—'
-  return formatTokenPricePerMillion(customerSnapshot.value?.[component] ?? tooltipData.value?.[component] ?? 0, tokens)
+  return formatTokenPricePerMillion(customerSnapshot.value?.[component] ?? tooltipData.value?.[component] ?? 0, tokens, { withCurrencySymbol: !!costPrefix.value })
 }
 
 // Tooltip state - token

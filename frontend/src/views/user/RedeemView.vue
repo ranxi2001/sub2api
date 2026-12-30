@@ -11,7 +11,7 @@
           </div>
           <p class="text-sm font-medium text-primary-100">{{ t('redeem.currentBalance') }}</p>
           <p class="mt-2 text-4xl font-bold text-white">
-            ${{ user?.balance?.toFixed(2) || '0.00' }}
+            {{ settlementSymbol(appStore.cachedPublicSettings?.billing_settlement_currency) }}{{ user?.balance?.toFixed(2) || '0.00' }}
           </p>
           <p class="mt-2 text-sm text-primary-100">
             {{ t('redeem.concurrency') }}: {{ user?.concurrency || 0 }} {{ t('redeem.requests') }}
@@ -19,7 +19,7 @@
         </div>
       </div>
 
-      <UserAutoCredit v-if="user" :key="user.id" show-history />
+      <UserAutoCredit v-if="user" :key="user.id" :cost-prefix="historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency)" show-history />
 
       <LotteryRechargeNotice source="redeem" />
 
@@ -104,7 +104,7 @@
                   <router-link v-if="lottery.enabled && redeemResult.type === 'balance' && redeemResult.value > 0" to="/lottery" class="mt-3 inline-flex items-center gap-1 font-medium underline">{{ t('lottery.goLottery') }}<Icon name="arrowRight" size="sm" /></router-link>
                   <div class="mt-3 space-y-1">
                     <p v-if="redeemResult.type === 'balance'" class="font-medium">
-                      {{ t('redeem.added') }}: ${{ redeemResult.value.toFixed(2) }}
+                      {{ t('redeem.added') }}: {{ settlementSymbol(appStore.cachedPublicSettings?.billing_settlement_currency) }}{{ redeemResult.value.toFixed(2) }}
                     </p>
                     <p v-else-if="redeemResult.type === 'concurrency'" class="font-medium">
                       {{ t('redeem.added') }}: {{ redeemResult.value }}
@@ -121,7 +121,7 @@
                     </p>
                     <p v-if="redeemResult.new_balance !== undefined">
                       {{ t('redeem.newBalance') }}:
-                      <span class="font-semibold">${{ redeemResult.new_balance.toFixed(2) }}</span>
+                      <span class="font-semibold">{{ settlementSymbol(appStore.cachedPublicSettings?.billing_settlement_currency) }}{{ redeemResult.new_balance.toFixed(2) }}</span>
                     </p>
                     <p v-if="redeemResult.new_concurrency !== undefined">
                       {{ t('redeem.newConcurrency') }}:
@@ -234,6 +234,7 @@
             </svg>
           </div>
 
+          <p v-if="appStore.cachedPublicSettings?.billing_settlement_currency === 'CNY'" class="mb-3 text-sm text-gray-500">{{ t('usage.historyCurrencyUnknown') }}</p>
           <!-- History List -->
           <div v-else-if="history.length > 0" class="space-y-3">
             <div
@@ -380,6 +381,7 @@ import UserAutoCredit from '@/components/user/UserAutoCredit.vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
+import { settlementSymbol, historicalAmountPrefix } from '@/utils/settlementCurrency'
 import { useLotteryStore } from '@/stores/lottery'
 import { useSubscriptionStore } from '@/stores/subscriptions'
 import { redeemAPI, authAPI, type RedeemHistoryItem } from '@/api'
@@ -453,7 +455,7 @@ const getHistoryItemTitle = (item: RedeemHistoryItem) => {
 const formatHistoryValue = (item: RedeemHistoryItem) => {
   if (isBalanceType(item.type)) {
     const sign = item.value >= 0 ? '+' : ''
-    return `${sign}$${item.value.toFixed(2)}`
+    return `${sign}${historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency)}${item.value.toFixed(2)}`
   } else if (isSubscriptionType(item.type)) {
     // 订阅类型显示有效天数和分组名称
     const days = item.validity_days || Math.round(item.value)

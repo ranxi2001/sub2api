@@ -567,6 +567,7 @@ export default {
     amountTooHigh: '最高金额为 {max}',
 		amountPrecision: '{currency} 金额最多支持 {digits} 位小数。',
     amountNoMethod: '该金额没有可用的支付方式',
+    rechargeRatePreviewSettlement: '当前倍率：1 {currency} = {amount} {settlement}',
     rechargeRatePreview: '当前倍率：1 {currency} = {usd} USD',
     refundReason: '退款原因',
     refundReasonPlaceholder: '请描述您的退款原因',

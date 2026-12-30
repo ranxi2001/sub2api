@@ -88,6 +88,7 @@ export default {
   "walletNotSplit": "Wallet consumption stays on the channel total and is not split by account or model",
   "walletCurrency": "Upstream wallet spend for this window is in {currency} and is not subtracted from this site’s USD charges",
   "amountUnavailable": "Unavailable",
+  "settlementCurrencyUnknown": "Charge and supplier cost currencies cannot be matched for this window",
   "billed": "Upstream bills: {bills}/{supplier}",
   "partialBills": "Bills matched: {bills}/{supplier}",
   "awaitingBills": "No bills matched ({bills}/{supplier})",

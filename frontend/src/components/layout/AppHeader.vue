@@ -473,6 +473,7 @@ import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
+import { settlementSymbol } from '@/utils/settlementCurrency'
 import { useAdminSettingsStore } from '@/stores/adminSettings'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import SubscriptionProgressMini from '@/components/common/SubscriptionProgressMini.vue'
@@ -792,8 +793,9 @@ function handleReplayGuide() {
 }
 
 function formatHeaderMoney(value: number) {
-  if (!Number.isFinite(value)) return '$0.00'
-  return `$${value.toFixed(2)}`
+  const symbol = settlementSymbol(appStore.cachedPublicSettings?.billing_settlement_currency)
+  if (!Number.isFinite(value)) return `${symbol}0.00`
+  return `${symbol}${value.toFixed(2)}`
 }
 
 function handleClickOutside(event: MouseEvent) {

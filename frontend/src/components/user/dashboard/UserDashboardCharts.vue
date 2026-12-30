@@ -15,7 +15,7 @@
     </div>
     <div class="signal-chart-grid">
       <div class="signal-trend" :class="{ 'signal-trend--empty': !loading && !trend.length }">
-        <TokenUsageTrend :trend-data="trend" :loading="loading" :animation-duration="reducedMotion ? 0 : 180" />
+        <TokenUsageTrend :cost-prefix="historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency)" :trend-data="trend" :loading="loading" :animation-duration="reducedMotion ? 0 : 180" />
       </div>
       <section class="signal-distribution" :aria-label="t('dashboard.modelDistribution')">
         <h2>{{ t('dashboard.modelDistribution') }}</h2>
@@ -41,8 +41,8 @@
                   <td class="signal-model-name" :title="model.model">{{ model.model }}</td>
                   <td>{{ formatNumber(model.requests) }}</td>
                   <td>{{ formatTokens(model.total_tokens) }}</td>
-                  <td class="signal-model-cost">${{ formatCost(model.actual_cost) }}</td>
-                  <td class="signal-model-standard">${{ formatCost(model.cost) }}</td>
+                  <td class="signal-model-cost">{{ historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency) }}{{ formatCost(model.actual_cost) }}</td>
+                  <td class="signal-model-standard">{{ historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency) }}{{ formatCost(model.cost) }}</td>
                 </tr>
               </tbody>
             </table>
@@ -55,6 +55,8 @@
 </template>
 
 <script setup lang="ts">
+import { useAppStore } from '@/stores/app'
+import { historicalAmountPrefix } from '@/utils/settlementCurrency'
 import './signal-dashboard.css'
 import { computed } from 'vue'
 import { usePreferredReducedMotion } from '@vueuse/core'
@@ -75,6 +77,7 @@ ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, ArcEleme
 const props = defineProps<{ loading: boolean, startDate: string, endDate: string, granularity: string, trend: TrendDataPoint[], models: ModelStat[] }>()
 defineEmits(['update:startDate', 'update:endDate', 'update:granularity', 'dateRangeChange', 'granularityChange', 'refresh'])
 const { t } = useI18n()
+const appStore = useAppStore()
 const preferredMotion = usePreferredReducedMotion()
 const chartColors = useThemeChartColors()
 const reducedMotion = computed(() => preferredMotion.value === 'reduce')

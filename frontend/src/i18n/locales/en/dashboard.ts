@@ -436,6 +436,7 @@ export default {
 
   // Usage
   usage: {
+    historyCurrencyUnknown: 'Site credits: historical records have no currency information, so amounts are shown without a currency symbol.',
     troubleshooting: {
       retry: 'Retry',
       title: 'Usage and troubleshooting',
@@ -463,6 +464,7 @@ export default {
     description: 'View and analyze your API usage history',
     costDetails: 'Cost Breakdown',
     discountApplied: 'Rate {actual}x (usage discount, original {original}x)',
+    discountSavedCredits: 'Saved {amount} site credits on this request',
     discountSaved: 'Saved this request ${amount}',
     imageSafetyRejected: 'Generation failed · Safety rejection',
     imageGenerationFailed: 'Generation failed',
@@ -875,6 +877,20 @@ export default {
 
   // Model Plaza (public group/model pricing showcase)
   modelPlaza: {
+    expression: {
+      title: 'Conditional rates', original: 'Original conditional rates', fixed: 'Fixed fee per request', peak: 'Peak', off_peak: 'Off-peak',
+      conditional: 'Conditional tier', variable: 'The final price depends on your request and usage.',
+      notCondition: 'Not ({condition})', outside: 'Outside {period}',
+      clock: { hour: 'Hour', minute: 'Minute', weekday: 'Day of week', month: 'Month', day: 'Day', minute_of_day: 'Time', date: 'Date' }
+    },
+    taskPricing: {
+      title: 'Custom task pricing', estimate: 'Default estimate', usageBased: 'Based on task usage',
+      original: 'Original price · {currency}', groupRate: 'Group rate {rate}×', exchange: '1 {from} = {rate} {to}',
+      formula: 'Formula and billing fields', exampleFact: 'Estimate uses {value}', true: 'Yes', false: 'No',
+      more: '+{count} task routes',
+      hint: 'The API key’s model mapping selects the task price. Final billing uses completed task usage and any applicable discounts or peak rates.',
+      units: { second: 'seconds', count: 'count', token: 'tokens', credit: 'credits', number: 'number', boolean: 'yes / no', enum: 'choice' }
+    },
     rules: {
       title: 'Pricing rules',
       tiers: 'Price tiers',
@@ -912,7 +928,7 @@ export default {
         input: 'Input', output: 'Output', read: 'Cache read', write: 'Cache write',
         write_5m: 'Cache write, 5 min', write_30m: 'Cache write, 30 min', write_1h: 'Cache write, 1 hour', write_12h: 'Cache write, 12 hours',
         image_input: 'Image input', image_cached: 'Image cache read', image_output: 'Image output',
-        audio_input: 'Audio input', audio_cached: 'Audio cache read', audio_output: 'Audio output',
+        audio_input: 'Audio input', audio_cached: 'Audio cache read', audio_output: 'Audio output', storage_per_hour: 'Cache storage per hour',
       },
     },
     performance: {
@@ -1017,6 +1033,9 @@ export default {
       videoPrompt: 'Waves gently washing over a beach, slow push-in'
     },
     catalog: {
+      officialNative: 'Official list price',
+      originalCatalog: 'Original catalog price',
+      officialMoreTiers: 'More official tiers in details',
       rulePricing: 'Priced by formula',
       modelDescription: 'Model description',
       supportedEndpoints: 'Supported endpoints',
@@ -1073,6 +1092,8 @@ export default {
     noSearchResult: 'No matching models',
     anonymousHint: 'Sign in to see your exclusive groups and personal rates',
     currency: {
+      settlementRate: 'Billing FX · 1 USD = {rate} CNY',
+      settlementExplanation: 'Group prices are billed in {currency}. USD catalog rates are converted at the billing rate. Official list prices keep their original currency.',
       customerLabel: 'Your reference price: {currency} (discounted)', credits: 'Wallet credits',
       reference: 'Display reference: 1 USD = {rate} CNY',
       explanation: 'Wallet reference value: 1 credit = {value} {currency}. Display currencies are set by this site; official references can vary by platform or model. Check the currency symbols and headings. Display conversion does not change billing or represent your cost after recharge offers.',
