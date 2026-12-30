@@ -94,6 +94,8 @@ export default {
     requestQuantityHint: '返回内容里没有时用它，提交时也按它预估费用',
     defaultQuantity: '都没有时按多少算',
     cachedHint: '包含在输入 Token 里',
+    usageProfiles: '按模型设置用量规则',
+    usageProfilesHint: '可选 JSON 数组。模型名按 API Key 映射后的计费模型精确匹配（区分大小写），不是账号的上游映射名；未匹配使用上面的默认规则。异步任务保存提交时规则。',
     priceHint: '单价在「全局模型配置」里按模型设置，规则和表达式也能用。',
     useAs: '把它用作',
     showFields: '看字段',
@@ -174,6 +176,8 @@ export default {
     },
   },
   problems: {
+    usage_profiles: '用量规则必须是有效的 JSON 数组。',
+
     name: '请填写名称。',
     id: '标识只能用小写字母、数字和短横线，最多 40 个字符。',
     id_taken: '这个标识已经用过了，请换一个。',

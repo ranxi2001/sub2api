@@ -25,6 +25,7 @@ export interface ApiDraft {
   query: DraftCall
   others: DraftCall[]
   response: { task_id: string; status: string; succeeded: string; failed: string; result: string; error: string }
+  usage_profiles: string
   usage: {
     kind: CustomApiUsage['kind']
     unit: CustomApiUnit
@@ -62,6 +63,7 @@ export function toApiDraft(api?: Partial<CustomApi>): ApiDraft {
       task_id: response.task_id ?? '', status: response.status ?? '', succeeded: (response.succeeded ?? []).join(', '),
       failed: (response.failed ?? []).join(', '), result: response.result ?? '', error: response.error ?? ''
     },
+    usage_profiles: api?.usage_profiles?.length ? JSON.stringify(api.usage_profiles, null, 2) : '',
     usage: {
       kind: usage?.kind ?? 'units', unit: usage?.unit ?? 'second', response_path: usage?.response_path ?? '',
       request_path: usage?.request_path ?? '', default: usage?.default ?? '', divide: usage?.divide ?? '', request_divide: usage?.request_divide ?? '',
@@ -163,7 +165,14 @@ export function fromApiDraft(draft: ApiDraft, strict = true): CustomApi {
     })
     need(measured.input_path || measured.output_path, 'usage', 'output_path', 'tokens')
   }
+  let profiles: CustomApi['usage_profiles']
+  if (draft.usage_profiles.trim()) {
+    const parsed = parseJson(draft.usage_profiles)?.value
+    if (!Array.isArray(parsed)) throw new ApiProblem('usage', 'usage_profiles', 'usage_profiles')
+    profiles = parsed as CustomApi['usage_profiles']
+  }
   return {
+    usage_profiles: profiles,
     id: draft.id.trim(), name: draft.name.trim(), note: text(draft.note), disabled: draft.disabled || undefined,
     auth: { in: draft.auth.in, name: text(draft.auth.name), prefix: draft.auth.in === 'header' ? text(draft.auth.prefix) : undefined },
     headers: draft.headers.filter(header => header.name.trim()).map(({ name, value }) => ({ name: name.trim(), value: value.trim() })),

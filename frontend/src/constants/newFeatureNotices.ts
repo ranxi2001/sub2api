@@ -10,6 +10,7 @@ export const NEW_FEATURE_NOTICES = {
   qqbotWebSearch: 'qqbot-web-search-v1',
   webChat: 'web-chat-workbench-v1',
   upstreamRoutes: 'upstream-api-format-routes-20261226',
+  customUsageProfiles: 'custom-api-usage-profiles-v1',
   supplierPortal: 'supplier-portal-20261225',
   supplierRateCatalog: 'supplier-standard-rate-catalog-20261227',
   paofuOps: 'paofu-ops-v1',

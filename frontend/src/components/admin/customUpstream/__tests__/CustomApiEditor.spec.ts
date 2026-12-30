@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({ read: vi.fn(), test: vi.fn() }))
 const accounts = vi.hoisted(() => ({ list: vi.fn() }))
 vi.mock('@/api/admin/customUpstream', () => ({ customUpstreamAPI: api }))
 vi.mock('@/api/admin/accounts', () => accounts)
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 } }) }))
 enableAutoUnmount(afterEach)
 
 const seedance = apiExamples.seedance.api as unknown as CustomApi
@@ -19,7 +20,7 @@ function open(props: Partial<InstanceType<typeof CustomApiEditor>['$props']> = {
     global: {
       plugins: [englishTexts()],
       stubs: {
-        BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' }, Icon: true, RouterLink: { template: '<a><slot /></a>' },
+        NewFeatureBadge: true, BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' }, Icon: true, RouterLink: { template: '<a><slot /></a>' },
         ConfirmDialog: { props: ['show'], template: '<div v-if="show" data-testid="confirm" />' }
       }
     }
@@ -49,6 +50,14 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers() })
 
 describe('CustomApiEditor', () => {
+  it('saves model-specific usage profiles', async () => {
+    const { get, wrapper } = open({ existing: seedance })
+    const profiles = [{ models: ['video-a'], usage: { kind: 'units', response_path: 'ms', divide: 1000, unit: 'second' } }]
+    await get('usage-profiles').setValue(JSON.stringify(profiles))
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({ usage_profiles: profiles })
+  })
+
   it('describes an unknown interface from its own answers', async () => {
     const { wrapper, get, value, sample } = open({ taken: ['kling'] })
     await get('api-name').setValue('Kling')

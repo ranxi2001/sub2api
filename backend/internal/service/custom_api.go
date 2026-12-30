@@ -41,8 +41,9 @@ type CustomAPI struct {
 	Query  *CustomAPICall  `json:"query,omitempty"`
 	Others []CustomAPICall `json:"others,omitempty"`
 
-	Response CustomAPIResponse `json:"response"`
-	Usage    CustomAPIUsage    `json:"usage"`
+	Response      CustomAPIResponse       `json:"response"`
+	Usage         CustomAPIUsage          `json:"usage"`
+	UsageProfiles []CustomAPIUsageProfile `json:"usage_profiles,omitempty"`
 }
 
 type CustomAPIAuth struct {
@@ -225,6 +226,9 @@ func compileCustomAPI(api *CustomAPI) (*CustomAPIRoute, error) {
 		return fail(message)
 	}
 	if message := api.Usage.check(); message != "" {
+		return fail(message)
+	}
+	if message := api.checkUsageProfiles(); message != "" {
 		return fail(message)
 	}
 	out.CustomAPI = *api
