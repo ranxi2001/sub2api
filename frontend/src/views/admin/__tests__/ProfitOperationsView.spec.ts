@@ -1,5 +1,6 @@
 vi.mock('@/api/admin/upstreamChannels', () => ({ listUpstreamChannels: vi.fn(), getUpstreamChannel: vi.fn(), saveUpstreamChannel: vi.fn(), deleteUpstreamChannel: vi.fn(), getChannelMembers: vi.fn(), bindChannelAccounts: vi.fn(), readChannelBindings: vi.fn() }))
-import { mount, flushPromises } from '@vue/test-utils'
+import { within } from '@testing-library/dom'
+import { DOMWrapper, mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
@@ -31,7 +32,10 @@ describe('independent profit operations', () => {
   const wrapper = mount(ProfitOperationsView); await flushPromises()
   expect(wrapper.find('[data-testid="upstream-channel-manager"]').exists()).toBe(false)
   expect(readRechargeSummary).not.toHaveBeenCalled()
-  await wrapper.get('#profit-tab-cash').trigger('click'); await flushPromises()
+  const { getByRole } = within(wrapper.get('aside').element)
+  const cash = new DOMWrapper(getByRole('tab', { name: 'profitOps.cashTab' }))
+  const usage = new DOMWrapper(getByRole('tab', { name: 'profitOps.usageTab' }))
+  await cash.trigger('click'); await flushPromises()
   const panel = wrapper.get('#profit-panel-cash')
   expect(panel.get('tfoot').text()).toContain('12.00')
   await panel.get('input').setValue('2026-11-04T00:00')
@@ -41,7 +45,10 @@ describe('independent profit operations', () => {
   expect(panel.text()).toContain('profitOps.costRecords.methods.wechat')
   await links[1].trigger('click'); await flushPromises()
   expect(panel.text()).toContain('customer')
-  await wrapper.get('#profit-tab-usage').trigger('click'); await wrapper.get('#profit-tab-cash').trigger('click')
+  await usage.trigger('click')
+  expect(usage.attributes('aria-current')).toBe('page')
+  await cash.trigger('click'); await flushPromises()
+  expect(cash.attributes('aria-current')).toBe('page')
   expect(readProfitOperations).toHaveBeenCalledTimes(1)
   expect(readRechargeSummary).toHaveBeenCalledTimes(3)
   expect(panel.text()).toContain('customer')
