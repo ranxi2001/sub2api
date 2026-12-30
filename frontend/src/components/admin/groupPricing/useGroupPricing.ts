@@ -15,6 +15,8 @@ export function useGroupPricing(onSaved: () => void) {
   const loading = ref(false)
   const failed = ref(false)
   const saving = ref(false)
+  const refreshing = ref(false)
+  const busy = computed(() => saving.value || refreshing.value)
   const saved = ref(0)
   const refreshFailed = ref(false)
   const rows = ref<PricingRow[]>([])
@@ -38,7 +40,7 @@ export function useGroupPricing(onSaved: () => void) {
   })
   const selected = computed(() => filtered.value.find(row => row.group.id === selectedId.value) ?? filtered.value[0])
   const changes = computed(() => rows.value.filter(row => pending(row.draft)))
-  const canSave = computed(() => !saving.value && changes.value.length > 0 &&
+  const canSave = computed(() => !busy.value && changes.value.length > 0 &&
     changes.value.every(row => !pricingIssue(row.draft) && row.failure !== 'conflict'))
 
   watch(platform, async value => {
@@ -54,7 +56,7 @@ export function useGroupPricing(onSaved: () => void) {
   })
 
   function choose(value: unknown) {
-    if (saving.value || changes.value.length) return
+    if (busy.value || changes.value.length) return
     refreshFailed.value = false
     model.value = String(value ?? '').trim()
     saved.value = 0
@@ -89,7 +91,7 @@ export function useGroupPricing(onSaved: () => void) {
   }
 
   function close() {
-    if (saving.value) return
+    if (busy.value) return
     loadId++
     show.value = false
     platform.value = ''
@@ -112,8 +114,8 @@ export function useGroupPricing(onSaved: () => void) {
   }
 
   async function reload(row: PricingRow) {
-    if (saving.value) return
-    saving.value = true
+    if (busy.value) return
+    refreshing.value = true
     refreshFailed.value = false
     try {
       const group = await adminAPI.groups.getById(row.group.id)
@@ -124,7 +126,7 @@ export function useGroupPricing(onSaved: () => void) {
     } catch {
       refreshFailed.value = true
     } finally {
-      saving.value = false
+      refreshing.value = false
     }
   }
 
@@ -157,6 +159,6 @@ export function useGroupPricing(onSaved: () => void) {
     }
   }
 
-  return { show, loading, failed, saving, saved, rows, model, groupFilter, platform, platforms, choices,
+  return { show, loading, failed, saving, refreshing, busy, saved, rows, model, groupFilter, platform, platforms, choices,
     filtered, selected, changes, canSave, open, choose, close, reveal, change, save, reload, refreshFailed }
 }

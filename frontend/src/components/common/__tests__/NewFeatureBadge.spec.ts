@@ -139,6 +139,7 @@ describe('NewFeatureBadge', () => {
     ['team access requests', NEW_FEATURE_NOTICES.teamRequests],
     ['team activity', NEW_FEATURE_NOTICES.teamActivity],
     ['pricing one model across groups', NEW_FEATURE_NOTICES.groupModelPricing],
+    ['reviewing group price changes', NEW_FEATURE_NOTICES.groupPriceReview],
     ['team reporting', NEW_FEATURE_NOTICES.teamReports],
     ['team deposit review', NEW_FEATURE_NOTICES.teamDepositReview],
   ])('keeps %s dismissal shared and persistent across feature announcements', async (_feature, noticeId) => {

@@ -107,8 +107,8 @@
               v-if="!authStore.isSimpleMode"
               :user-id="authStore.user?.id"
               :initial-platform="filters.platform"
-              @saved="loadGroups"
-              @edit="handleEdit($event, true)"
+              :currency="appStore.cachedPublicSettings?.billing_settlement_currency"
+              @saved="loadGroups" @edit="handleEdit($event, true)"
             />
             <button
               @click="openCreateModal"

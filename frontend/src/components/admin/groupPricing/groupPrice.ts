@@ -107,27 +107,36 @@ export function draftFor(group: AdminGroup, model: string): PriceDraft {
   return { mode, values, initial: { mode, values: { ...values } }, rule, locked }
 }
 
-export function pending(draft: PriceDraft) {
-  const { mode, initial, values } = draft
-  if (mode !== initial.mode) return true
-  if (mode === 'inherit') return false
-  const keys: PriceField[] = mode === 'token' ? [...tokenFields, 'image_minimum_charge'] : [mode]
-  return keys.some(k => (values[k] ?? '').trim() !== (initial.values[k] ?? ''))
+export function priceFields(mode: PriceMode): PriceField[] {
+  if (mode === 'inherit') return []
+  return mode === 'token' ? [...tokenFields, 'image_minimum_charge'] : [mode]
 }
 
-export function pricingIssue({mode, values, locked}: PriceDraft) {
+export function changedFields({mode, initial, values}: PriceDraft) {
+  return priceFields(mode).filter(k => (values[k] ?? '').trim() !== (initial.values[k] ?? ''))
+}
+
+export function pending(draft: PriceDraft) {
+  return draft.mode !== draft.initial.mode || changedFields(draft).length > 0
+}
+
+export function priceFieldIssue({ mode, values, locked }: PriceDraft, field: PriceField) {
   if (locked || mode === 'inherit') return ''
-  if (mode !== 'token' && !values[mode]?.trim()) return 'required'
-  const fields: PriceField[] = mode === 'token' ? [...tokenFields, 'image_minimum_charge'] : [mode]
-  for (const field of fields) {
-    const raw = values[field]?.trim()
-    if (!raw) continue
-    if (!/^(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(raw) || !Number.isFinite(Number(raw))) return 'invalid'
-    const unitPrice = mode === 'token' && field !== 'image_minimum_charge' ? mTokToPerToken(raw) : Number(raw)
-    if (unitPrice === 0 && /[1-9]/.test(raw.split(/e/i)[0])) return 'invalid'
-    if (field === 'image_minimum_charge' && (Number(raw) > 1000 || Number(Number(raw).toFixed(8)) !== Number(raw))) {
-      return 'minimumInvalid'
-    }
+  const raw = values[field]?.trim()
+  if (!raw) return mode === 'token' ? '' : 'required'
+  if (!/^(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(raw) || !Number.isFinite(Number(raw))) return 'invalid'
+  const unitPrice = mode === 'token' && field !== 'image_minimum_charge' ? mTokToPerToken(raw) : Number(raw)
+  if (unitPrice === 0 && /[1-9]/.test(raw.split(/e/i)[0])) return 'tooSmall'
+  if (field === 'image_minimum_charge' && (Number(raw) > 1000 || Number(Number(raw).toFixed(8)) !== Number(raw))) {
+    return 'minimumInvalid'
+  }
+  return ''
+}
+
+export function pricingIssue(draft: PriceDraft) {
+  for (const field of priceFields(draft.mode)) {
+    const issue = priceFieldIssue(draft, field)
+    if (issue) return issue === 'tooSmall' ? 'invalid' : issue
   }
   return ''
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { AdminGroup } from '@/types'
 import type { ChannelModelPricing as Card } from '@/api/admin/channels'
 import { draftFor, pricingIssue, modelOptions, pending, replaceRule, effectiveRate } from '../groupPrice'
+import { needsReview, previewRates, reviewFields } from '../groupPriceReview'
 
 const model = 'gpt-image-2'
 const card = (models = [model], options: Partial<Card> = {}) =>
@@ -119,5 +120,40 @@ describe('one model across billing groups', () => {
     const g = {...group(), image_rate_independent:true, image_rate_multiplier:0.25}
     expect(effectiveRate(g,'image')).toBe(0.25)
     expect(effectiveRate(g,'token')).toBe(0.1)
+  })
+})
+
+describe('group pricing review', () => {
+  it('uses independent media rates only when an image was generated, and never scales a minimum', () => {
+    const g = {...group(card()), image_rate_independent: true, image_rate_multiplier: 0.5}
+    const d = draftFor(g, model)
+    d.values.image_input_price = '4'
+    d.values.image_minimum_charge = '0.1'
+    expect(previewRates(g, d, 'image_input_price', 'CNY')).toEqual([
+      { label: 'withoutOutput', rate: 0.1, value: 'CNY 0.4' },
+      { label: 'withOutput', rate: 0.5, value: 'CNY 2' }
+    ])
+    expect(previewRates(g, d, 'input_price', 'USD')).toEqual([{ label:'after', rate:0.1, value:'USD 0.1' }])
+    expect(previewRates(g, d, 'image_minimum_charge', 'CNY')).toEqual([])
+    expect(previewRates(g, d, 'input_price')[0].value).toBe('0.1')
+  })
+
+  it('checks clearing a field or switching modes even with a single visible group', () => {
+    const g = group(card())
+    const d = draftFor(g, model)
+    const rows = [{group: g, draft: d, failure: '' as const}]
+    d.values.input_price = '2'
+    expect(needsReview(rows, new Set())).toBe(false)
+    expect(needsReview(rows, new Set([3]))).toBe(true)
+    d.values.input_price = ''
+    expect(needsReview(rows, new Set())).toBe(true)
+    d.mode = 'video'
+    d.values.video = '0.25'
+    expect(needsReview(rows, new Set())).toBe(true)
+    expect(reviewFields(d, d.initial)).toEqual(['input_price'])
+    expect(reviewFields(d, d)).toEqual(['video'])
+    d.mode = 'inherit'
+    expect(needsReview(rows, new Set())).toBe(true)
+    expect(reviewFields(d, d)).toEqual([])
   })
 })
