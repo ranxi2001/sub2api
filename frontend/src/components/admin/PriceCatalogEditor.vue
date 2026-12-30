@@ -34,16 +34,16 @@
           <div v-if="profileEnabled" class="grid gap-3 sm:grid-cols-2">
             <label>
               {{ p('displayName') }}
-              <input v-model.trim="profile.display_name" data-testid="profile-name" class="input mt-1 w-full" maxlength="128" />
+              <input v-model.trim="profile.display_name" data-testid="profile-name" :placeholder="form.model" class="input mt-1 w-full" maxlength="128" />
             </label>
             <label>
               {{ p('displayProvider') }}
-              <input v-model.trim="profile.provider" data-testid="profile-provider" :placeholder="form.provider" class="input mt-1 w-full" maxlength="128" />
+              <input v-model.trim="profile.provider" data-testid="profile-provider" :placeholder="automatic.vendor || form.provider" class="input mt-1 w-full" maxlength="128" />
             </label>
             <label>
               {{ p('icon') }}
               <div class="mt-1 flex items-center gap-2">
-                <PlazaModelIcon :platform="form.provider || 'openai'" :icon="profile.icon" class="shrink-0" />
+                <PlazaModelIcon :platform="profile.provider || automatic.vendor || form.provider || 'openai'" :icon="profile.icon" class="shrink-0" />
                 <input v-model.trim="profile.icon" data-testid="profile-icon" list="catalog-icons" class="input min-w-0 flex-1" maxlength="40" />
               </div>
               <datalist id="catalog-icons"><option v-for="icon in platformOptions" :key="icon.id" :value="icon.id">{{ icon.display_name }}</option></datalist>
@@ -171,7 +171,7 @@
               <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 <label v-for="key in group.fields" :key="key" class="min-w-0 text-xs">
                   {{ p(rateLabels[key]) }}
-                  <input v-model="amounts[key]" :data-testid="'tariff-' + key" class="input mt-1 w-full" type="number" min="0" step="any" :placeholder="p('inherit')" />
+                  <input v-model="amounts[key]" :data-testid="'tariff-' + key" class="input mt-1 w-full" type="number" min="0" step="any" :placeholder="rateHint(key)" />
                 </label>
               </div>
             </component>
@@ -379,6 +379,20 @@ type OptionalRate = keyof typeof rateLabels | 'per_request'
 const amounts = reactive<Partial<Record<OptionalRate, number | string>>>({})
 const allRates = [...rateGroups.flatMap(group => [...group.fields]), 'per_request'] as const
 for (const key of allRates) amounts[key] = initialTariff?.[key] ?? ''
+function rateHint(key: keyof typeof rateLabels) {
+  const fields: Partial<Record<keyof typeof rateLabels, string>> = {
+    image_input: 'input_cost_per_image_token',
+    image_cached: 'cache_read_input_image_token_cost',
+    image_output: 'output_cost_per_image_token',
+    write_12h: 'cache_creation_input_token_cost_12h',
+    write_1h: 'cache_creation_input_token_cost_above_1hr',
+  }
+  const field = fields[key]
+  const value = field && props.row?.[field]
+  return typeof value === 'number' && (value > 0 || key === 'write_12h')
+    ? t('priceCatalog.factsAutomatic', { value: number(perMillion(value)) })
+    : p('inherit')
+}
 const priceUnit = ref<PriceTariff['unit'] | ''>(initialTariff?.unit ?? '')
 const inheritedPrices = computed(() => {
   const { input, output, read, write } = form

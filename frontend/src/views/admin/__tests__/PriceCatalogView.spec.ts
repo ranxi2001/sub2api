@@ -269,7 +269,7 @@ describe('PriceCatalogView', () => {
     api.edit.mockClear()
     const card = { source: 'synced', litellm_provider: 'demo', input_cost_per_token: 1e-6, output_cost_per_token: 2e-6, cache_read_input_token_cost: 0, cache_creation_input_token_cost: 0 }
     const rows = [
-      { ...card, model: 'known', facts: { context_tokens: 200000, input: ['text'], output: ['text'], capabilities: ['tools'] }, profile: { status: 'active', max_output_tokens: 5 } },
+      { ...card, model: 'known', tariff: { mode: 'token', write_5m: 0 }, input_cost_per_image_token: 0.000002, facts: { vendor: 'Demo', context_tokens: 200000, input: ['text'], output: ['text'], capabilities: ['tools'] }, profile: { status: 'active', max_output_tokens: 5 } },
       { ...card, model: 'unknown', facts: { vendor: 'Demo' } },
       { ...card, model: 'filled', facts: {}, profile: { context_tokens: 9 } },
     ]
@@ -286,6 +286,9 @@ describe('PriceCatalogView', () => {
     await wrapper.get('[data-model="known"] button').trigger('click')
     expect(wrapper.get('[data-testid="profile-context_tokens"]').attributes('placeholder')).toBe('Detected: 200,000')
     expect(wrapper.get<HTMLInputElement>('[data-testid="profile-max_output_tokens"]').element.value).toBe('5')
+    expect(wrapper.get('[data-testid="profile-provider"]').attributes('placeholder')).toBe('Demo')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="tariff-write_5m"]').element.value).toBe('0')
+    expect(wrapper.get('[data-testid="tariff-image_input"]').attributes('placeholder')).toBe('Detected: 2')
     const tools = wrapper.get('[data-testid="profile-capabilities-tools"]')
     expect(tools.attributes('aria-pressed')).toBe('true')
     await wrapper.get('[data-testid="profile-capabilities-reasoning"]').trigger('click')
