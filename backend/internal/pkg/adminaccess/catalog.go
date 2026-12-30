@@ -97,7 +97,7 @@ func PermissionCatalog() []Permission {
 func RouteAllowed(policy Policy, method, path string) bool {
 	// Personal billing decisions require a human administrator even for a
 	// key that can otherwise administer the entire site.
-	if path == "/api/v1/admin/users/:id/team-deposit-review" {
+	if path == "/api/v1/admin/users/:id/team-deposit-review" || path == "/api/v1/admin/gift-credits" || path == "/api/v1/admin/weekly-priority" {
 		return false
 	}
 	if policy.FullAccess {

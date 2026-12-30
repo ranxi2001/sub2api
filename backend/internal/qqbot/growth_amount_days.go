@@ -47,7 +47,8 @@ func loadGrowthAmountDays(ctx context.Context, db queryRower, uid int64, source 
  WHERE user_id=$1 AND order_type='balance' AND paid_at IS NOT NULL AND completed_at IS NOT NULL
  AND paid_at <= $2 AND completed_at <= $2 ORDER BY id`
 		codes := `SELECT r.value,r.used_at FROM redeem_codes r
- WHERE r.used_by=$1 AND r.type='balance' AND r.status='used' AND r.used_at IS NOT NULL AND r.used_at <= $2 AND r.value>0
+ WHERE r.used_by=$1 AND r.type IN ('balance','admin_balance') AND r.status='used' AND r.used_at IS NOT NULL AND r.used_at <= $2 AND r.value>0
+ AND (r.type='balance' OR COALESCE(r.notes,'') NOT LIKE 'QQ % reward #%')
  AND NOT EXISTS(SELECT 1 FROM payment_orders p WHERE p.recharge_code=r.code) ORDER BY r.id`
 		if lockSources {
 			orders += ` FOR SHARE`

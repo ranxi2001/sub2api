@@ -20,6 +20,7 @@
             @create="showCreate = true"
           >
             <template #after>
+              <WeeklyPriority v-if="authStore.isAdmin" :user-id="authStore.user?.id" @saved="handleManualRefresh" />
 <NewFeatureBadge v-if="authStore.user?.id != null" :notice-id="NEW_FEATURE_NOTICES.accountUpstreamErrors" :user-id="authStore.user?.id" />
               <a href="/admin/upstream-channels" class="btn btn-secondary" data-testid="manage-upstream-channels">{{ t('upstreamEntities.manage') }}</a>
               <button v-if="authStore.isAdmin" type="button" class="btn btn-secondary" data-testid="open-upstream-pools" @click="showUpstreamPools = true">{{ t('upstreamPools.upstreamAccountsAndSharedConcurrency') }}</button>
@@ -645,6 +646,7 @@ import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import WeeklyPriority from '@/components/admin/account/WeeklyPriority.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { isDirectVideoOAuth } from '@/utils/codexVideoRead'
 import { CreateAccountModal, EditAccountModal, BulkEditAccountModal, SyncFromCrsModal, TempUnschedStatusModal } from '@/components/account'

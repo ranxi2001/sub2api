@@ -1,6 +1,7 @@
 <template>
   <component :is="embedded ? 'section' : AppLayout">
     <div class="mx-auto max-w-2xl space-y-6">
+      <MyGifts v-if="!embedded" />
       <!-- Current Balance Card -->
       <div v-if="!embedded" class="card overflow-hidden">
         <div class="bg-gradient-to-br from-primary-500 to-primary-600 px-6 py-8 text-center">
@@ -376,6 +377,7 @@
 </template>
 
 <script setup lang="ts">
+import MyGifts from '@/components/gifts/MyGifts.vue'
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import UserAutoCredit from '@/components/user/UserAutoCredit.vue'
 import { useI18n } from 'vue-i18n'

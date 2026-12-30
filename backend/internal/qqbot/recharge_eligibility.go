@@ -124,7 +124,8 @@ func rechargeSum(ctx context.Context, db queryRower, uid int64, since *time.Time
 	}
 
 	codeQuery := `SELECT r.value FROM redeem_codes r
-        WHERE r.used_by=$1 AND r.type='balance' AND r.status='used' AND r.used_at IS NOT NULL AND r.value>0
+        WHERE r.used_by=$1 AND r.type IN ('balance','admin_balance') AND r.status='used' AND r.used_at IS NOT NULL AND r.value>0
+        AND (r.type='balance' OR COALESCE(r.notes,'') NOT LIKE 'QQ % reward #%')
         AND NOT EXISTS(SELECT 1 FROM payment_orders p WHERE p.recharge_code=r.code)`
 	codeArgs := []any{uid}
 	if since != nil {

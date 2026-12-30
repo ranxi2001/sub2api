@@ -65,9 +65,9 @@ func TestTodayRankingsAllAccountsPrivateTopTen(t *testing.T) {
 	rankingUsage(t, db, future, 9999999, "999999", now.Add(time.Second))
 	tx, err := db.BeginTx(ctx, nil)
 	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
 	entries, err := dailyRankingEntries(ctx, tx, start, now)
 	require.NoError(t, err)
-	require.NoError(t, tx.Rollback())
 	require.Len(t, entries, 20)
 	require.Equal(t, rankingEntry{Kind: "amount", Rank: 1, UserID: users[0], Email: "private-0@example.com"}, entries[0])
 	require.Equal(t, rankingEntry{Kind: "tokens", Rank: 1, UserID: users[11], Email: "private-11@example.com"}, entries[10])
@@ -278,9 +278,9 @@ func TestRankingTiesPrecisionCacheTokensAndDayBoundary(t *testing.T) {
 	rankingUsage(t, db, a, 9999999, "9999999", start.AddDate(0, 0, 1))
 	tx, err := db.BeginTx(ctx, nil)
 	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
 	entries, err := dailyRankingEntries(ctx, tx, start, start.AddDate(0, 0, 1))
 	require.NoError(t, err)
-	require.NoError(t, tx.Rollback())
 	require.Equal(t, []rankingEntry{
 		{Kind: "amount", Rank: 1, UserID: b}, {Kind: "amount", Rank: 2, UserID: c}, {Kind: "amount", Rank: 3, UserID: a},
 		{Kind: "tokens", Rank: 1, UserID: a}, {Kind: "tokens", Rank: 2, UserID: b}, {Kind: "tokens", Rank: 3, UserID: c},
