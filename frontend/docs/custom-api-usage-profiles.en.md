@@ -1,6 +1,6 @@
 # Model-specific usage rules for custom interfaces
 
-In the custom interface editor, enter an optional JSON array under “Usage rules by model”. Each entry contains `models` and a `usage` object with the same fields as the default usage rule. For example:
+In the custom interface editor, add rules under “Usage rules by model”: enter comma-separated model names, choose request, quantity or tokens, and configure the corresponding fields and conversion. The advanced editor also accepts a JSON array. Each entry contains `models` and a `usage` object with the same fields as the default usage rule. For example:
 
 ```json
 [

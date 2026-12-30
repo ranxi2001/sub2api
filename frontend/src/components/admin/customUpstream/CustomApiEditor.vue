@@ -161,11 +161,10 @@
             <FieldPath v-bind="fieldProps('cached_path')" v-model="draft.usage.cached_path" placeholder="usage.cached_tokens" :hint="e('cachedHint')" />
           </div>
           <p class="hint">{{ e('priceHint') }}</p>
-          <label class="block">
+          <div>
             <span class="flex items-center gap-2">{{ e('usageProfiles') }} <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.customUsageProfiles" :user-id="auth.user?.id" /></span>
-            <span class="hint block">{{ e('usageProfilesHint') }}</span>
-            <textarea v-model="draft.usage_profiles" rows="6" class="input mt-1 w-full font-mono text-xs" :class="wrong('usage_profiles')" :placeholder="profileExample" data-testid="usage-profiles" />
-          </label>
+            <CustomUsageProfiles v-model="draft.usage_profiles" class="mt-2" />
+          </div>
         </section>
       </form>
 
@@ -194,6 +193,7 @@ import { useAuthStore } from '@/stores/auth'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import CustomApiTrial from './CustomApiTrial.vue'
+import CustomUsageProfiles from './CustomUsageProfiles.vue'
 import FieldPath from './FieldPath.vue'
 import type { FieldUse } from './SampleBox.vue'
 import { apiExamples, type ApiExample, type ApiExampleName } from './customApiExamples'
@@ -222,7 +222,6 @@ const start = toApiDraft(props.existing ?? props.copy)
 if (props.copy) Object.assign(start, { id: suggestId(props.copy.id, props.taken), name: '' })
 const draft = reactive(start)
 const samples = reactive<Record<SampleName, string>>({ request: '', submitted: '', queried: '' })
-const profileExample = '[{"models":["video-model"],"usage":{"kind":"units","response_path":"duration_ms","divide":1000,"unit":"second"}}]'
 const taskBody = '{"task_id": "{task_id}"}'
 const hasBody = (call: DraftCall) => !['GET', 'DELETE'].includes(call.method)
 const tidyPath = (call: DraftCall) => { call.path = pathOnly(call.path) }
