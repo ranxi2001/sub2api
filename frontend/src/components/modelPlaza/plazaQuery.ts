@@ -12,7 +12,7 @@ export interface PlazaState {
 }
 export type PlazaQuery = Record<string, string>
 
-export const plazaTabs = ['prices', 'facts', 'usage', 'status'] as const
+export const plazaTabs = ['prices', 'usage', 'status'] as const
 export type PlazaTab = typeof plazaTabs[number]
 
 const sorts = sortGroups.flatMap(group => [...group.values]) as CatalogSort[]
@@ -26,6 +26,7 @@ export function parsePlazaQuery(query: Record<string, unknown>): PlazaState {
   for (const key of choiceFilters) filters[key] = text(query[key])
   filters.abilities = [...new Set(text(query.can).split(',').filter(Boolean))]
   const sort = text(query.sort) as CatalogSort
+  const tab = text(query.tab)
   return {
     search: text(query.q),
     filters,
@@ -33,7 +34,8 @@ export function parsePlazaQuery(query: Record<string, unknown>): PlazaState {
     unit: text(query.unit) === '1K' ? '1K' : '1M',
     view: text(query.view) === 'table' ? 'table' : 'grid',
     model: text(query.model),
-    tab: text(query.tab)
+    // Links shared before the merge still open the same model.
+    tab: tab === 'facts' ? 'prices' : tab
   }
 }
 

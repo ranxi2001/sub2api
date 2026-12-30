@@ -162,6 +162,11 @@ export function summarizeOffer(
   return summarizePricing(offer.model, offerRate(offer) * (period?.multiplier ?? 1), scale, display, tierIndex)
 }
 
+// List and detail should attribute measured performance to the same quoted group.
+export function featuredOffer(offers: PlazaOffer[], scale: number, display?: PlazaPriceDisplay) {
+  return offers.find(offer => summarizeOffer(offer, scale, display).length) ?? offers[0]
+}
+
 // The default card uses the same units and formatting, with a rate of one.
 export function summarizePricing(
   model: PlazaModel, rate: number, scale: number, display?: PlazaPriceDisplay, tierIndex = 0
