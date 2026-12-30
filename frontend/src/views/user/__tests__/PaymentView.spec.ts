@@ -467,12 +467,18 @@ describe('PaymentView recharge rate preview', () => {
     wrapper.getComponent(AmountInput).vm.$emit('update:modelValue', 10)
     await flushPromises()
 
-    expect(translate).toHaveBeenCalledWith('payment.rechargeRatePreview', {
-      currency: 'USD',
-      usd: '0.50',
+    expect(translate).toHaveBeenCalledWith('payment.rechargeRatePreviewSettlement', {
+      currency: 'USD', amount: '0.50', settlement: 'USD',
     })
-    expect(en.payment.rechargeRatePreview).toBe('Current rate: 1 {currency} = {usd} USD')
-    expect(zh.payment.rechargeRatePreview).toBe('当前倍率：1 {currency} = {usd} USD')
+    appStoreState.setPublicSettings({ billing_settlement_currency: 'CNY' })
+    await flushPromises()
+    expect(translate).toHaveBeenCalledWith('payment.rechargeRatePreviewSettlement', {
+      currency: 'USD', amount: '0.50', settlement: 'CNY',
+    })
+    expect(en.payment.rechargeRatePreviewSettlement).toBe('Current rate: 1 {currency} = {amount} {settlement}')
+    expect(zh.payment.rechargeRatePreviewSettlement).toBe('当前倍率：1 {currency} = {amount} {settlement}')
+    wrapper.unmount()
+    appStoreState.setPublicSettings(undefined)
   })
 })
 

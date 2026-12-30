@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia } from 'pinia'
+import { useAppStore } from '@/stores/app'
 
 // t() 回显 key；带参数时附上 JSON，便于断言计数
 vi.mock('vue-i18n', async () => {
@@ -72,7 +74,7 @@ function quota(over: Partial<PlatformQuotaItem> & { platform: string }): Platfor
 function mountStats(stats: UserStatsType, platformQuotas: PlatformQuotaItem[] | null = null, isSimple = false) {
   return mount(UserDashboardStats, {
     props: { stats, balance: 0, isSimple, platformQuotas },
-    global: { stubs: { Icon: true } },
+    global: { plugins: [createPinia()], stubs: { Icon: true } },
   })
 }
 
@@ -153,6 +155,20 @@ describe('UserDashboardStats 按平台拆分', () => {
     const w = mountStats(makeStats(), [quota({ platform: 'anthropic' }), quota({ platform: 'openai' })])
     expect(w.html()).not.toContain('dashboard.platformBreakdown')
     expect(cardPlatforms(w)).toEqual([])
+  })
+
+  it('切换人民币后仅余额变更货币符号，未标币种的费用保持原数值', async () => {
+    const w = mountStats(makeStats({ today_actual_cost: 0.1 }))
+    const balance = w.get('.signal-metric--balance .signal-value')
+    const cost = w.get('.signal-metric--cost .signal-value')
+    expect(balance.text()).toMatch(/^\$/)
+    const original = cost.text()
+    expect(original).toMatch(/^\$0\.1/)
+    useAppStore().$patch({ cachedPublicSettings: { billing_settlement_currency: 'CNY' } })
+    await w.vm.$nextTick()
+    expect(balance.text()).toMatch(/^¥/)
+    expect(cost.text()).toBe(original.slice(1))
+    w.unmount()
   })
 
   it('简易模式不渲染整块', () => {

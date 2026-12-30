@@ -306,11 +306,6 @@ func (s *BillingService) defaultImageUnitPrice(model string, imageSize string) (
 	return basePrice, currency
 }
 
-func (s *BillingService) getDefaultVideoPrice(model string, resolution string) float64 {
-	price, _ := s.defaultVideoUnitPrice(model, resolution)
-	return price
-}
-
 func (s *BillingService) defaultVideoUnitPrice(model string, resolution string) (float64, string) {
 	if price, ok := getDefaultGrokImagineVideoPrice(model, resolution); ok {
 		return price, "USD"
