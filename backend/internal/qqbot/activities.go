@@ -272,6 +272,9 @@ func (s *Service) saveActivityConfig(ctx context.Context, key string, lock int64
 		if next.RewardDistribution == nil {
 			next.RewardDistribution = current.RewardDistribution
 		}
+		if next.MinAmount == 0 && next.MaxAmount == 0 {
+			next.MinAmount, next.MaxAmount = current.MinAmount, current.MaxAmount
+		}
 		if next.Milestones == nil {
 			next.Milestones = current.Milestones
 		}
@@ -318,13 +321,6 @@ func (s *Service) saveActivityConfig(ctx context.Context, key string, lock int64
 	return tx.Commit()
 }
 func (s *Service) SaveCheckinConfig(ctx context.Context, c CheckinConfig) error {
-	if c.MinAmount == 0 && c.MaxAmount == 0 {
-		legacy, err := s.Config(ctx)
-		if err != nil {
-			return err
-		}
-		c.MinAmount, c.MaxAmount = legacy.CheckinReward, legacy.CheckinReward
-	}
 	if err := validateCheckin(c); err != nil {
 		return err
 	}
