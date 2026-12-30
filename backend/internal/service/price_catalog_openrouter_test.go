@@ -60,6 +60,37 @@ func TestOpenRouterCatalogSourceUsesPerTokenUSD(t *testing.T) {
 	}
 }
 
+func TestOpenRouterCatalogExactModelJSONContract(t *testing.T) {
+	const id = "vendor/decimal"
+	cards, _, err := parseCatalogSource(openRouterCatalogURL, []byte(openRouterModelsFixture))
+	require.NoError(t, err)
+	openRouter := cards[id]
+	standard := catalogCard{Source: "builtin", LiteLLMModelPricing: LiteLLMModelPricing{InputCostPerToken: 1e-6}}
+	state := catalogState{URL: openRouterCatalogURL, Active: catalogLayers{Base: catalogCards{id: standard}}, Pending: catalogCards{id: openRouter}}
+
+	wire, err := json.Marshal(map[string]any{
+		"rows":    []catalogRow{{Model: "standard-model", catalogCard: standard}, {Model: id, catalogCard: openRouter}},
+		"changes": state.changes(),
+	})
+	require.NoError(t, err)
+	var response struct {
+		Rows    []map[string]json.RawMessage `json:"rows"`
+		Changes []struct {
+			Before map[string]json.RawMessage `json:"before"`
+			After  map[string]json.RawMessage `json:"after"`
+		} `json:"changes"`
+	}
+	require.NoError(t, json.Unmarshal(wire, &response))
+	require.Len(t, response.Rows, 2)
+	require.Len(t, response.Changes, 1)
+	require.Contains(t, response.Rows[0], "input_cost_per_token")
+	require.Contains(t, response.Changes[0].Before, "input_cost_per_token")
+	require.NotContains(t, response.Rows[0], "exact_model")
+	require.NotContains(t, response.Changes[0].Before, "exact_model")
+	require.Equal(t, json.RawMessage(`true`), response.Rows[1]["exact_model"])
+	require.Equal(t, json.RawMessage(`true`), response.Changes[0].After["exact_model"])
+}
+
 func TestOpenRouterCatalogRejectsMalformedCandidate(t *testing.T) {
 	const url = "https://openrouter.ai/api/v1/models"
 	const valid = `{"id":"vendor/model","pricing":{"prompt":"0","completion":"0"}}`
