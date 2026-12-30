@@ -207,7 +207,7 @@ func (h *OpenAIGatewayHandler) submitCustomAPI(c *gin.Context, reqLog *zap.Logge
 		API: api.ID, UserID: subject.UserID, APIKeyID: apiKey.ID, GroupID: apiKey.GroupID,
 		Model: model, State: service.CustomTaskRunning, CreatedAt: started,
 		Data: service.CustomAPITaskData{
-			Meter: expected, OriginalModel: originalModel,
+			Meter: expected, UsageSnapshot: &usage, OriginalModel: originalModel,
 			Endpoint: GetInboundEndpoint(c), Upstream: api.Submit.Path, UserAgent: c.GetHeader("User-Agent"), IP: ip.GetClientIP(c),
 			SessionID: service.ExtractClientSessionID(c), Request: service.PricingRequestFrom(ctx), AgentPricing: apiKey.AgentPricing,
 			FundingLeaseID: service.TeamRequestFromContext(ctx).LeaseID(), QuotaPlatform: quotaPlatform,
@@ -234,7 +234,6 @@ func (h *OpenAIGatewayHandler) submitCustomAPI(c *gin.Context, reqLog *zap.Logge
 		settle.Data.SubscriptionID = subscription.ID
 	}
 	if api.Async {
-		settle.Data.UsageSnapshot = &usage
 		h.acceptCustomTask(c, ctx, reqLog, api, &settle, resp, answer)
 		return
 	}
