@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { convertNewApiExpression as convert } from '../newApiExpression'
+import { escapedPeakFormula, peakDraft, peakFormula } from './newApiExpressionFixtures'
 
 describe('New API v1 draft conversion', () => {
   it('uses inclusive usage for unpriced modalities and the correct ledger units', () => {
@@ -42,6 +43,19 @@ describe('New API v1 draft conversion', () => {
     expect(text).toContain('hour < 9 && ctx > 10')
     expect(text).toContain('max(0, ((')
     expect(() => convert('hour("UTC") < 9 ? tier("x", p) : tier("y", c)', 'Asia/Shanghai')).toThrow('timezone')
+  })
+
+  it.each([peakFormula, escapedPeakFormula])('converts pasted UTC peak and off-peak rates (%#)', source => {
+    expect(convert(source, 'UTC')).toBe(peakDraft)
+    expect(() => convert(source, 'Asia/Shanghai')).toThrow('timezone')
+    expect(() => convert(source.replace('hour("UTC")', 'hour("Asia/Shanghai")'), 'UTC')).toThrow('timezone')
+  })
+
+  it('normalizes escaped multiplication tokens and preserves escapes inside tier labels', () => {
+    expect(convert(String.raw`tier("label \\*", c \* 2)`)).toBe(String.raw`label("label \\*", (out * 2) / 1000000)`)
+    expect(() => convert(String.raw`tier("invalid \*", c * 2)`)).toThrow()
+    expect(() => convert(String.raw`tier("other operator", p \+ c)`)).toThrow()
+    expect(() => convert(String.raw`tier("double escape", p \\* c)`)).toThrow()
   })
 
   it.each([

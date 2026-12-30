@@ -17,12 +17,14 @@ function tokenize(raw: string) {
   requireSyntax(bytes(raw) <= 8192, 'size')
   const source = raw.trim().replace(/^v1:\s*/, '')
   requireSyntax(!source.includes('|||'), 'rules')
-  const scan = /\s+|"(?:[^"\\\r\n]|\\["\\])*"|[a-zA-Z_]\w*|(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|<=|>=|==|!=|&&|\|\||[(),?:+*/<>-]/y
+  const scan = /\s+|"(?:[^"\\\r\n]|\\["\\])*"|[a-zA-Z_]\w*|(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|<=|>=|==|!=|&&|\|\||\\\*|[(),?:+*/<>-]/y
   const tokens: string[] = []
   while (scan.lastIndex < source.length) {
     const next = scan.exec(source)
     requireSyntax(next)
-    if (next[0].trim()) tokens.push(next[0])
+    const token = next[0]
+    // Chat formatting can escape multiplication. Quoted labels are separate tokens.
+    if (token.trim()) tokens.push(token === '\\*' ? '*' : token)
     requireSyntax(tokens.length <= 2048, 'size')
   }
   return tokens

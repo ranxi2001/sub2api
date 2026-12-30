@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
 
 import PluginsView from '../PluginsView.vue'
+import PluginVersions from '@/components/admin/plugins/PluginVersions.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import PluginPreviewDialog from '@/components/admin/plugins/PluginPreviewDialog.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
@@ -15,6 +16,7 @@ enableAutoUnmount(afterEach)
 const {
   listPlugins,
   uploadPlugin,
+  rollbackVersion,
   enablePlugin,
   previewPlugin,
   savePluginConfig,
@@ -23,6 +25,7 @@ const {
 } = vi.hoisted(() => ({
   listPlugins: vi.fn(),
   uploadPlugin: vi.fn(),
+  rollbackVersion: vi.fn(),
   enablePlugin: vi.fn(),
   previewPlugin: vi.fn(),
   savePluginConfig: vi.fn(),
@@ -35,6 +38,7 @@ vi.mock('@/api/admin', () => ({
     plugins: {
       list: listPlugins,
       upload: uploadPlugin,
+      rollbackVersion,
       enable: enablePlugin,
       preview: previewPlugin,
       disable: vi.fn(),
@@ -131,6 +135,7 @@ function mountView(realBadge = false) {
         Icon: true,
         NewFeatureBadge: !realBadge,
         TotpStepUpDialog: true,
+        PluginVersions: true,
       },
     },
   })
@@ -164,6 +169,20 @@ describe('管理员插件页二次验证', () => {
 
     expect(stepUpRun).toHaveBeenCalledTimes(1)
     expect(enablePlugin).toHaveBeenCalledWith(7, 100, false)
+  })
+
+  it('回滚插件通过 step-up 控制器执行并刷新插件列表', async () => {
+    rollbackVersion.mockResolvedValueOnce({ ...plugin, version: '0.9.0' })
+    listPlugins.mockResolvedValueOnce([plugin]).mockResolvedValueOnce([{ ...plugin, version: '0.9.0' }])
+    const wrapper = mountView()
+    await flushPromises()
+
+    const rollback = wrapper.getComponent(PluginVersions).props('rollback')
+    await expect(rollback(7, 9)).resolves.toBe(true)
+    expect(stepUpRun).toHaveBeenCalledTimes(1)
+    expect(rollbackVersion).toHaveBeenCalledTimes(1)
+    expect(rollbackVersion).toHaveBeenCalledWith(7, 9)
+    expect(wrapper.text()).toContain('v0.9.0')
   })
 
   it.each([7, 8])('keeps the latest session when reopening configuration for plugin %s', async (id) => {

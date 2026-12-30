@@ -9,8 +9,14 @@
       <button v-if="canUndo" type="button" class="text-xs font-medium text-primary-700 underline dark:text-primary-300" data-testid="undo-new-api" @click="undo">{{ msg('undo') }}</button>
     </div>
     <section v-if="open" class="space-y-3 rounded-lg border border-primary-200 bg-white p-3 text-xs dark:border-primary-800 dark:bg-dark-800">
-      <p v-if="currency !== 'USD'" class="leading-5 text-amber-800 dark:text-amber-300">{{ msg('currency') }}</p>
-      <template v-else>
+      <div v-if="currency === 'CNY'" class="space-y-2 leading-5 text-amber-800 dark:text-amber-300">
+        <p>{{ msg('currency') }}</p>
+        <label class="flex items-start gap-2 font-medium">
+          <input v-model="confirmedCny" type="checkbox" class="mt-0.5" data-testid="confirm-new-api-cny" />
+          {{ msg('confirmCny') }}
+        </label>
+      </div>
+      <template v-if="canConvert">
         <p class="leading-5 text-gray-600 dark:text-dark-200">{{ msg('hint') }}</p>
         <div class="grid min-w-0 gap-3 lg:grid-cols-2">
           <label class="flex min-w-0 flex-col gap-1.5 font-medium">
@@ -18,7 +24,7 @@
             <textarea v-model="source" rows="5" spellcheck="false" data-testid="new-api-source" class="input w-full flex-1 font-mono text-xs font-normal leading-5" :placeholder="example" :aria-invalid="!!result.error" />
           </label>
           <div class="flex min-w-0 flex-col gap-1.5">
-            <span class="font-medium">{{ msg('preview') }} · USD</span>
+            <span class="font-medium">{{ msg('preview') }} · {{ currency }}</span>
             <div class="max-h-52 min-h-20 flex-1 overflow-auto rounded-lg bg-gray-50 p-2 leading-5 dark:bg-dark-900" aria-live="polite">
               <p v-if="result.error" role="alert" class="text-red-700 dark:text-red-300">{{ msg(result.error) }}</p>
               <code v-else-if="result.text" class="whitespace-pre-wrap break-words" data-testid="new-api-preview">{{ result.text }}</code>
@@ -31,7 +37,7 @@
       <div class="flex flex-wrap items-center justify-end gap-2">
         <button v-if="currency === 'USD' && !source" type="button" class="mr-auto text-primary-700 dark:text-primary-300" @click="source = example">{{ msg('sample') }}</button>
         <button type="button" class="btn btn-secondary btn-sm" data-testid="cancel-new-api" @click="close">{{ t('common.cancel') }}</button>
-        <button v-if="currency === 'USD'" type="button" class="btn btn-primary btn-sm" data-testid="apply-new-api" :disabled="!result.text" @click="apply">{{ msg('apply') }}</button>
+        <button v-if="canConvert" type="button" class="btn btn-primary btn-sm" data-testid="apply-new-api" :disabled="!result.text" @click="apply">{{ msg('apply') }}</button>
       </div>
     </section>
   </div>
@@ -49,16 +55,22 @@ const expression = defineModel<string>({ required: true })
 const props = defineProps<{ timezone: string; currency: string }>()
 const auth = useAuthStore()
 const { t } = useI18n()
-const msg = (key: string) => t('priceCatalog.newApiImport.' + key)
+const msg = (key: string) => t('priceCatalog.newApiImport.' + key, { currency: props.currency })
 const example = 'len <= 64000\n  ? tier("standard", p * 2 + c * 8 + cr * 0.2)\n  : tier("long", p * 4 + c * 12 + cr * 0.4)'
 const open = ref(false)
 const source = ref('')
+const confirmedCny = ref(false)
+const canConvert = computed(() => props.currency === 'USD' || (props.currency === 'CNY' && confirmedCny.value))
 const last = ref<{ before: string; after: string }>()
 const canUndo = computed(() => last.value && expression.value === last.value.after)
 watch(expression, () => { if (!canUndo.value) last.value = undefined })
+watch(() => props.currency, () => {
+  resetSource()
+  last.value = undefined
+})
 
 const result = computed(() => {
-  if (!source.value.trim() || props.currency !== 'USD') return {}
+  if (!canConvert.value || !source.value.trim()) return {}
   try {
     return { text: convertNewApiExpression(source.value, props.timezone) }
   } catch (e) {
@@ -66,9 +78,13 @@ const result = computed(() => {
     return { error: ['rules', 'size', 'timezone'].includes(message) ? message : 'unsupported' }
   }
 })
+function resetSource() {
+  source.value = ''
+  confirmedCny.value = false
+}
 function close() {
   open.value = false
-  source.value = ''
+  resetSource()
 }
 function apply() {
   if (!result.value.text) return
