@@ -1,5 +1,6 @@
 vi.mock('@/api/admin/upstreamChannels', () => ({ listUpstreamChannels: vi.fn(), getUpstreamChannel: vi.fn(), saveUpstreamChannel: vi.fn(), deleteUpstreamChannel: vi.fn(), getChannelMembers: vi.fn(), bindChannelAccounts: vi.fn(), readChannelBindings: vi.fn() }))
-import { mount, flushPromises } from '@vue/test-utils'
+import { within } from '@testing-library/dom'
+import { DOMWrapper, mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
@@ -31,8 +32,9 @@ describe('independent profit operations', () => {
   const wrapper = mount(ProfitOperationsView); await flushPromises()
   expect(wrapper.find('[data-testid="upstream-channel-manager"]').exists()).toBe(false)
   expect(readRechargeSummary).not.toHaveBeenCalled()
-  const cash = wrapper.get('nav button[aria-label="profitOps.cashTab"]')
-  const usage = wrapper.get('nav button[aria-label="profitOps.usageTab"]')
+  const { getByRole } = within(wrapper.get('aside').element)
+  const cash = new DOMWrapper(getByRole('tab', { name: 'profitOps.cashTab' }))
+  const usage = new DOMWrapper(getByRole('tab', { name: 'profitOps.usageTab' }))
   await cash.trigger('click'); await flushPromises()
   const panel = wrapper.get('#profit-panel-cash')
   expect(panel.get('tfoot').text()).toContain('12.00')
