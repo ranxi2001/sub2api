@@ -210,6 +210,7 @@ type AccountOpsTab = 'settings' | 'records' | 'costs' | 'users' | 'funds'
 const tabs = computed<AccountOpsTab[]>(() => props.embedded ? ['settings', 'records', 'costs', 'users', 'funds'] : ['settings', 'records'])
 const sideTabItems = computed(() => tabs.value.map(tab => ({
  key: tab,
+ testid: `account-ops-tab-${tab}`,
  label: t(tab === 'funds' ? 'fundsLedger.title' : tab === 'users' ? 'userRecharges.title' : tab === 'costs' ? 'profitOps.costRecords.title' : tab === 'records' ? 'accountOps.recordsTab' : 'accountOps.settingsTab')
 })))
 const activeTab = ref<AccountOpsTab>('settings'), costsVisited = ref(false), usersVisited = ref(false), fundsVisited = ref(false)
