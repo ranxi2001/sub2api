@@ -94,6 +94,12 @@ export default {
     requestQuantityHint: 'Used when the answer has none, and to estimate the price of a new task',
     defaultQuantity: 'Quantity when both are missing',
     cachedHint: 'Part of the input tokens',
+    usageProfiles: 'Usage rules by model',
+    usageProfilesHint: 'Models match the billing model after API key mapping exactly, with case sensitivity, before account mapping. Unmatched models use the default above. Async tasks retain the submitted rule.',
+    profileModels: 'Models (comma-separated)',
+    profileAdd: 'Add model rule',
+    profileAdvanced: 'Advanced: edit JSON',
+    profilesInvalid: 'Invalid JSON; correct it in the advanced editor.',
     priceHint: 'Set prices, rules and expressions for each model in Global model settings.',
     useAs: 'Use it as',
     showFields: 'Show fields',
@@ -174,6 +180,8 @@ export default {
     },
   },
   problems: {
+    usage_profiles: 'Usage profiles must be a valid JSON array.',
+
     name: 'Enter a name.',
     id: 'The ID can have lower-case letters, digits and hyphens, at most 40.',
     id_taken: 'Another interface has this ID. Choose a different one.',

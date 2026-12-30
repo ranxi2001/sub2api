@@ -38,6 +38,7 @@ export interface CustomApi {
   others?: CustomApiCall[]
   response: { task_id?: string; status?: string; succeeded?: string[]; failed?: string[]; result?: string; error?: string }
   usage: CustomApiUsage
+  usage_profiles?: { models: string[]; usage: CustomApiUsage }[]
 }
 export type CustomApiState = 'running' | 'succeeded' | 'failed' | 'settled' | 'unmeasured' | 'expired'
 export interface CustomApiMeter {
