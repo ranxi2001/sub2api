@@ -10,6 +10,15 @@ import Cell from '../AccountPerformanceCell.vue'
 import en from '@/i18n/locales/en'
 const render = (metrics = {}) => mount(Cell, {props:{metrics},global:{plugins:[createI18n({legacy:false,locale:'en',messages:{en}})]}})
 describe('Account performance rolling window',()=>{
+ it('stacks all five metrics and allows wrapping below sm', () => {
+  const w = render({avg_ttft_ms: 2870, p25_ttft_ms: 2700})
+  expect(w.classes()).toContain('sm:min-w-[300px]')
+  expect(w.classes()).toContain('max-sm:whitespace-normal')
+  for (const row of w.findAll('[data-metric]')) {
+   expect(row.classes()).toContain('max-sm:flex-col')
+   expect(row.get('span:last-child.font-mono').classes()).toContain('sm:whitespace-nowrap')
+  }
+ })
  it('renders exactly five metric lines and missing samples as uncollected',()=>{
   const w=render();expect(w.findAll('[data-metric]')).toHaveLength(5)
   expect(w.get('[data-metric=ttft]').text()).toContain('Not collected')
