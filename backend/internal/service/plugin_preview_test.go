@@ -1,9 +1,11 @@
 package service
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"os"
 	"testing"
 
@@ -47,4 +49,28 @@ func TestPluginPreviewInspectionAndIsolation(t *testing.T) {
 	entries, err = os.ReadDir(root)
 	require.NoError(t, err)
 	require.Empty(t, entries)
+}
+
+// The shared manifest inspector normalizes whitespace, but installation resolves
+// the archive's actual names. Preview must not report such a package as valid.
+func TestPluginPreviewRejectsUnresolvableArchiveName(t *testing.T) {
+	root := t.TempDir()
+	cfg := testPluginConfig(root, true)
+	manager := NewPluginManager(previewRepo{}, nil, cfg, PluginHostInfo{Version: "0.1.179"}, nil)
+	manifest := testPluginManifest(nil)
+	raw, err := json.Marshal(manifest)
+	require.NoError(t, err)
+	var buffer bytes.Buffer
+	writer := zip.NewWriter(&buffer)
+	writeZipEntry(t, writer, "manifest.json", raw)
+	writeZipEntry(t, writer, " bin/plugin ", []byte("binary"))
+	writeZipEntry(t, writer, "ui/index.html", []byte("<html></html>"))
+	require.NoError(t, writer.Close())
+	_, err = manager.Preview(context.Background(), bytes.NewReader(buffer.Bytes()))
+	require.ErrorContains(t, err, "缺少插件文件")
+	entries, err := os.ReadDir(root)
+	require.NoError(t, err)
+	require.Empty(t, entries)
+	_, err = manager.installer.Install(context.Background(), bytes.NewReader(buffer.Bytes()), nil)
+	require.ErrorContains(t, err, "缺少插件文件")
 }

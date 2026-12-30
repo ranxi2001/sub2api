@@ -48,6 +48,7 @@ func (m *PluginManager) Preview(ctx context.Context, reader io.Reader) (*PluginP
 		return nil, err
 	}
 	var total int64
+	verified := make(map[string]bool, len(manifest.Files))
 	for _, file := range archive.File {
 		path := strings.ReplaceAll(file.Name, "\\", "/")
 		expected, ok := manifest.Files[path]
@@ -76,6 +77,12 @@ func (m *PluginManager) Preview(ctx context.Context, reader io.Reader) (*PluginP
 		}
 		if hex.EncodeToString(h.Sum(nil)) != expected {
 			return nil, fmt.Errorf("插件文件哈希不匹配: %s", path)
+		}
+		verified[path] = true
+	}
+	for path := range manifest.Files {
+		if !verified[path] {
+			return nil, fmt.Errorf("缺少插件文件: %s", path)
 		}
 	}
 	sum := sha256.Sum256(data)

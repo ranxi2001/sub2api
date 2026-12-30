@@ -1,5 +1,7 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
 
 import PluginsView from '../PluginsView.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -120,14 +122,14 @@ const plugin = {
   runtime_message: '',
 }
 
-function mountView() {
+function mountView(realBadge = false) {
   return mount(PluginsView, {
     global: {
       stubs: {
         AppLayout: { template: '<div><slot /></div>' },
         BaseDialog: { template: '<div><slot /></div>' },
         Icon: true,
-        NewFeatureBadge: true,
+        NewFeatureBadge: !realBadge,
         TotpStepUpDialog: true,
       },
     },
@@ -255,6 +257,36 @@ describe('管理员插件页二次验证', () => {
     preview.vm.$emit('confirm')
     await flushPromises()
     expect(uploadPlugin).not.toHaveBeenCalled()
+  })
+
+  it('persists the preview notice independently across earlier and later announcements', async () => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+    const oldId = NEW_FEATURE_NOTICES.gatewayRetryMode
+    const previewId = NEW_FEATURE_NOTICES.pluginInstallPreview
+    useNewFeatureNoticeStore().dismiss(1, oldId)
+    const wrapper = mountView(true)
+    await flushPromises()
+    const badge = wrapper.get('[data-testid="new-feature-badge"]')
+    const otherEntry = mount(NewFeatureBadge, { props: { noticeId: previewId, userId: 1 } })
+    expect(otherEntry.find('[data-testid="new-feature-badge"]').exists()).toBe(true)
+    await badge.trigger('click')
+    expect(otherEntry.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+    wrapper.unmount()
+    otherEntry.unmount()
+
+    setActivePinia(createPinia())
+    const reloaded = mountView(true)
+    await flushPromises()
+    expect(reloaded.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+    expect(useNewFeatureNoticeStore().isDismissed(1, oldId)).toBe(true)
+    const future = mount(NewFeatureBadge, { props: { noticeId: 'future-plugin-preview-test', userId: 1 } })
+    const otherAdmin = mount(NewFeatureBadge, { props: { noticeId: previewId, userId: 2 } })
+    expect(future.find('[data-testid="new-feature-badge"]').exists()).toBe(true)
+    expect(otherAdmin.find('[data-testid="new-feature-badge"]').exists()).toBe(true)
+    future.unmount()
+    otherAdmin.unmount()
+    localStorage.clear()
   })
 
 })
