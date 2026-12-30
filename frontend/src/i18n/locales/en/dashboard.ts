@@ -1,3 +1,5 @@
+import offerLabels from './plazaOffers'
+
 export default {
   webChat: {
     cc: 'Import to CC Switch',
@@ -1072,14 +1074,8 @@ export default {
       groupPrices: 'Group prices',
       defaultPrice: 'Default price',
       peakNote: 'Peak multiplier excluded ({window})',
-      imageTokenInput: 'Image input tokens',
-      imageTokenCached: 'Cached image tokens',
-      audioTokenInput: 'Audio input tokens',
-      audioTokenCached: 'Cached audio tokens',
-      audioTokenOutput: 'Audio output tokens',
-      storageTokenHour: 'Cache storage / hour',
+      ...offerLabels,
       ruleHint: 'The cost depends on usage and the pricing formula',
-      imageTokenOutput: 'Image output tokens',
       unscaled: 'Before multipliers',
       defaultUnavailable: 'No global default price',
       offers: 'Groups ({count})'
@@ -1098,7 +1094,7 @@ export default {
       reference: 'Display reference: 1 USD = {rate} CNY',
       explanation: 'Wallet reference value: 1 credit = {value} {currency}. Display currencies are set by this site; official references can vary by platform or model. Check the currency symbols and headings. Display conversion does not change billing or represent your cost after recharge offers.',
       unavailable: 'Conversion settings are unavailable: your prices are in wallet credits and official references are in USD.',
-      minimumCharge: 'Minimum {amount} per request',
+      minimumCharge: 'Minimum {amount} per image',
     },
     filters: {
       platformLabel: 'Platform',

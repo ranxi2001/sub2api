@@ -83,7 +83,7 @@
     </div>
 
     <BaseDialog
-      :show="!!selected" :title="selected?.offers[0]?.model.profile?.display_name || selected?.name || ''" placement="right" width="extra-wide"
+      :show="!!selected" :title="profile?.display_name || selected?.name || ''" placement="right" width="extra-wide"
       close-on-click-outside content-class="[overflow-wrap:anywhere]" body-class="flex min-h-0 flex-col !overflow-hidden !p-0" @close="closeDetails"
     >
       <template #header="{ titleId }">
@@ -207,13 +207,14 @@ const opened = ref(initial.model)
 const tab = ref(initial.tab)
 const focusGroup = ref<number>()
 
-function openDetails(entry: CatalogEntry, groupId?: number) {
+function openDetails(entry: CatalogEntry, groupId?: number, showStatus = false) {
   focusGroup.value = groupId
-  tab.value = groupId != null && props.performanceEnabled ? 'status' : 'prices'
+  tab.value = showStatus && props.performanceEnabled ? 'status' : 'prices'
   opened.value = modelLink(entry)
 }
 
 function closeDetails() {
+  focusGroup.value = undefined
   opened.value = ''
   tab.value = ''
 }
@@ -234,7 +235,10 @@ const visible = computed(() => filtered.value.slice((page.value - 1) * pageSize,
 const selected = computed(() => opened.value ? filtered.value.find(entry => modelLink(entry) === opened.value) ?? null : null)
 const missing = ref(initial.model && !selected.value ? initial.model.slice(initial.model.indexOf('/') + 1) : '')
 
-const profile = computed(() => selected.value?.offers[0]?.model.profile)
+const profile = computed(() => {
+  const offers = selected.value?.offers
+  return (offers?.find(o => o.group.id === focusGroup.value) ?? offers?.[0])?.model.profile
+})
 const state = () => ({
   search: search.value, filters: filters.value, sort: sort.value, unit: unit.value, view: view.value,
   model: selected.value ? opened.value : '', tab: tab.value
@@ -262,6 +266,7 @@ watch(query, next => {
   sort.value = usableSort(wanted.sort)
   unit.value = wanted.unit
   view.value = wanted.view
+  if (opened.value !== wanted.model) focusGroup.value = undefined
   opened.value = wanted.model
   tab.value = wanted.tab
 })
