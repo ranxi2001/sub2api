@@ -1,5 +1,14 @@
 export default {
   plugins: {
+    previewTitle: 'Review installation',
+    previewNotice: 'The host verifies the package again on installation. Preview does not run the plugin.',
+    previewReplacement: 'Installed version',
+    previewNew: 'New installation',
+    previewConflict: 'The current plugin is enabled; disable it first.',
+    previewCapabilities: 'Declared capabilities',
+    previewNoSigner: 'No signing publisher',
+    previewPermissions: 'Review the declared capabilities before installation. A valid signature identifies the publisher but does not guarantee safety.',
+    previewConfirm: 'Confirm installation',
     title: 'Plugin Management',
     description: 'Install and manage isolated OAuth outbound transport plugins. API Key flows are unchanged.',
     upload: 'Install plugin',

@@ -1,5 +1,14 @@
 export default {
   plugins: {
+    previewTitle: '安装前预览',
+    previewNotice: '预览不会运行插件，安装时将重新校验。',
+    previewReplacement: '已有版本',
+    previewNew: '新安装',
+    previewConflict: '当前插件已启用，请先停用。',
+    previewCapabilities: '声明的能力',
+    previewNoSigner: '无签名发布者',
+    previewPermissions: '请核对插件声明的能力。签名可验证发布者身份，无法保证插件安全。',
+    previewConfirm: '确认安装',
     title: '插件管理',
     description: '安装和管理独立运行的 OAuth 出站传输插件。API Key 流程不受影响。',
     upload: '安装插件',

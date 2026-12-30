@@ -1,8 +1,13 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
 
 import PluginsView from '../PluginsView.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import PluginPreviewDialog from '@/components/admin/plugins/PluginPreviewDialog.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import type { PluginUISession } from '@/api/admin'
 
 enableAutoUnmount(afterEach)
@@ -11,6 +16,7 @@ const {
   listPlugins,
   uploadPlugin,
   enablePlugin,
+  previewPlugin,
   savePluginConfig,
   createUISession,
   stepUpRun,
@@ -18,6 +24,7 @@ const {
   listPlugins: vi.fn(),
   uploadPlugin: vi.fn(),
   enablePlugin: vi.fn(),
+  previewPlugin: vi.fn(),
   savePluginConfig: vi.fn(),
   createUISession: vi.fn(),
   stepUpRun: vi.fn((action: () => Promise<unknown>) => action()),
@@ -29,6 +36,7 @@ vi.mock('@/api/admin', () => ({
       list: listPlugins,
       upload: uploadPlugin,
       enable: enablePlugin,
+      preview: previewPlugin,
       disable: vi.fn(),
       remove: vi.fn(),
       getConfig: vi.fn().mockResolvedValue({}),
@@ -40,6 +48,7 @@ vi.mock('@/api/admin', () => ({
 }))
 
 vi.mock('@/stores', () => ({
+  useAuthStore: () => ({ user: { id: 1 } }),
   useAppStore: () => ({
     showError: vi.fn(),
     showSuccess: vi.fn(),
@@ -113,13 +122,14 @@ const plugin = {
   runtime_message: '',
 }
 
-function mountView() {
+function mountView(realBadge = false) {
   return mount(PluginsView, {
     global: {
       stubs: {
         AppLayout: { template: '<div><slot /></div>' },
         BaseDialog: { template: '<div><slot /></div>' },
         Icon: true,
+        NewFeatureBadge: !realBadge,
         TotpStepUpDialog: true,
       },
     },
@@ -132,6 +142,7 @@ describe('管理员插件页二次验证', () => {
     stepUpRun.mockImplementation((action: () => Promise<unknown>) => action())
     listPlugins.mockResolvedValue([plugin])
     uploadPlugin.mockResolvedValue(plugin)
+    previewPlugin.mockResolvedValue({ manifest: plugin.manifest, compatibility: plugin.compatibility, signature_status: "unsigned", artifact_sha256: "a".repeat(64), conflict: false })
     enablePlugin.mockResolvedValue(plugin)
     savePluginConfig.mockResolvedValue({ enabled: true })
     createUISession.mockResolvedValue({
@@ -221,7 +232,61 @@ describe('管理员插件页二次验证', () => {
     await input.trigger('change')
     await flushPromises()
 
+    expect(previewPlugin).toHaveBeenCalledTimes(1)
+    expect(uploadPlugin).not.toHaveBeenCalled()
+    const preview = wrapper.getComponent(PluginPreviewDialog)
+    preview.vm.$emit('confirm')
+    await flushPromises()
     expect(stepUpRun).toHaveBeenCalledTimes(1)
     expect(uploadPlugin).toHaveBeenCalledTimes(1)
   })
+  it('exposes the notice and never installs a cancelled or conflicting preview', async () => {
+    previewPlugin.mockResolvedValue({ manifest: plugin.manifest, compatibility: plugin.compatibility, signature_status: 'unsigned', artifact_sha256: 'a'.repeat(64), conflict: true })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.getComponent(NewFeatureBadge).props('noticeId')).toBe(NEW_FEATURE_NOTICES.pluginInstallPreview)
+    const input = wrapper.get('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [new File(['plugin'], 'conflict.s2plugin')] })
+    await input.trigger('change')
+    await flushPromises()
+    const preview = wrapper.getComponent(PluginPreviewDialog)
+    preview.vm.$emit('confirm')
+    await flushPromises()
+    expect(uploadPlugin).not.toHaveBeenCalled()
+    preview.vm.$emit('close')
+    preview.vm.$emit('confirm')
+    await flushPromises()
+    expect(uploadPlugin).not.toHaveBeenCalled()
+  })
+
+  it('persists the preview notice independently across earlier and later announcements', async () => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+    const oldId = NEW_FEATURE_NOTICES.gatewayRetryMode
+    const previewId = NEW_FEATURE_NOTICES.pluginInstallPreview
+    useNewFeatureNoticeStore().dismiss(1, oldId)
+    const wrapper = mountView(true)
+    await flushPromises()
+    const badge = wrapper.get('[data-testid="new-feature-badge"]')
+    const otherEntry = mount(NewFeatureBadge, { props: { noticeId: previewId, userId: 1 } })
+    expect(otherEntry.find('[data-testid="new-feature-badge"]').exists()).toBe(true)
+    await badge.trigger('click')
+    expect(otherEntry.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+    wrapper.unmount()
+    otherEntry.unmount()
+
+    setActivePinia(createPinia())
+    const reloaded = mountView(true)
+    await flushPromises()
+    expect(reloaded.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+    expect(useNewFeatureNoticeStore().isDismissed(1, oldId)).toBe(true)
+    const future = mount(NewFeatureBadge, { props: { noticeId: 'future-plugin-preview-test', userId: 1 } })
+    const otherAdmin = mount(NewFeatureBadge, { props: { noticeId: previewId, userId: 2 } })
+    expect(future.find('[data-testid="new-feature-badge"]').exists()).toBe(true)
+    expect(otherAdmin.find('[data-testid="new-feature-badge"]').exists()).toBe(true)
+    future.unmount()
+    otherAdmin.unmount()
+    localStorage.clear()
+  })
+
 })
