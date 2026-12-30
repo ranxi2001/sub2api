@@ -31,26 +31,7 @@
       >
         {{ error }}
       </p>
-      <nav
-        class="flex flex-wrap gap-x-6 border-b border-gray-200 dark:border-dark-700"
-        role="tablist"
-      >
-        <button
-          v-for="key in tabs"
-          :key="key"
-          role="tab"
-          :aria-selected="tab === key"
-          class="border-b-2 py-3 text-sm font-medium"
-          :class="
-            tab === key
-              ? 'border-primary-600 text-primary-600'
-              : 'border-transparent text-gray-500'
-          "
-          @click="tab = key"
-        >
-          {{ t(`lottery.${key}`) }}
-        </button>
-      </nav>
+      <OpsSideTabs v-model="tab" :items="tabItems">
       <template v-if="tab === 'pools'">
         <p
           v-if="loading && !pools.length"
@@ -362,6 +343,7 @@
           </button>
         </div>
       </template>
+      </OpsSideTabs>
       <BaseDialog
         :show="poolDialog"
         :title="t(poolID ? 'lottery.editPool' : 'lottery.addPool')"
@@ -628,6 +610,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
+import OpsSideTabs from '@/components/admin/operations/OpsSideTabs.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import Toggle from '@/components/common/Toggle.vue'
@@ -656,6 +639,11 @@ const settingsLoaded = ref(false)
 const deleteTarget = ref<{ pool: LotteryPool; prize?: LotteryPrize } | null>(null)
 const tabs = ['pools', 'records', 'ledger', 'invitations'] as const
 const tab = ref<(typeof tabs)[number]>('pools')
+const tabItems = tabs.map((key, index) => ({
+  key,
+  label: t(`lottery.${key}`),
+  icon: (['gift', 'clipboard', 'document', 'users'] as const)[index],
+}))
 const pools = ref<LotteryPool[]>([]),
   plans = ref<SubscriptionPlan[]>([])
 const loading = ref(false),
