@@ -21,7 +21,7 @@ func (r *accountRepository) WeeklyPriority(ctx context.Context, c *service.Weekl
 	if err != nil {
 		return p, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var state []byte
 	err = tx.QueryRowContext(ctx, "SELECT state FROM weekly_priority WHERE id=1 FOR UPDATE").Scan(&state)
 	if err != nil {
@@ -77,7 +77,7 @@ func (r *accountRepository) WeeklyPriority(ctx context.Context, c *service.Weekl
 	if err != nil {
 		return p, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var primary, backup *service.WeeklyAccount
 	for rows.Next() {
 		var a service.WeeklyAccount
