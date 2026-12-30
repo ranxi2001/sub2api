@@ -103,6 +103,13 @@
               <Icon name="arrowsUpDown" size="md" class="mr-2" />
               {{ t("admin.groups.sortOrder") }}
             </button>
+            <GroupPricePanel
+              v-if="!authStore.isSimpleMode"
+              :user-id="authStore.user?.id"
+              :initial-platform="filters.platform"
+              @saved="loadGroups"
+              @edit="handleEdit($event, true)"
+            />
             <button
               @click="openCreateModal"
               class="btn btn-primary"
@@ -198,6 +205,7 @@
                     : t("admin.groups.subscription.standard")
                 }}
               </span>
+              <GroupPriceModes v-if="!authStore.isSimpleMode" :pricing="row.model_pricing" class="justify-end md:justify-start" />
               <!-- Subscription Limits - compact single line -->
               <div
                 v-if="row.subscription_type === 'subscription'"
@@ -395,7 +403,7 @@
           </template>
 
           <template #cell-actions="{ row }">
-            <div class="flex items-center gap-1">
+            <div class="grid grid-cols-[repeat(auto-fit,minmax(5rem,1fr))] items-center gap-1 md:flex">
               <button
                 @click="handleEdit(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
@@ -3049,8 +3057,7 @@
           :account-names="editCodexManifestAccountNames"
         />
 
-
-        <div class="border-t border-gray-200 pt-4 mt-4 dark:border-dark-400">
+        <div id="edit-group-model-pricing" tabindex="-1" class="scroll-mt-4 border-t border-gray-200 pt-4 mt-4 dark:border-dark-400">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div class="min-w-0 flex-1">
               <h4 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t("admin.groups.modelPricing.title") }}</h4>
@@ -4276,7 +4283,7 @@
 <script setup lang="ts">
 import NativeCNPlatformsNotice from '@/components/common/NativeCNPlatformsNotice.vue'
 import QwenPlatformNotice from '@/components/common/QwenPlatformNotice.vue'
-import { ref, reactive, computed, onMounted, onUnmounted, watch } from "vue";
+import { ref, reactive, computed, nextTick, onMounted, onUnmounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute } from "vue-router";
 import { useAppStore } from "@/stores/app";
@@ -4323,6 +4330,9 @@ import GroupRateMultipliersModal from "@/components/admin/group/GroupRateMultipl
 import GroupRPMOverridesModal from "@/components/admin/group/GroupRPMOverridesModal.vue";
 import GroupAPIFormatsField from "@/components/admin/group/GroupAPIFormatsField.vue";
 import GroupAntiDistillationSettings from "@/components/admin/group/GroupAntiDistillationSettings.vue";
+import GroupPriceModes from "@/components/admin/groupPricing/GroupPriceModes.vue";
+import GroupPricePanel from "@/components/admin/groupPricing/GroupPricePanel.vue";
+import { addGroupPricing } from "@/components/admin/groupPricing/groupPrice";
 import NewFeatureBadge from "@/components/common/NewFeatureBadge.vue";
 import { NEW_FEATURE_NOTICES } from "@/constants/newFeatureNotices";
 import GroupUserDeniedModelsModal from "@/components/admin/group/GroupUserDeniedModelsModal.vue";
@@ -4404,26 +4414,6 @@ import {
 
 const supportsLivePlatform = (platform: string): boolean =>
   platform === "openai" || platform === "composite";
-
-const emptyGroupPricing = (): PricingFormEntry => ({
-  models: [],
-  billing_mode: "token",
-  input_price: null,
-  output_price: null,
-  cache_write_price: null,
-  cache_write_1h_price: null,
-  cache_write_12h_price: null,
-  cache_read_price: null,
-  reasoning_effort_multipliers: null,
-  image_input_price: null,
-  image_output_price: null,
-  per_request_price: null,
-  intervals: [],
-  time_pricing: createDefaultTimePricingForm(),
-});
-
-const addGroupPricing = (entries: PricingFormEntry[]) =>
-  entries.push(emptyGroupPricing());
 
 const createToolPrices = ref<DeepseekToolPrices>({});
 const editToolPrices = ref<DeepseekToolPrices>({});
@@ -4877,7 +4867,7 @@ const capacityMap = ref<
 >(new Map());
 const searchQuery = ref("");
 const filters = reactive({
-  platform: "",
+  platform: "" as GroupPlatform | "",
   status: "",
   is_exclusive: "",
 });
@@ -6176,7 +6166,7 @@ const handleCreateGroup = async () => {
   }
 };
 
-const handleEdit = async (group: AdminGroup) => {
+const handleEdit = async (group: AdminGroup, focusPricing = false) => {
   editingGroup.value = group;
   editForm.name = group.name;
   editForm.description = group.description || "";
@@ -6314,6 +6304,14 @@ const handleEdit = async (group: AdminGroup) => {
   );
   loadModelAllowlistCandidates("edit", group.id, group.platform);
   showEditModal.value = true;
+  if (focusPricing) {
+    await nextTick();
+    requestAnimationFrame(() => {
+      const section = document.getElementById("edit-group-model-pricing");
+      section?.focus({ preventScroll: true });
+      section?.scrollIntoView?.({ block: "start" });
+    });
+  }
 };
 
 const closeEditModal = () => {
