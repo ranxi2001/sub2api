@@ -21,7 +21,7 @@ describe('OpsSideTabs', () => {
         modelValue: 'overview',
         items: [
           { key: 'overview', label: 'Overview' },
-          { key: 'tasks', label: 'Tasks', badge: 3 },
+          { key: 'tasks', label: 'Tasks', badge: 3, testid: 'tasks-button' },
           { key: 'empty', label: 'Empty', badge: 0 },
         ],
       },
@@ -29,7 +29,10 @@ describe('OpsSideTabs', () => {
 
     expect(wrapper.text()).toContain('Overview')
     expect(wrapper.text()).toContain('Tasks')
-    expect(wrapper.findAll('[role="tab"]')).toHaveLength(3)
+    const tabs = wrapper.findAll('[role="tab"]')
+    expect(tabs).toHaveLength(3)
+    expect(tabs.map(tab => tab.attributes('aria-label'))).toEqual(['Overview', 'Tasks', 'Empty'])
+    expect(tabs.map(tab => tab.attributes('data-testid'))).toEqual([undefined, 'tasks-button', undefined])
     expect(wrapper.find('[role="tablist"]').attributes('aria-label')).toBeUndefined()
     expect(wrapper.findAll('span').some(span => span.text() === '3')).toBe(true)
     expect(wrapper.findAll('span').some(span => span.text() === '0')).toBe(false)

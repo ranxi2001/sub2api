@@ -8,6 +8,8 @@
           :key="item.key"
           type="button"
           role="tab"
+          :aria-label="item.label"
+          :data-testid="item.testid"
           :aria-controls="`${idPrefix}-panel-${item.key}`"
           class="flex min-h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-2.5 text-left text-sm transition-colors hover:bg-gray-100 dark:hover:bg-dark-800 lg:w-full"
           :class="modelValue === item.key ? 'bg-primary-50 font-medium text-primary-700 dark:bg-primary-950/40 dark:text-primary-300' : 'text-gray-600 dark:text-gray-300'"
@@ -29,7 +31,7 @@
 import Icon from '@/components/icons/Icon.vue'
 
 withDefaults(defineProps<{
-  items: { key: string; label: string; icon?: InstanceType<typeof Icon>['$props']['name']; badge?: number }[]
+  items: { key: string; label: string; icon?: InstanceType<typeof Icon>['$props']['name']; badge?: number; testid?: string }[]
   modelValue: string
   ariaLabel?: string
   idPrefix?: string
