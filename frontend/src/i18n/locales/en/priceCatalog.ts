@@ -199,6 +199,22 @@ export default {
     rules: 'Switch prices by condition, then add discounts, surcharges or fees. No formula needed. Users see these rules in the model plaza.',
     expression: 'A formula sets the amount of the whole request, for cases the rules cannot describe. Users do not see the formula.',
   },
+  newApiImport: {
+    title: 'Import from New API',
+    source: 'New API expression · v1',
+    preview: 'Preview',
+    hint: 'Import token rates, fixed prices or conditional tiers. Prices stay in USD and token rates are per million. Conversion runs locally.',
+    review: 'Usage without a separate price counts toward input or output. Test with representative cache, image and audio usage before saving.',
+    empty: 'Paste an expression or load the example. Your current draft stays unchanged.',
+    sample: 'Load tier example',
+    apply: 'Replace draft',
+    undo: 'Undo import',
+    currency: 'New API uses USD and this model uses a CNY ledger. Enter the applicable CNY rates manually.',
+    timezone: 'Use the same time zone for the expression and the price card. Multiple time zones cannot be imported together.',
+    rules: 'The expression includes request multipliers. Set up these conditions in the rules editor.',
+    size: 'The expression is too long or too deeply nested. Simplify it and try again.',
+    unsupported: 'Cannot convert the entire expression. Check tier syntax, variables and parentheses. Plugin usage, image counts and request parameters are unsupported.'
+  },
   rules: {
     feature: 'Price rules',
     addTitle: 'Add rules',
