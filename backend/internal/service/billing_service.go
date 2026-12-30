@@ -1881,7 +1881,7 @@ func (s *BillingService) GetModelPricing(model string) (*ModelPricing, error) {
 // 优先级：价格表（override_file 等）按确定性识别配置的值 > 内置型号价 > 内置 Pro/Flash 系列兜底价；
 // 均未命中返回 0。
 func (s *BillingService) CacheStoragePricePerTokenHour(model string) float64 {
-	price, _ := s.cacheStorageRate(nil, model)
+	price, _ := s.cacheStorageRate(context.Background(), model)
 	return price
 }
 
@@ -2034,7 +2034,7 @@ func (s *BillingService) GetModelPricingWithChannel(model string, channelPricing
 		return pricing, nil
 	}
 	// 防止修改 fallbackPrices 中的共享指针
-	cloned := *s.settleInheritedTokenPricing(nil, pricing, channelPricing)
+	cloned := *s.settleInheritedTokenPricing(context.Background(), pricing, channelPricing)
 	pricing = &cloned
 	applyChannelTokenPriceOverrides(pricing, channelPricing)
 	pricing.FastMultiplier = channelPricing.FastMultiplier

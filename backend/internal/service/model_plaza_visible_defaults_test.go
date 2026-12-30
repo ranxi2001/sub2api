@@ -102,7 +102,9 @@ func TestPlazaV2DefaultPricingMediaAndMissingDependencies(t *testing.T) {
 	require.Equal(t, BillingModeVideo, video.BillingMode)
 	require.Len(t, video.Intervals, 3)
 	for _, tier := range video.Intervals {
-		require.Equal(t, svc.billingService.getDefaultVideoPrice("grok-imagine-video-1.5", tier.TierLabel), *tier.PerRequestPrice)
+		price, currency := svc.billingService.defaultVideoUnitPrice("grok-imagine-video-1.5", tier.TierLabel)
+		require.Equal(t, "USD", currency)
+		require.Equal(t, price, *tier.PerRequestPrice)
 	}
 }
 

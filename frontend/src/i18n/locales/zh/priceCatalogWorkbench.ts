@@ -49,7 +49,7 @@ export default {
   settlementCny: '人民币（CNY）',
   settlementUsd: '美元（USD）',
   settlementRate: '美元兑人民币汇率',
-  settlementExample: '10 USD 折合 {amount} CNY。',
+  settlementExample: '10 USD 折合 {amount} CNY。若分组倍率已包含换算，填 1 即可。切换界面语言不会改变扣费币种。',
   settlementBalance: '结算币种变更适用于后续扣费。现有钱包余额和额度保留原数值。历史流水缺少币种记录，首次启用人民币后的利润报表将隐藏无法核对币种的金额，切回美元也不会补齐。请先核对余额、额度和渠道单价。',
   settlementInvalidRate: '请输入 0.000001 到 1,000,000 之间的汇率。使用美元结算时可留空。',
   settlementSaved: '已保存计费结算配置。',

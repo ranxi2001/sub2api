@@ -49,7 +49,7 @@ export default {
   settlementCny: 'Chinese yuan (CNY)',
   settlementUsd: 'US dollar (USD)',
   settlementRate: 'USD to CNY exchange rate',
-  settlementExample: '10 USD converts to {amount} CNY.',
+  settlementExample: '10 USD converts to {amount} CNY. Enter 1 if your group multiplier already includes conversion. Switching languages never changes the billing currency.',
   settlementBalance: 'Changing settlement currency applies to future charges. Existing balances and quotas keep their numeric values. After the first switch to CNY, profit reports hide amounts whose currencies cannot be verified, even if you switch back to USD. Review balances, quotas and channel prices first.',
   settlementInvalidRate: 'Enter an exchange rate from 0.000001 to 1,000,000. For USD settlement, the exchange rate is optional.',
   settlementSaved: 'Billing settlement settings saved.',

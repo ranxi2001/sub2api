@@ -1,9 +1,11 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { reactive, toRefs } from 'vue'
+import { createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import CustomerSidebarSummary from '../customer/CustomerSidebarSummary.vue'
 import zh from '@/i18n/locales/zh'
+import { useAppStore } from '@/stores/app'
 const fixture = vi.hoisted(() => ({ auth: {} as any, summary: {} as any, refresh: vi.fn(async () => {}), autoCredit: vi.fn(async () => ({ enabled: true, outstanding: '0', entries: [], has_more: false, next_before_id: 0 })) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => fixture.auth }))
 vi.mock('@/composables/useCustomerSummary', () => ({ useCustomerSummary: () => ({ ...toRefs(fixture.summary), refresh: fixture.refresh }) }))
@@ -16,7 +18,7 @@ beforeEach(() => {
   fixture.autoCredit.mockResolvedValue({ enabled: true, outstanding: '0', entries: [], has_more: false, next_before_id: 0 })
 })
 function mountCard(showPurchase = true) {
-  return mount(CustomerSidebarSummary, { props: { showPurchase }, global: { plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh } })], stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } })
+  return mount(CustomerSidebarSummary, { props: { showPurchase }, global: { plugins: [createPinia(), createI18n({ legacy: false, locale: 'zh', messages: { zh } })], stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } })
 }
 describe('customer sidebar summary card (compact v2)', () => {
   it('shows balance and today usage with top-up and usage shortcuts, and no explanatory extras', async () => {
@@ -64,6 +66,15 @@ describe('customer sidebar summary card (compact v2)', () => {
     expect(failing.find('[data-testid="sidebar-outstanding"]').exists()).toBe(false)
     expect(failing.get('[data-testid="sidebar-balance"]').text()).toContain('1,280.50')
     failing.unmount()
+  })
+  it('shows the CNY wallet without assigning a currency to untagged usage', async () => {
+    const wrapper = mountCard()
+    expect(wrapper.get('[data-testid="sidebar-balance"]').text()).toBe('$1,280.50')
+    useAppStore().$patch({ cachedPublicSettings: { billing_settlement_currency: 'CNY' } })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="sidebar-balance"]').text()).toBe('¥1,280.50')
+    expect(wrapper.get('[data-testid="sidebar-today-cost"]').text()).toBe('96.35')
+    wrapper.unmount()
   })
   it('shows a dash for unknown balance and usage', async () => {
     fixture.auth = reactive({ user: null })

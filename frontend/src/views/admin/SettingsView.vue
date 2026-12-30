@@ -9426,9 +9426,7 @@
                     />
                     <p class="mt-0.5 text-xs text-gray-400">
                       {{
-                        t(
-                          "admin.settings.payment.balanceRechargeMultiplierHint",
-                        )
+                        t("admin.settings.payment.balanceRechargeMultiplierHint")
                       }}
                     </p>
                     <p
@@ -9436,7 +9434,8 @@
                     >
                       {{
                         t("admin.settings.payment.balanceRechargePreview", {
-                          usd: formatBalanceRechargeMultiplier(
+                          settlement: appStore.cachedPublicSettings?.billing_settlement_currency === "CNY" ? "CNY" : "USD",
+                          amount: formatBalanceRechargeMultiplier(
                             Number(form.payment_balance_recharge_multiplier) ||
                               1,
                           ),

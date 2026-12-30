@@ -920,7 +920,7 @@ func EstimateInflightReservationCost(billing *BillingService, cfg config.Infligh
 	}
 	inputTokens, outputTokens := tokenCounts(cfg, bodyBytes, maxTokens)
 	cost := (float64(inputTokens)*pricing.InputPricePerToken + float64(outputTokens)*pricing.OutputPricePerToken) * rateMultiplier
-	cost = billing.SettlePrice(nil, cost, pricing.OriginalCurrency())
+	cost = billing.SettlePrice(context.Background(), cost, pricing.OriginalCurrency())
 	if !validCost(cost) {
 		return 0, false
 	}

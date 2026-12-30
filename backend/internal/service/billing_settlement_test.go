@@ -66,6 +66,62 @@ func TestBillingSettlementCatalogQuoteAndCharge(t *testing.T) {
 	}
 }
 
+func TestBillingSettlementParityRateWithDiscount(t *testing.T) {
+	for _, currency := range []string{"USD", "CNY"} {
+		t.Run(currency, func(t *testing.T) {
+			edit := testCatalogEdit(nil)
+			edit.Currency = currency
+			_, billing := catalogBilling(t, edit)
+			enableSettlementCNY(billing).USDToCNYRate = 1
+			quote, err := billing.QuoteCatalogPrice(t.Context(), CatalogQuoteInput{
+				CatalogEdit: edit, Usage: map[string]int64{"p": 1_000_000},
+			})
+			require.NoError(t, err)
+			require.Equal(t, currency, quote.SourceCurrency)
+			require.Equal(t, "CNY", quote.Currency)
+			require.InDelta(t, 1, quote.Amount, 1e-12)
+			charge, err := billing.CalculateCostUnified(CostInput{
+				Ctx: t.Context(), Model: edit.Model, Tokens: UsageTokens{InputTokens: 1_000_000},
+				RateMultiplier: 0.1, Resolver: NewModelPricingResolver(nil, billing),
+			})
+			require.NoError(t, err)
+			require.InDelta(t, 0.1, charge.ActualCost, 1e-12)
+		})
+	}
+}
+
+func TestBillingSettlementSameImageModelAcrossGroups(t *testing.T) {
+	const model = "gpt-image-2"
+	resolver := newOpenAITokenImageChannelPricingResolverForTest(t, 907, model)
+	enableSettlementCNY(resolver.billingService)
+	gateway := &OpenAIGatewayService{billingService: resolver.billingService, resolver: resolver}
+	for _, tc := range []struct {
+		id   int64
+		mode BillingMode
+		want float64
+	}{
+		{907, BillingModeToken, 0.1},  // 1M input at 1 CNY/MTok, 0.1x
+		{908, BillingModeImage, 0.06}, // 3 images at 0.2 CNY/image, 0.1x
+		{907, BillingModeToken, 0.1},  // Switching back must not reuse the last group's card.
+	} {
+		card := ChannelModelPricing{Models: []string{model}, Platform: PlatformOpenAI, BillingMode: tc.mode}
+		if tc.mode == BillingModeImage {
+			card.PerRequestPrice = f64p(0.2)
+		} else {
+			card.InputPrice = f64p(1e-6)
+		}
+		group := &Group{ID: tc.id, Platform: PlatformOpenAI, AllowImageGeneration: true, ImageCountBilling: true,
+			ModelPricing: []ChannelModelPricing{card}}
+		key := &APIKey{GroupID: &group.ID, Group: group}
+		cost, err := gateway.calculateOpenAIRecordUsageCost(t.Context(), &OpenAIForwardResult{
+			Model: model, ImageEndpoint: true, ImageCount: 3, ImageSize: "1K",
+		}, key, []string{model}, 0.1, 0.1, 1, 1, UsageTokens{InputTokens: 1_000_000}, "", nil, false, time.Time{})
+		require.NoError(t, err)
+		require.Equal(t, string(tc.mode), cost.BillingMode)
+		require.InDelta(t, tc.want, cost.ActualCost, 1e-12)
+	}
+}
+
 func TestBillingSettlementCatalogAndOverrides(t *testing.T) {
 	edit := testCatalogEdit(nil)
 	edit.Currency = "USD"
