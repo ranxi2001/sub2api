@@ -1,22 +1,30 @@
 <template>
-  <BaseDialog :show="!resetting" :title="row ? p('edit') : p('add')" :description="row?.model" width="extra-wide" @close="emit('close')">
+  <CatalogDraftReview
+    v-if="stale || comparing" :row="row" :rows="rows" :base="baseline" :local="local" :busy="busy" :user-id="auth.user?.id"
+    @resume="(latest, draft) => emit('recover', latest, section, draft)" @close="requestClose"
+  />
+  <BaseDialog v-else :show="!resetting" :show-close-button="!busy" :title="row ? p('edit') : p('add')" :description="row?.model" width="extra-wide" @close="requestClose">
     <template #header="{ titleId }">
       <div class="flex flex-wrap items-center gap-3">
         <h3 :id="titleId" class="modal-title">{{ row ? p('edit') : p('add') }}</h3>
-        <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.pricingModelEditor" :user-id="auth.user?.id" />
+        <NewFeatureBadge class="!text-amber-800 dark:!text-amber-200" :notice-id="NEW_FEATURE_NOTICES.pricingModelEditor" :user-id="auth.user?.id" />
+        <span v-if="dirty" role="status" class="text-xs font-medium text-amber-800 dark:text-amber-200">{{ e('unsaved') }}</span>
       </div>
     </template>
-    <form id="global-price-edit" class="space-y-4 text-sm" novalidate @submit.prevent="save">
+    <form id="global-price-edit" class="space-y-4 text-sm" novalidate :inert="busy" @submit.prevent="save">
       <div v-if="!row" class="grid gap-3 sm:grid-cols-2">
         <label class="font-medium">
           {{ p('model') }}
-          <input v-model.trim="form.model" required maxlength="512" data-testid="catalog-model-id" class="input mt-1 w-full font-mono" />
+          <input v-model.trim="form.model" required maxlength="512" :aria-describedby="duplicate ? 'duplicate-id' : undefined" data-testid="catalog-model-id" class="input mt-1 w-full font-mono" />
         </label>
         <label class="font-medium">
           {{ p('provider') }}
           <input v-model.trim="form.provider" maxlength="128" class="input mt-1 w-full" />
         </label>
       </div>
+      <p v-if="duplicate" id="duplicate-id" data-testid="duplicate-model" role="status" class="rounded-lg bg-amber-50 p-3 text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+        {{ e('duplicateHint') }}
+      </p>
       <nav class="grid grid-cols-3 gap-1 rounded-xl border border-gray-200 bg-gray-50 p-1 dark:border-dark-700 dark:bg-dark-900" :aria-label="e('sections')">
         <button
           v-for="item in sections" :key="item" type="button" :aria-pressed="section === item"
@@ -46,30 +54,43 @@
     </form>
     <template #footer>
       <button v-if="row?.source === 'manual'" class="mr-auto text-sm font-medium text-primary-700 hover:underline dark:text-primary-300" :disabled="busy" @click="resetting = true">{{ p('reset') }}</button>
-      <button class="btn btn-secondary" :disabled="busy" @click="emit('close')">{{ p('cancel') }}</button>
-      <button type="submit" form="global-price-edit" class="btn btn-primary" :disabled="busy">{{ p(profileOnly && section === 'profileTitle' ? 'saveProfile' : 'save') }}</button>
+      <button class="btn btn-secondary" data-testid="edit-cancel" :disabled="busy" @click="requestClose">{{ p('cancel') }}</button>
+      <button type="submit" form="global-price-edit" class="btn btn-primary" :disabled="busy">
+        {{ duplicate ? e('compareExisting') : p(profileOnly && section === 'profileTitle' ? 'saveProfile' : 'save') }}
+      </button>
     </template>
   </BaseDialog>
-  <BaseDialog :show="resetting" :title="p('reset')" @close="resetting = false">
+  <BaseDialog :show="resetting && !stale" :title="p('reset')" @close="!busy && (resetting = false)">
     <strong>{{ row?.model }}</strong>
     <p class="mt-2 text-sm">{{ p('confirmReset') }}</p>
+    <p v-if="dirty" class="mt-2 text-sm text-amber-800 dark:text-amber-200">{{ e('resetDraft') }}</p>
     <p v-if="error" role="alert" class="mt-2 text-red-600">{{ error }}</p>
     <template #footer>
       <button class="btn btn-secondary" :disabled="busy" @click="resetting = false">{{ p('cancel') }}</button>
       <button class="btn btn-primary" :disabled="busy" @click="emit('reset')">{{ p('reset') }}</button>
     </template>
   </BaseDialog>
+  <ConfirmDialog
+    :show="discarding" :title="e('discardTitle')" :message="e('discardHint')" danger
+    :cancel-text="e('keepEditing')" :confirm-text="e('discard')" @cancel="discarding = false" @confirm="emit('close')"
+  >
+    <strong data-testid="discard-draft" class="break-all font-mono text-sm">{{ form.model }}</strong>
+  </ConfirmDialog>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
+import { matchedRouteKey, onBeforeRouteLeave } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import type { PriceEdit, PriceProfileEdit, PriceRow } from '@/api/admin/priceCatalog'
 import type { SettlementSettings } from '@/api/admin/settlementSettings'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAuthStore } from '@/stores/auth'
+import CatalogDraftReview from './priceCatalogEditor/CatalogDraftReview.vue'
+import { existingModel, restore, snapshot, type Carry, type Recovery } from './priceCatalogEditor/catalogDraftRecovery'
 import CatalogPricesSection from './priceCatalogEditor/CatalogPricesSection.vue'
 import CatalogProfileSection from './priceCatalogEditor/CatalogProfileSection.vue'
 import CatalogQuoteSection from './priceCatalogEditor/CatalogQuoteSection.vue'
@@ -81,9 +102,9 @@ import { RuleProblem, type RuleKind } from './priceRules/rulesDraft'
 
 const props = defineProps<{
   row: PriceRow | null; rows?: PriceRow[]; error: string; busy: boolean;
-  settlement?: SettlementSettings; initialSection?: EditorSection;
+  settlement?: SettlementSettings; initialSection?: EditorSection; stale?: boolean; carry?: Carry;
 }>()
-const emit = defineEmits<{ close: []; reset: []; save: [edit: PriceEdit | PriceProfileEdit] }>()
+const emit = defineEmits<{ close: []; reset: []; recover: Recovery; save: [edit: PriceEdit | PriceProfileEdit] }>()
 const { t } = useI18n()
 const auth = useAuthStore()
 const p = (key: string) => t('priceCatalog.' + key)
@@ -100,6 +121,36 @@ const { initialProfile, profileEnabled, profileFields } = profile
 const profileState = computed(() => JSON.stringify([
   profileEnabled.value, profile.profile, profile.profileTags.value, profile.profileEndpoints.value, profile.limits, profile.choices,
 ]))
+const initialProfileState = profileState.value
+const baseline = snapshot(prices, profile)
+const local = computed(() => snapshot(prices, profile))
+restore(prices, profile, props.carry)
+const dirty = computed(() => pricingChanged.value || profileState.value !== initialProfileState)
+const discarding = ref(false)
+const duplicate = computed(() => !props.row && !!existingModel(props.rows, form.model))
+const comparing = ref(false)
+function requestClose() {
+  if (props.busy) return
+  if (comparing.value) {
+    comparing.value = false
+    return
+  }
+  if (dirty.value) discarding.value = true
+  else emit('close')
+}
+function beforeUnload(event: BeforeUnloadEvent) {
+  event.preventDefault()
+  event.returnValue = true
+}
+watch(dirty, changed => {
+  if (changed) window.addEventListener('beforeunload', beforeUnload)
+  else window.removeEventListener('beforeunload', beforeUnload)
+}, { immediate: true })
+onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
+if (inject(matchedRouteKey, null)) {
+  onBeforeRouteLeave(() => !dirty.value || window.confirm(e('discardHint')))
+}
+
 const profileOnly = computed(() => !!props.row && (!!initialProfile || profileEnabled.value) && !pricingChanged.value)
 const buildEdit = (): PriceEdit => ({ ...prices.buildPriceEdit(), ...profileFields() })
 
@@ -123,7 +174,11 @@ const quote = useCatalogQuoteDraft({
 })
 
 function save() {
-  if (props.busy) return
+  if (props.busy || props.stale || comparing.value) return
+  if (duplicate.value) {
+    comparing.value = true
+    return
+  }
   validation.value = ''
   try {
     if (profileOnly.value) emit('save', { model: form.model, profile_only: true, ...profileFields() })

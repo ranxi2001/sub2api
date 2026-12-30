@@ -252,6 +252,7 @@ export const NEW_FEATURE_NOTICES = {
   catalogProfiles: 'catalog-model-profiles-tariffs-v1',
   priceRules: 'catalog-price-rules-v1',
   pricingModelEditor: 'pricing-model-editor-v1',
+  pricingDraftRecovery: 'pricing-draft-recovery-v1',
   newApiExpressionImport: 'catalog-new-api-expression-import-v1',
   customUpstream: 'custom-upstream-interfaces-rewrites-v1',
   catfkRecharge: 'native-catfk-recharge-v1',

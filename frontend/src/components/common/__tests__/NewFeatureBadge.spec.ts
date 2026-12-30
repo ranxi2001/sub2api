@@ -85,6 +85,7 @@ describe('NewFeatureBadge', () => {
     ['Vertex multi-region', NEW_FEATURE_NOTICES.vertexMultiRegion],
     ['OpenAI Videos', NEW_FEATURE_NOTICES.openaiVideos],
     ['API key video read', NEW_FEATURE_NOTICES.apiKeyVideoRead],
+    ['recovering catalog edits after a revision conflict', NEW_FEATURE_NOTICES.pricingDraftRecovery],
     ['8K image pricing', NEW_FEATURE_NOTICES.geminiImage8kPricing],
     ['SearchApi provider', NEW_FEATURE_NOTICES.searchApiProvider],
     ['Rolling restart', NEW_FEATURE_NOTICES.rollingRestart],
