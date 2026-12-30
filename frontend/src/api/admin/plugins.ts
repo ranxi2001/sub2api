@@ -96,6 +96,25 @@ export async function list(): Promise<PluginInstallation[]> {
   return data
 }
 
+export interface PluginPreview {
+  manifest: PluginManifest
+  compatibility: PluginCompatibility
+  signature_status: 'trusted' | 'unsigned'
+  publisher_key_id?: string
+  artifact_sha256: string
+  existing_version?: string
+  conflict: boolean
+}
+
+export async function preview(file: File): Promise<PluginPreview> {
+  const form = new FormData()
+  form.append('plugin', file)
+  const { data } = await apiClient.post<PluginPreview>('/admin/plugins/preview', form, {
+    headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000
+  })
+  return data
+}
+
 export async function upload(file: File): Promise<PluginInstallation> {
   const form = new FormData()
   form.append('plugin', file)
@@ -157,6 +176,7 @@ export async function createUISession(id: number): Promise<PluginUISession> {
 
 export default {
   list,
+  preview,
   upload,
   enable,
   disable,

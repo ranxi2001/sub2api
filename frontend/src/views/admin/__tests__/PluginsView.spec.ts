@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import PluginsView from '../PluginsView.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import PluginPreviewDialog from '@/components/admin/plugins/PluginPreviewDialog.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import type { PluginUISession } from '@/api/admin'
 
 enableAutoUnmount(afterEach)
@@ -10,6 +13,7 @@ enableAutoUnmount(afterEach)
 const {
   listPlugins,
   uploadPlugin,
+  previewPlugin,
   enablePlugin,
   savePluginConfig,
   createUISession,
@@ -17,6 +21,7 @@ const {
 } = vi.hoisted(() => ({
   listPlugins: vi.fn(),
   uploadPlugin: vi.fn(),
+  previewPlugin: vi.fn(),
   enablePlugin: vi.fn(),
   savePluginConfig: vi.fn(),
   createUISession: vi.fn(),
@@ -28,6 +33,7 @@ vi.mock('@/api/admin', () => ({
     plugins: {
       list: listPlugins,
       upload: uploadPlugin,
+      preview: previewPlugin,
       enable: enablePlugin,
       disable: vi.fn(),
       remove: vi.fn(),
@@ -40,6 +46,7 @@ vi.mock('@/api/admin', () => ({
 }))
 
 vi.mock('@/stores', () => ({
+  useAuthStore: () => ({ user: { id: 1 } }),
   useAppStore: () => ({
     showError: vi.fn(),
     showSuccess: vi.fn(),
@@ -120,6 +127,7 @@ function mountView() {
         AppLayout: { template: '<div><slot /></div>' },
         BaseDialog: { template: '<div><slot /></div>' },
         Icon: true,
+        NewFeatureBadge: true,
         TotpStepUpDialog: true,
       },
     },
@@ -132,6 +140,7 @@ describe('管理员插件页二次验证', () => {
     stepUpRun.mockImplementation((action: () => Promise<unknown>) => action())
     listPlugins.mockResolvedValue([plugin])
     uploadPlugin.mockResolvedValue(plugin)
+    previewPlugin.mockResolvedValue({ manifest: plugin.manifest, compatibility: plugin.compatibility, signature_status: "unsigned", artifact_sha256: "a".repeat(64), conflict: false })
     enablePlugin.mockResolvedValue(plugin)
     savePluginConfig.mockResolvedValue({ enabled: true })
     createUISession.mockResolvedValue({
@@ -221,7 +230,31 @@ describe('管理员插件页二次验证', () => {
     await input.trigger('change')
     await flushPromises()
 
+    expect(previewPlugin).toHaveBeenCalledTimes(1)
+    expect(uploadPlugin).not.toHaveBeenCalled()
+    const preview = wrapper.getComponent(PluginPreviewDialog)
+    preview.vm.$emit('confirm')
+    await flushPromises()
     expect(stepUpRun).toHaveBeenCalledTimes(1)
     expect(uploadPlugin).toHaveBeenCalledTimes(1)
   })
+  it('exposes the notice and never installs a cancelled or conflicting preview', async () => {
+    previewPlugin.mockResolvedValue({ manifest: plugin.manifest, compatibility: plugin.compatibility, signature_status: 'unsigned', artifact_sha256: 'a'.repeat(64), conflict: true })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.getComponent(NewFeatureBadge).props('noticeId')).toBe(NEW_FEATURE_NOTICES.pluginInstallPreview)
+    const input = wrapper.get('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [new File(['plugin'], 'conflict.s2plugin')] })
+    await input.trigger('change')
+    await flushPromises()
+    const preview = wrapper.getComponent(PluginPreviewDialog)
+    preview.vm.$emit('confirm')
+    await flushPromises()
+    expect(uploadPlugin).not.toHaveBeenCalled()
+    preview.vm.$emit('close')
+    preview.vm.$emit('confirm')
+    await flushPromises()
+    expect(uploadPlugin).not.toHaveBeenCalled()
+  })
+
 })
