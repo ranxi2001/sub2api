@@ -40,7 +40,7 @@ export default {
   base: 'BaseLLM pricing preset',
   modelsDev: 'models.dev pricing preset',
   openRouter: 'OpenRouter public model prices',
-  openRouterHint: 'Approve flat USD token prices by exact OpenRouter model ID. Manual prices and models missing from the feed stay active.',
+  openRouterHint: 'Review rates by exact OpenRouter model ID. The preview shows USD per million tokens. Manual prices and models missing from the feed stay active.',
   custom: 'Custom LiteLLM file',
   interval: 'Automatic checks',
   off: 'Manual only',

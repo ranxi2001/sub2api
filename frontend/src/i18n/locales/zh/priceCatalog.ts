@@ -40,7 +40,7 @@ export default {
   base: 'BaseLLM 官方定价预设',
   modelsDev: 'models.dev 定价预设',
   openRouter: 'OpenRouter 公开模型价卡',
-  openRouterHint: '按 OpenRouter 完整模型 ID 审核美元 Token 单价。手动价卡和价格源未提供的模型继续生效。',
+  openRouterHint: '按 OpenRouter 完整模型 ID 审核报价。预览按每百万 Token 的美元金额显示。手动价卡和价格源未提供的模型继续生效。',
   custom: '自定义 LiteLLM 文件',
   interval: '自动检查',
   off: '仅手动',
