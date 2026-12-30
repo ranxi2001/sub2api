@@ -135,7 +135,11 @@ func walkPath(value any, parts []string) (any, bool, error) {
 			if err != nil {
 				return nil, true, err
 			}
-			sum += n.(float64)
+			amount, ok := n.(float64)
+			if !ok {
+				return nil, true, fmt.Errorf("expected numeric array item")
+			}
+			sum += amount
 			if math.IsInf(sum, 0) {
 				return nil, true, fmt.Errorf("sum out of range")
 			}
