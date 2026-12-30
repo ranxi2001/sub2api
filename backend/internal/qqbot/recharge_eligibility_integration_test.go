@@ -163,10 +163,12 @@ func TestInviteActivityRechargeQualificationIncludesAdminBalance(t *testing.T) {
 	_, err := db.Exec(`INSERT INTO qq_bot_members(app_id,group_id,member_id,inviter_id,invited_at,joined_at)
  VALUES('app','group','admin-credit-invitee','admin-credit-inviter',NOW()-INTERVAL '2 minutes',NOW()-INTERVAL '1 minute')`)
 	require.NoError(t, err)
-	require.NoError(t, s.SaveInviteConfig(ctx, InviteConfig{Enabled: true, InviteReward: 1,
+	require.NoError(t, s.SaveInviteConfig(ctx, InviteConfig{Enabled: true, InviteReward: 1, InviteDailyLimit: 1,
 		RechargeRequirement: RechargeRequirement{MinRechargeTotal: 15}}))
 	page, err := s.ListActivityRecords(ctx, "invite", "", 1, 20)
 	require.NoError(t, err)
+	require.Len(t, page.Items, 1)
+	require.Equal(t, "group:admin-credit-invitee", page.Items[0].ID)
 	require.Equal(t, "recharge_required", page.Items[0].Status)
 	_, err = db.Exec(`INSERT INTO redeem_codes(code,type,value,status,used_by,used_at)
  VALUES('admin-credit-positive','admin_balance',15,'used',$1,NOW()),('admin-credit-negative','admin_balance',-7,'used',$1,NOW())`, inviter)
@@ -248,4 +250,29 @@ func TestLegacyRechargeWindowsAndIndependentActivitySettings(t *testing.T) {
 	gotInvite, err := s.InviteConfig(ctx)
 	require.NoError(t, err)
 	require.Equal(t, invite, gotInvite)
+}
+
+func TestGrowthBalanceRewardDoesNotQualifyRechargeActivities(t *testing.T) {
+	ctx := context.Background()
+	db := testDB(t)
+	s := savedBot(t, db)
+	c, err := s.Config(ctx)
+	require.NoError(t, err)
+	uid := user(t, db)
+	at := time.Date(2026, 11, 11, 16, 0, 0, 0, time.UTC)
+
+	tx, err := db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	_, err = grantActivityReward(ctx, tx, c, Job{GroupID: "group", MemberID: "member"}, uid,
+		"growth-balance", "growth", "growth", GrowthReward{Type: "balance", Amount: 25}, at)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+
+	total, err := rechargeSum(ctx, db, uid, nil, false)
+	require.NoError(t, err)
+	require.True(t, total.IsZero(), "unexpected recharge total: %s", total)
+	days, err := loadGrowthAmountDays(ctx, db, uid, "recharge", at, false)
+	require.NoError(t, err)
+	require.Empty(t, days)
 }

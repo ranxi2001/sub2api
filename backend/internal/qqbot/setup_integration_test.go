@@ -280,9 +280,9 @@ func TestRewardHardBudgetSerializesAcrossMembersAndPreservesEntitlements(t *test
 	bind(t, db, uid, "pending")
 	tx, err := db.BeginTx(ctx, nil)
 	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
 	_, err = grantActivityReward(ctx, tx, c, Job{GroupID: "group", MemberID: "pending"}, uid, "budget-growth", "growth", "growth", GrowthReward{Type: "balance", Amount: .1}, time.Now())
 	require.ErrorIs(t, err, ErrRewardBudget)
-	require.NoError(t, tx.Rollback())
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM qq_bot_reward_codes WHERE source_key='budget-growth'`).Scan(&count))
 	require.Zero(t, count)
 }
