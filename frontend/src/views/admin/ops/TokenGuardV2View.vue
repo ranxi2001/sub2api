@@ -53,11 +53,7 @@
         <article class="summary-card"><span>{{ t('tokenGuardV2.activeTasks') }}</span><strong>{{ activeTaskCount }}</strong><small>{{ t('tokenGuardV2.workerHint') }}</small></article>
       </section>
 
-      <nav class="section-tabs" :aria-label="t('tokenGuardV2.pageTabs')">
-        <button type="button" role="tab" data-testid="guard-tab-accounts" :aria-selected="activeSection === 'accounts'" :class="{ active: activeSection === 'accounts' }" @click="activeSection = 'accounts'">{{ t('tokenGuardV2.accountsTab') }}</button>
-        <button type="button" role="tab" data-testid="guard-tab-rules" :aria-selected="activeSection === 'rules'" :class="{ active: activeSection === 'rules' }" @click="activeSection = 'rules'">{{ t('tokenGuardV2.rulesTab') }}</button>
-      </nav>
-
+      <OpsSideTabs v-model="activeSection" :aria-label="t('tokenGuardV2.pageTabs')" :items="sectionTabs">
       <section v-if="activeSection === 'accounts'" class="table-card">
         <div class="list-toolbar">
           <div class="filter-tabs" role="tablist" :aria-label="t('tokenGuardV2.statusFilter')">
@@ -156,6 +152,7 @@
           <article><span>5</span><div><strong>{{ t('tokenGuardV2.ruleReloginTitle') }}</strong><p>{{ t('tokenGuardV2.ruleReloginHint', { count: status.fail_streak_threshold }) }}</p></div></article>
         </div>
       </section>
+      </OpsSideTabs>
 
       <BaseDialog :show="editorOpen" :title="editing ? t('tokenGuardV2.editTitle') : t('tokenGuardV2.addTitle')" width="wide" @close="closeEditor">
         <form id="token-guard-v2-editor" class="editor-form" @submit.prevent="save">
@@ -224,6 +221,7 @@ import CredentialEncryptionSetup from '@/components/account/CredentialEncryption
 import OpenAITOTPDialog from '@/components/account/OpenAITOTPDialog.vue'
 import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
 import OpenAIReloginSettings from '@/components/admin/operations/OpenAIReloginSettings.vue'
+import OpsSideTabs from '@/components/admin/operations/OpsSideTabs.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { BaseDialog, Pagination } from '@/components/common'
 import { list as listAccounts } from '@/api/admin/accounts'
@@ -272,6 +270,10 @@ const proxies = ref<Proxy[]>([])
 const loading = ref(false), saving = ref(false), busyId = ref(0), editorOpen = ref(false)
 const editing = ref<TokenGuardV2Account | null>(null)
 const activeSection = ref<'accounts' | 'rules'>('accounts')
+const sectionTabs = computed(() => [
+  { key: 'accounts', label: t('tokenGuardV2.accountsTab'), icon: 'users' as const, testId: 'guard-tab-accounts' },
+  { key: 'rules', label: t('tokenGuardV2.rulesTab'), icon: 'cog' as const, testId: 'guard-tab-rules' }
+])
 const accountFilter = ref<'all' | 'healthy' | 'attention' | 'paused'>('all')
 const searchQuery = ref('')
 const accountPage = ref(1)
@@ -667,9 +669,6 @@ onBeforeUnmount(() => { loadGeneration++; if (timer) clearInterval(timer) })
 .summary-card span { @apply block text-xs font-medium text-gray-400; }
 .summary-card strong { @apply mt-2 block text-2xl font-semibold tabular-nums; }
 .summary-card small { @apply mt-2 block truncate text-xs text-gray-400; }
-.section-tabs { @apply mb-4 flex w-fit gap-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-800; }
-.section-tabs button { @apply rounded-lg px-4 py-2 text-xs font-medium text-gray-500 transition-colors dark:text-gray-400; }
-.section-tabs button.active { @apply bg-white text-gray-900 shadow-sm dark:bg-dark-700 dark:text-white; }
 .list-toolbar { @apply flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 p-4 dark:border-dark-800; }
 .filter-tabs,.group-tabs { @apply flex max-w-full gap-1 overflow-x-auto; }
 .filter-tabs button,.group-tabs button { @apply whitespace-nowrap rounded-lg border border-transparent px-3 py-1.5 text-xs font-medium text-gray-500 transition-colors hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-dark-800; }

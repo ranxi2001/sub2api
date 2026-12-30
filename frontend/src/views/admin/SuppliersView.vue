@@ -12,15 +12,8 @@
         </div>
       </dl>
       <SupplierInvite />
-      <section class="card overflow-hidden">
-        <nav class="flex gap-5 overflow-x-auto border-b border-gray-100 px-5 dark:border-dark-700">
-          <button v-for="section in tabs" :key="section" class="whitespace-nowrap border-b-2 py-4 text-sm font-medium"
-            :aria-pressed="tab === section" :class="tab === section ? 'border-primary-500 text-primary-600 dark:text-primary-400' : 'border-transparent text-gray-500'"
-            @click="tab = section">
-            {{ t(`supplierPortal.${section}`) }}
-            <span v-if="section === 'review' && queue?.length" class="badge badge-warning ml-1">{{ queue.length }}</span>
-          </button>
-        </nav>
+      <OpsSideTabs v-model="tab" :aria-label="t('supplierPortal.adminTitle')" :items="sectionTabs">
+        <section class="card overflow-hidden">
         <div v-if="rows === null" role="alert" class="flex items-center gap-3 p-5 text-red-600">
           {{ t('supplierPortal.error') }}<button class="btn btn-secondary" @click="tab === 'groups' ? loadGroups() : reload()">{{ t('common.retry') }}</button>
         </div>
@@ -83,7 +76,8 @@
             </tr></tbody>
           </table>
         </div>
-      </section>
+        </section>
+      </OpsSideTabs>
     </div>
     <SupplierEditor v-if="editor !== undefined" :supplier="editor" @close="editor = undefined" @saved="editor = undefined; reload()" />
     <BaseDialog :show="!!rejecting" :title="t('supplierPortal.reject')" @close="rejecting = null">
@@ -109,6 +103,7 @@ import Toggle from '@/components/common/Toggle.vue'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import SupplierEditor from '@/components/admin/supplier/SupplierEditor.vue'
 import SupplierInvite from '@/components/admin/supplier/SupplierInvite.vue'
+import OpsSideTabs from '@/components/admin/operations/OpsSideTabs.vue'
 import { useSupplierMutation } from '@/components/admin/supplier/useSupplierMutation'
 
 interface PendingAccount {
@@ -133,6 +128,12 @@ const { t } = useI18n()
 const { busy, stepUp, run } = useSupplierMutation()
 const tabs = ['suppliers', 'review', 'groups'] as const
 const tab = ref<typeof tabs[number]>('suppliers')
+const sectionTabs = computed(() => tabs.map(section => ({
+  key: section,
+  label: t(`supplierPortal.${section}`),
+  icon: section === 'suppliers' ? 'server' as const : section === 'review' ? 'clipboard' as const : 'users' as const,
+  ...(section === 'review' && queue.value?.length ? { badge: queue.value.length } : {})
+})))
 const sourceColors = { admin: 'badge-gray', grant: 'badge-purple', invite: 'badge-primary' }
 const policies = [
   { key: 'supply_distillation', label: 'distillationGroup' },
