@@ -5,6 +5,7 @@
  */
 export const NEW_FEATURE_NOTICES = {
   pluginInstallPreview: 'plugin-install-preview-v1',
+  giftCredits: 'balance-gifts-v1',
   gatewayRetryMode: 'gateway-retry-mode-v1',
   profitReconciliation: 'profit-reconciliation-v1',
   qqbotSitePublicURL: 'qqbot-site-public-url-v1',
@@ -94,6 +95,7 @@ export const NEW_FEATURE_NOTICES = {
   oauthInitialRPM: 'oauth-initial-rpm-20261201',
   accountRPMDefault: 'account-rpm-default-200-20261201',
   channelResponseModel: 'channel-response-model-20261129',
+  weeklyPriority: 'weekly-priority-20261230',
   accountUpstreamErrors: 'account-upstream-errors-20261129',
   proxyExitObservation: 'proxy-exit-observation-20261129',
   nativeIpv6: 'native-ipv6-egress-v1',
