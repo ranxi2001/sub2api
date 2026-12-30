@@ -14,6 +14,7 @@ import (
 const manualModerationReasonPrefix = "manual:"
 
 type ManualModerationRequest struct {
+	ActorID     int64  `json:"-"`
 	AppID       string `json:"app_id"`
 	GroupID     string `json:"group_id"`
 	Action      string `json:"action"`
@@ -40,12 +41,12 @@ var ErrManualModerationAlreadyActioned = errors.New("消息已处置")
 func (s *Service) ManualModeration(ctx context.Context, req ManualModerationRequest) (ManualModerationResult, error) {
 	var out ManualModerationResult
 	req.Reason = strings.TrimSpace(req.Reason)
-	if req.AppID == "" || req.GroupID == "" || req.Reason == "" || (req.Action != "recall" && req.Action != "mute" && req.Action != "recall_and_mute") {
-		return out, ErrManualModerationInvalid
-	}
 	wantRecall := req.Action == "recall" || req.Action == "recall_and_mute"
 	wantMute := req.Action == "mute" || req.Action == "recall_and_mute"
-	if (wantRecall && req.MessageID == "") || (wantMute && (req.MemberID == "" || req.MuteSeconds < 60 || req.MuteSeconds > 86400)) {
+	unmute := req.Action == "unmute"
+	if req.AppID == "" || req.GroupID == "" || req.Reason == "" || (!wantRecall && !wantMute && !unmute) ||
+		(wantRecall && req.MessageID == "") || ((wantMute || unmute) && strings.TrimSpace(req.MemberID) == "") ||
+		(wantMute && (req.MuteSeconds < 60 || req.MuteSeconds > 86400)) || (unmute && (req.ActorID <= 0 || req.MuteSeconds != 0)) {
 		return out, ErrManualModerationInvalid
 	}
 	cfg, err := s.Config(ctx)
@@ -65,7 +66,7 @@ func (s *Service) ManualModeration(ctx context.Context, req ManualModerationRequ
 			return out, err
 		}
 	}
-	if wantMute {
+	if wantMute || unmute {
 		var exists bool
 		err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM qq_bot_group_message_archive WHERE app_id=$1 AND group_openid=$2 AND member_openid=$3)`, req.AppID, req.GroupID, req.MemberID).Scan(&exists)
 		if err != nil {
@@ -111,7 +112,7 @@ func (s *Service) ManualModeration(ctx context.Context, req ManualModerationRequ
 		return out, err
 	}
 	incidentID := randomID()
-	if _, err = tx.ExecContext(ctx, `INSERT INTO qq_bot_moderation_incidents(id,app_id,sandbox,group_id,member_id,policy_hash,reason,mute_seconds) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, incidentID, cfg.AppID, cfg.Sandbox, req.GroupID, member, "manual", manualModerationReasonPrefix+req.Reason, req.MuteSeconds); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO qq_bot_moderation_incidents(id,app_id,sandbox,group_id,member_id,policy_hash,reason,mute_seconds,actor_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,NULLIF($9::bigint,0))`, incidentID, cfg.AppID, cfg.Sandbox, req.GroupID, member, "manual", manualModerationReasonPrefix+req.Reason, req.MuteSeconds, req.ActorID); err != nil {
 		return out, err
 	}
 	out.IncidentID = incidentID
@@ -147,14 +148,23 @@ func (s *Service) ManualModeration(ctx context.Context, req ManualModerationRequ
 			_, err = tx.ExecContext(ctx, `UPDATE qq_bot_group_message_archive SET recalled_at=NOW() WHERE app_id=$1 AND group_openid=$2 AND message_id=$3 AND recalled_at IS NULL`, req.AppID, req.GroupID, req.MessageID)
 		}
 	}
-	if err == nil && wantMute {
+	if err == nil && (wantMute || unmute) {
+		kind, op := "mute", "add"
 		until := time.Now().Add(time.Duration(req.MuteSeconds) * time.Second).Format(time.RFC3339)
-		muteErr := perform("mute", "", func() error {
-			_, e := s.qqRequestMethodWithToken(ctx, cfg, token, http.MethodPost, base+"/restrict_chat_setting", map[string]any{"members": []any{map[string]string{"op": "add", "member_openid": req.MemberID, "mute_expire_at": until}}})
+		if unmute {
+			kind, op, until = "unmute", "del", ""
+		}
+		muteErr := perform(kind, "", func() error {
+			_, e := s.qqRequestMethodWithToken(ctx, cfg, token, http.MethodPost, base+"/restrict_chat_setting", map[string]any{"members": []any{map[string]string{"op": op, "member_openid": req.MemberID, "mute_expire_at": until}}})
 			return e
 		})
 		if muteErr != nil {
 			platformErr = errors.Join(platformErr, muteErr)
+		} else if unmute {
+			// A successful release must also stop local cooldown recalls.
+			// Preserve last_muted_at for the existing repeat-offense policy.
+			_, err = tx.ExecContext(ctx, `UPDATE qq_bot_moderation_members SET cooldown_until='epoch',active_incident_id='',updated_at=NOW()
+ WHERE app_id=$1 AND sandbox=$2 AND group_id=$3 AND member_id=$4 AND updated_at<=NOW()`, cfg.AppID, cfg.Sandbox, req.GroupID, member)
 		}
 	}
 	if err == nil {

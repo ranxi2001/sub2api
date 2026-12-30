@@ -48,7 +48,10 @@ var (
 	adContactPattern = regexp.MustCompile(`(?i)(?:\bqq\s*[:：]?\s*\d{5,12}\b|(?:微信|vx|v信|电报|telegram|tg)\s*[:：]?\s*[a-z0-9_\-]{3,})`)
 )
 
-type adTextScore struct{ Score int }
+type adTextScore struct {
+	Score        int
+	StrongSignal bool
+}
 
 func scoreAdText(cfg AdModerationConfig, text string) adTextScore {
 	text = strings.ToLower(strings.Map(func(r rune) rune {
@@ -67,13 +70,15 @@ func scoreAdText(cfg AdModerationConfig, text string) adTextScore {
 	if cfg.PriceEnabled && adPricePattern.MatchString(text) {
 		score += 2
 	}
-	if cfg.LinkEnabled && adLinkPattern.MatchString(text) {
+	link := cfg.LinkEnabled && adLinkPattern.MatchString(text)
+	contact := cfg.ContactEnabled && adContactPattern.MatchString(text)
+	if link {
 		score++
 	}
-	if cfg.ContactEnabled && adContactPattern.MatchString(text) {
+	if contact {
 		score++
 	}
-	return adTextScore{Score: score}
+	return adTextScore{Score: score, StrongSignal: link || contact}
 }
 func adTextReason(score adTextScore, threshold int) string {
 	if threshold < 1 {
@@ -129,15 +134,35 @@ func adMessageEligible(c Config, e Event) bool {
 
 func (s *Service) PreviewPoster(data []byte) (string, error) { return posterHash(data) }
 
+// Quotes may occupy a type-103 element or a nested message. Keep the
+// original event intact for chat, which needs the entire conversation.
+func advertisementEvent(e Event) Event {
+	elements := e.MsgElements
+	e.MsgElements = nil
+	if e.MessageType != 103 {
+		for _, part := range elements[:min(len(elements), 32)] {
+			if part.MessageType == 103 {
+				continue
+			}
+			part.MsgElements = nil
+			e.MsgElements = append(e.MsgElements, part)
+		}
+	}
+	return e
+}
+
 func (s *Service) moderateAdvertisement(ctx context.Context, snapshot Config, e Event) (bool, bool, error) {
 	cfg := snapshot.Moderation.Ad
 	if !adMessageEligible(snapshot, e) {
 		return false, false, nil
 	}
+	e = advertisementEvent(e)
 	text, attachments := eventParts(e)
+	var score adTextScore
 	textHit := ""
 	if cfg.TextEnabled {
-		textHit = adTextReason(scoreAdText(cfg, strings.Join([]string{e.Content, text}, "\n")), cfg.Threshold)
+		score = scoreAdText(cfg, e.Content+"\n"+text)
+		textHit = adTextReason(score, cfg.Threshold)
 	}
 	images := imageAttachments(attachments)
 	if textHit == "" && len(images) == 0 {
@@ -164,18 +189,14 @@ func (s *Service) moderateAdvertisement(ctx context.Context, snapshot Config, e 
 	if len(images) > 0 {
 		imageReason, hash = s.reviewPosters(ctx, snapshot, e, images, isNew, textHit == "")
 	}
-	if textHit == "" && imageReason == "" && (!cfg.NewMemberEnabled || len(images) == 0 || !isNew || !cfg.TextEnabled) {
-		return false, false, nil
+	if imageReason != "" {
+		return s.recordAdIncident(ctx, snapshot, e, imageReason, false, hash)
 	}
-
-	reason := imageReason
-	if reason == "" {
-		reason = textHit
+	if textHit != "" {
+		recallOnly := !score.StrongSignal && score.Score < cfg.Threshold+2
+		return s.recordAdIncident(ctx, snapshot, e, textHit, recallOnly, "")
 	}
-	if reason != "" {
-		return s.recordAdIncident(ctx, snapshot, e, reason, false, hash)
-	}
-	if isNew && len(images) > 0 && cfg.TextEnabled && scoreAdText(cfg, strings.Join([]string{e.Content, text}, "\n")).Score >= 1 {
+	if isNew && score.Score >= 1 {
 		return s.recordAdIncident(ctx, snapshot, e, "new_member_image", false, "")
 	}
 	return false, false, nil
@@ -246,16 +267,18 @@ func (s *Service) recordAdIncident(ctx context.Context, snapshot Config, e Event
 	policy := moderationPolicy(c)
 	id := randomID()
 	minutes := c.Moderation.MuteMinutes
-	if recallOnly {
-		minutes = 0
-	} else {
+	if !recallOnly || reason == "ad_text" {
 		var lastMuted time.Time
 		if err = tx.QueryRowContext(ctx, `SELECT last_muted_at FROM qq_bot_moderation_members WHERE app_id=$1 AND sandbox=$2 AND group_id=$3 AND member_id=$4 FOR UPDATE`, c.AppID, c.Sandbox, e.GroupID, e.Author.MemberID).Scan(&lastMuted); err != nil {
 			return false, true, err
 		}
 		if lastMuted.After(now.Add(-time.Duration(c.Moderation.RepeatOffenseMinutes) * time.Minute)) {
+			recallOnly = false
 			minutes = c.Moderation.EscalatedMuteMinutes
 		}
+	}
+	if recallOnly {
+		minutes = 0
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO qq_bot_moderation_incidents(id,app_id,sandbox,group_id,member_id,policy_hash,reason,mute_seconds) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, id, c.AppID, c.Sandbox, e.GroupID, e.Author.MemberID, policy, reason, minutes*60); err != nil {
 		return false, true, err
