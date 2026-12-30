@@ -412,7 +412,7 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 		result.PlatformQuotaApplied = true
 	}
 	if cmd.TeamID == nil && cmd.BalanceCost > 0 && !result.BalanceQueued {
-		if err := advanceAutoCreditAfterDebit(ctx, tx, cmd, result); err != nil && !(cmd.CustomTaskHoldID != "" && errors.Is(err, service.ErrUserNotFound)) {
+		if err := advanceAutoCreditAfterDebit(ctx, tx, cmd, result); err != nil && (cmd.CustomTaskHoldID == "" || !errors.Is(err, service.ErrUserNotFound)) {
 			return err
 		}
 	}
