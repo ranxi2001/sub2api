@@ -22,6 +22,7 @@ type PlazaPerformanceHour struct {
 	Success, Errors            int64
 	TTFTSum, TTFTCount         int64
 	DurationSum, DurationCount int64
+	OutputTokens               int64
 }
 
 type ModelPlazaPerformanceRepository interface {
@@ -37,9 +38,10 @@ type PlazaPerformanceKey struct {
 }
 
 type PlazaPerformanceMetrics struct {
-	SuccessRate  *float64 `json:"success_rate"`
-	AvgTTFTMS    *float64 `json:"avg_ttft_ms"`
-	AvgLatencyMS *float64 `json:"avg_latency_ms"`
+	SuccessRate           *float64 `json:"success_rate"`
+	AvgTTFTMS             *float64 `json:"avg_ttft_ms"`
+	AvgLatencyMS          *float64 `json:"avg_latency_ms"`
+	OutputTokensPerSecond *float64 `json:"output_tokens_per_second,omitempty"`
 }
 
 type PlazaPerformance struct {
@@ -217,6 +219,7 @@ func (h PlazaPerformanceHour) Summary() *PlazaPerformanceMetrics {
 func buildPlazaPerformance(start time.Time, hours []PlazaPerformanceHour) *PlazaPerformance {
 	out := &PlazaPerformance{Start: start, BucketSeconds: 3600}
 	var total PlazaPerformanceHour
+	complete := true
 	for _, h := range hours {
 		offset := h.Start.Sub(start)
 		if offset < 0 || offset >= PlazaPerformanceHours*time.Hour || offset%time.Hour != 0 || h.Success+h.Errors <= 0 {
@@ -229,9 +232,22 @@ func buildPlazaPerformance(start time.Time, hours []PlazaPerformanceHour) *Plaza
 		total.TTFTCount += h.TTFTCount
 		total.DurationSum += h.DurationSum
 		total.DurationCount += h.DurationCount
+		total.OutputTokens += h.OutputTokens
+		// Extra and missing duration samples in different hours can cancel out.
+		complete = complete && h.completeOutput()
+	}
+	if !complete {
+		total.OutputTokens = 0
 	}
 	out.Summary = total.metrics()
 	return out
+}
+
+func (h PlazaPerformanceHour) completeOutput() bool {
+	if h.Success == 0 {
+		return h.DurationCount == 0 && h.DurationSum == 0 && h.OutputTokens == 0
+	}
+	return h.DurationCount == h.Success && h.DurationSum > 0 && h.OutputTokens > 0
 }
 
 func (h PlazaPerformanceHour) metrics() PlazaPerformanceMetrics {
@@ -242,9 +258,15 @@ func (h PlazaPerformanceHour) metrics() PlazaPerformanceMetrics {
 		v := sum / float64(count)
 		return &v
 	}
-	return PlazaPerformanceMetrics{
+	m := PlazaPerformanceMetrics{
 		SuccessRate:  ratio(100*float64(h.Success), h.Success+h.Errors),
 		AvgTTFTMS:    ratio(float64(h.TTFTSum), h.TTFTCount),
 		AvgLatencyMS: ratio(float64(h.DurationSum), h.DurationCount),
 	}
+	// End-to-end output rate, including time to first token. Failed requests
+	// contribute neither output nor duration and cannot satisfy the sample floor.
+	if h.Success >= plazaTotalsMinRequests && h.completeOutput() {
+		m.OutputTokensPerSecond = ratio(float64(h.OutputTokens)*1000, h.DurationSum)
+	}
+	return m
 }
