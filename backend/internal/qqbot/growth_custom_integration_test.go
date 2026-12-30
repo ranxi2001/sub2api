@@ -46,7 +46,9 @@ func TestGrowthCustomTargetsAndRetainedClaims(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO payment_orders(user_id,order_type,amount) VALUES($1,'subscription',100)`, uid)
 	require.NoError(t, err)
-	_, err = db.Exec(`INSERT INTO redeem_codes(code,type,value,status,used_by,used_at) VALUES('order-linked','balance',40,'used',$1,NOW()),('offline','balance',5,'used',$1,NOW()),('admin','admin_balance',100,'used',$1,NOW())`, uid)
+	_, err = db.Exec(`INSERT INTO redeem_codes(code,type,value,status,used_by,used_at,notes) VALUES('order-linked','balance',40,'used',$1,NOW(),NULL),
+ ('offline','balance',5,'used',$1,NOW(),NULL),
+ ('admin','admin_balance',100,'used',$1,NOW(),'QQ lottery reward #1: bonus')`, uid)
 	require.NoError(t, err)
 	text, err = s.growthTasks(ctx, c, j)
 	require.NoError(t, err)

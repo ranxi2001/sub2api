@@ -17,18 +17,18 @@ func TestLotteryCountsHistoricalAndNewBalanceRedemptions(t *testing.T) {
 	ctx := context.Background()
 	s, db, c, uid, _ := lotteryFixture(t, 6.25)
 	other := user(t, db)
-	_, err := db.Exec(`INSERT INTO redeem_codes(code,type,value,status,used_by,used_at) VALUES
- ('historical','balance',3.50,'used',$1,NOW()-INTERVAL '1 year'),
- ('new-redemption','balance',0.25,'unused',NULL,NULL),
- ('unused','balance',100,'unused',$1,NOW()),
- ('disabled','balance',100,'disabled',$1,NOW()),
- ('missing-time','balance',100,'used',$1,NULL),
- ('admin-credit','admin_balance',100,'used',$1,NOW()),
- ('concurrency','concurrency',100,'used',$1,NOW()),
- ('subscription','subscription',100,'used',$1,NOW()),
- ('negative','balance',-100,'used',$1,NOW()),
- ('zero','balance',0,'used',$1,NOW()),
- ('other-user','balance',100,'used',$2,NOW())`, uid, other)
+	_, err := db.Exec(`INSERT INTO redeem_codes(code,type,value,status,used_by,used_at,notes) VALUES
+ ('historical','balance',3.50,'used',$1,NOW()-INTERVAL '1 year',NULL),
+ ('new-redemption','balance',0.25,'unused',NULL,NULL,NULL),
+ ('unused','balance',100,'unused',$1,NOW(),NULL),
+ ('disabled','balance',100,'disabled',$1,NOW(),NULL),
+ ('missing-time','balance',100,'used',$1,NULL,NULL),
+ ('admin-credit','admin_balance',100,'used',$1,NOW(),'QQ lottery reward #1: bonus'),
+ ('concurrency','concurrency',100,'used',$1,NOW(),NULL),
+ ('subscription','subscription',100,'used',$1,NOW(),NULL),
+ ('negative','balance',-100,'used',$1,NOW(),NULL),
+ ('zero','balance',0,'used',$1,NOW(),NULL),
+ ('other-user','balance',100,'used',$2,NOW(),NULL)`, uid, other)
 	require.NoError(t, err)
 	state, err := s.LotteryState(ctx, uid)
 	require.NoError(t, err)

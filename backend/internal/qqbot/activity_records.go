@@ -189,7 +189,8 @@ func visitInviteRecords(ctx context.Context, tx *sql.Tx, c Config, relationships
 LEFT JOIN LATERAL (
  SELECT COALESCE(SUM(r.value),0) AS total,
  COALESCE(SUM(r.value) FILTER (WHERE r.used_at>=` + windowParam + `),0) AS recent
- FROM redeem_codes r WHERE r.used_by=m.inviter_uid AND r.type='balance' AND r.status='used' AND r.used_at IS NOT NULL AND r.value>0
+ FROM redeem_codes r WHERE r.used_by=m.inviter_uid AND r.type IN ('balance','admin_balance') AND r.status='used' AND r.used_at IS NOT NULL AND r.value>0
+ AND (r.type='balance' OR COALESCE(r.notes,'') NOT LIKE 'QQ % reward #%')
  AND NOT EXISTS(SELECT 1 FROM payment_orders p WHERE p.recharge_code=r.code)
 ) recharge_codes ON true`
 		qualificationSelect = `((` + lifetimeParam + `>0 AND recharge_orders.total+recharge_codes.total>=` + lifetimeParam + `)

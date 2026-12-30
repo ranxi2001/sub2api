@@ -74,22 +74,26 @@ func TestGrowthAmountDaysRechargeNetRefundCodesAndCutoff(t *testing.T) {
  ('negative','balance',-1,'used',$1,'2026-11-11T16:00:00Z'),
  ('wrong_type','subscription',100,'used',$1,'2026-11-11T16:00:00Z'),
  ('unused','balance',100,'unused',$1,'2026-11-11T16:00:00Z'),
- ('other','balance',100,'used',$2,'2026-11-11T16:00:00Z')`, uid, other)
+ ('other','balance',100,'used',$2,'2026-11-11T16:00:00Z'),
+ ('admin-positive','admin_balance',3,'used',$1,'2026-11-11T16:00:00Z'),
+ ('admin-negative','admin_balance',-2,'used',$1,'2026-11-11T16:00:00Z')`, uid, other)
 	require.NoError(t, err)
 	for _, lock := range []bool{false, true} {
 		tx, err := db.BeginTx(ctx, nil)
 		require.NoError(t, err)
 		days, err := loadGrowthAmountDays(ctx, tx, uid, "recharge", at, lock)
+		require.NoError(t, tx.Rollback()) // Release FOR SHARE before the refund update below.
 		require.NoError(t, err)
 		amounts := map[string]string{}
 		for _, day := range days {
 			amounts[day.Day.Format("2006-01-02")] = day.Amount.String()
 		}
-		require.Equal(t, map[string]string{"2026-11-09": "15", "2026-11-10": "10", "2026-11-11": "8", "2026-11-12": "0"}, amounts)
+		// Shanghai midnight assigns 2026-11-11T16:00Z to November 12, so the
+		// daily bucket follows the business timezone rather than UTC.
+		require.Equal(t, map[string]string{"2026-11-09": "15", "2026-11-10": "10", "2026-11-11": "8", "2026-11-12": "3"}, amounts)
 		p := growthProgress{at: at, amountDays: map[string][]growthAmountDay{"recharge": days}}
 		require.Len(t, dailyGrowthDates(p, GrowthTask{Kind: "recharge_days", DailyAmount: 10}), 2)
 		require.Len(t, dailyGrowthDates(p, GrowthTask{Kind: "recharge_streak", DailyAmount: 8}), 3)
-		require.NoError(t, tx.Rollback())
 	}
 	// Refunds reduce the original completion day, never create a new refund day.
 	_, err = db.Exec(`UPDATE payment_orders SET status='PARTIALLY_REFUNDED',refund_amount=10 WHERE recharge_code='online'`)

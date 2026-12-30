@@ -40,7 +40,8 @@ func TestPeriodicGrowthPrecisionAndAllMetrics(t *testing.T) {
 	}
 	_, err = db.Exec(`INSERT INTO payment_orders(user_id,amount,bonus_amount,refund_amount,status) VALUES($1,40,10,20,'PARTIALLY_REFUNDED')`, uid)
 	require.NoError(t, err)
-	_, err = db.Exec(`INSERT INTO redeem_codes(code,type,value,status,used_by,used_at) VALUES('offline','balance',10,'used',$1,NOW()),('admin','admin_balance',100,'used',$1,NOW())`, uid)
+	_, err = db.Exec(`INSERT INTO redeem_codes(code,type,value,status,used_by,used_at,notes) VALUES('offline','balance',10,'used',$1,NOW(),NULL),
+ ('admin','admin_balance',100,'used',$1,NOW(),'QQ lottery reward #1: bonus')`, uid)
 	require.NoError(t, err)
 	j := Job{GroupID: "group", MemberID: "member"}
 	text, n, err := s.processGrowthTasks(ctx, c, j, time.Now(), true)
