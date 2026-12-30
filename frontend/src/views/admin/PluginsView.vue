@@ -7,6 +7,7 @@
         <div class="min-w-0">
           <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
             {{ t("admin.plugins.title") }}
+            <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.pluginInstallPreview" :user-id="authStore.user?.id" />
           </h2>
           <p class="mt-1 max-w-3xl text-sm text-gray-500 dark:text-gray-400">
             {{ t("admin.plugins.description") }}
@@ -280,6 +281,7 @@
               <Icon name="trash" size="sm" />
               {{ t("admin.plugins.uninstall") }}
             </button>
+            <PluginVersions :plugin="plugin" :busy="busyID === plugin.id" :rollback="rollbackPlugin" />
           </div>
         </article>
       </div>
@@ -327,6 +329,7 @@
         </div>
       </BaseDialog>
 
+      <PluginPreviewDialog :preview="installPreview" :busy="uploading" @close="clearPreview" @confirm="confirmInstall" />
       <TotpStepUpDialog :controller="pluginStepUp" />
     </div>
   </AppLayout>
@@ -340,8 +343,13 @@ import {
   type PluginInstallation,
   type PluginUISession,
 } from "@/api/admin";
-import { useAppStore } from "@/stores";
+import { useAppStore, useAuthStore } from "@/stores";
+import NewFeatureBadge from "@/components/common/NewFeatureBadge.vue";
+import { NEW_FEATURE_NOTICES } from "@/constants/newFeatureNotices";
+import PluginPreviewDialog from "@/components/admin/plugins/PluginPreviewDialog.vue";
+import type { PluginPreview } from "@/api/admin/plugins";
 import AppLayout from "@/components/layout/AppLayout.vue";
+import PluginVersions from "@/components/admin/plugins/PluginVersions.vue";
 import BaseDialog from "@/components/common/BaseDialog.vue";
 import Icon from "@/components/icons/Icon.vue";
 import TotpStepUpDialog from "@/components/auth/TotpStepUpDialog.vue";
@@ -365,6 +373,9 @@ interface PluginBridgeMessage {
 
 const { t } = useI18n();
 const appStore = useAppStore();
+const authStore = useAuthStore();
+const installPreview = ref<PluginPreview | null>(null);
+const previewFile = ref<File | null>(null);
 const pluginStepUp = useStepUp();
 const plugins = ref<PluginInstallation[]>([]);
 const loading = ref(false);
@@ -422,19 +433,51 @@ async function handleFileSelected(event: Event): Promise<void> {
   const target = event.target as HTMLInputElement;
   const file = target.files?.[0];
   target.value = "";
+  clearPreview();
   if (!file || !file.name.toLowerCase().endsWith(".s2plugin")) {
     appStore.showError(t("admin.plugins.fileRequired"));
     return;
   }
   uploading.value = true;
   try {
+    installPreview.value = await adminAPI.plugins.preview(file);
+    previewFile.value = file;
+  } catch (error: unknown) {
+    appStore.showError(errorMessage(error));
+  } finally { uploading.value = false; }
+}
+
+function clearPreview(): void {
+  installPreview.value = null;
+  previewFile.value = null;
+}
+
+async function confirmInstall(): Promise<void> {
+  const file = previewFile.value;
+  if (!file || !installPreview.value || installPreview.value.conflict) return;
+  uploading.value = true;
+  try {
     await pluginStepUp.run(() => adminAPI.plugins.upload(file));
+    clearPreview();
     appStore.showSuccess(t("admin.plugins.uploadSuccess"));
     await loadPlugins();
   } catch (error: unknown) {
     reportSensitiveActionError(error);
+  } finally { uploading.value = false; }
+}
+
+async function rollbackPlugin(pluginId: number, versionId: number): Promise<boolean> {
+  busyID.value = pluginId;
+  try {
+    await pluginStepUp.run(() => adminAPI.plugins.rollbackVersion(pluginId, versionId));
+    appStore.showSuccess(t("admin.plugins.rollbackSuccess"));
+    await loadPlugins();
+    return true;
+  } catch (error) {
+    reportSensitiveActionError(error);
+    return false;
   } finally {
-    uploading.value = false;
+    busyID.value = null;
   }
 }
 

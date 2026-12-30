@@ -311,27 +311,19 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	tokens := billingUsage.billingUsageTokens()
 	actualInputTokens := tokens.InputTokens
 
-	// Keep candidate fallback, response-model selection and Free Fast on one policy snapshot.
-	ctx = withModelBillingConfig(ctx, s.settingService)
-	// Get rate multiplier
-	multiplier := 1.0
-	if s.cfg != nil {
-		multiplier = s.cfg.Default.RateMultiplier
-	}
-	if apiKey.GroupID != nil && apiKey.Group != nil {
-		multiplier = s.ResolveUserGroupRateMultiplier(ctx, user.ID, *apiKey.GroupID, apiKey.Group.RateMultiplier)
-	}
-	// Account-side group multiplier is independent from RateMultiplier (which
-	// only changes account cost statistics). A value of 5 offsets a 0.2x group
-	// for this account and restores a 1.0x user charge.
-	multiplier *= account.UserGroupRateMultiplier()
-	// token 倍率叠加高峰因子；独立生图倍率和图片按次倍率不受影响。
-	// 高峰因子按请求级 PricingAt 现算（与利润门 D 同源同刻，跨峰谷请求不中途
-	// 变价）；未装配 PricingAt 的路径回退记录时刻，保持既有行为。不并入上面的
-	// Resolve，以免污染 user:group 倍率缓存。
-	baseMultiplier := multiplier
 	pricingAt := openAIUsagePricingAt(input)
-	multiplier, imageMultiplier := computePeakAwareMultipliers(apiKey, baseMultiplier, pricingAt)
+	frozenTaskPrice := result.PricingTask != nil && result.PricingTask.customAPIPrice != nil
+	var baseMultiplier, multiplier, imageMultiplier float64
+	if frozenTaskPrice {
+		multiplier = *result.PricingTask.customAPIPrice.Rate
+		baseMultiplier = multiplier
+	} else {
+		// Candidate fallback, response-model selection and Free Fast share one policy.
+		ctx = withModelBillingConfig(ctx, s.settingService)
+		baseMultiplier = s.openAICustomerBaseMultiplier(ctx, apiKey, user, account)
+		// Keep the request's peak factor out of the user/group rate cache.
+		multiplier, imageMultiplier = computePeakAwareMultipliers(apiKey, baseMultiplier, pricingAt)
+	}
 	videoMultiplier := resolveVideoRateMultiplier(apiKey, baseMultiplier)
 	if result.MiniMaxH3BaseCost != nil && apiKey.Group != nil {
 		videoMultiplier = math.Max(0, apiKey.Group.RateMultiplier)
@@ -340,15 +332,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	var cost *CostBreakdown
 	// Use the rewrite captured during forwarding, never current key settings:
 	// skipped endpoints and policy changes after admission retain their price.
-	requestedBillingModel, billingModel, billingModels := openAIUsageBillingModels(result, input.ChannelUsageFields)
-	if apiKey != nil && apiKey.Group != nil && apiKey.Group.Platform == PlatformComposite &&
-		strings.TrimSpace(result.UpstreamModel) != "" &&
-		(accountServesHostedModels(account) || s.billingService == nil || !s.billingService.HasIdentifiedPositiveTokenPricing(billingModel)) &&
-		!compositeAliasHasExplicitChannelPrice(s.resolveOpenAIChannelPricing(ctx, billingModel, apiKey), billingModel) {
-		billingModel = strings.TrimSpace(result.UpstreamModel)
-		billingModels = usageBillingModelCandidates(billingModel, billingModels...)
-	}
-	billingModels = s.filterCNProviderBillingModelCandidates(ctx, account, apiKey, billingModels)
+	requestedBillingModel, billingModel, billingModels := s.openAIRecordUsageBillingModels(ctx, account, apiKey, result, input.ChannelUsageFields)
 	serviceTier := ""
 	if result.ServiceTier != nil {
 		serviceTier = strings.TrimSpace(*result.ServiceTier)
@@ -371,7 +355,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		pricingAt,
 	)
 	if err != nil {
-		if !isUsagePricingUnavailableError(err) {
+		if frozenTaskPrice || !isUsagePricingUnavailableError(err) {
 			return err
 		}
 		// 定价缺失回到既有的全平台 fail-open 设计：零成本落账 + Warn 告警。
@@ -460,6 +444,9 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	var discountOriginalRate *float64
 	if subscription == nil && result.ImageCount == 0 && result.VideoCount == 0 && result.WebSearchCalls == 0 && result.AudioUsage == nil && result.SearchCount == 0 && deepseekSettlementUsage(ctx) == nil && result.WanBaseCost == nil && result.MiniMaxH3BaseCost == nil && !result.CustomMeter.countsUnits() && customerCostDetails == nil && s.resolver != nil {
 		multiplier, discountOriginalRate = applyUsageDiscount(ctx, s.usageLogRepo, s.cfg, apiKey, user, account, pricingAt, cost, multiplier, func() bool {
+			if frozenTaskPrice {
+				return result.PricingTask.customAPIPrice.HasCustomRate
+			}
 			for _, model := range billingModels {
 				if s.resolveOpenAIChannelPricing(ctx, model, apiKey) != nil {
 					return true
@@ -762,6 +749,9 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 ) (*CostBreakdown, error) {
 	billingModel := firstUsageBillingModel(billingModels)
 	if result != nil && result.CustomMeter != nil {
+		if result.PricingTask != nil && result.PricingTask.customAPIPrice != nil {
+			return result.PricingTask.customAPIPrice.cost(WithPricingTask(ctx, result.PricingTask), s.billingService, *result.CustomMeter, tokens, pricingAt)
+		}
 		return s.customAPICost(ctx, apiKey, billingModels, *result.CustomMeter, tokens, multiplier, pricingAt)
 	}
 	if result != nil && result.WanBaseCost != nil && result.VideoCount > 0 {

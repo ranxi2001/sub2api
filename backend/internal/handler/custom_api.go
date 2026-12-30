@@ -203,24 +203,33 @@ func (h *OpenAIGatewayHandler) submitCustomAPI(c *gin.Context, reqLog *zap.Logge
 	if apiKey.Group.Platform == service.PlatformComposite {
 		ctx = service.WithResolvedTargetPlatform(service.WithoutCompositeRouteContext(ctx), service.PlatformOpenAI)
 	}
-	account, resp, answer, sent, release := h.sendCustomSubmit(c, ctx, reqLog, api, apiKey, model, call, streamStarted, func(upstreamModel string) bool {
-		return h.gatewayService.CustomAPIPriced(ctx, apiKey, originalModel, model, upstreamModel, expected)
-	})
-	defer release()
-	if account == nil {
-		return
-	}
-	upstreamModel := account.GetMappedModel(model)
 	settle := service.CustomAPITask{
-		API: api.ID, UserID: subject.UserID, APIKeyID: apiKey.ID, GroupID: apiKey.GroupID, AccountID: account.ID,
-		Model: model, UpstreamModel: upstreamModel, State: service.CustomTaskRunning, CreatedAt: started,
+		API: api.ID, UserID: subject.UserID, APIKeyID: apiKey.ID, GroupID: apiKey.GroupID,
+		Model: model, State: service.CustomTaskRunning, CreatedAt: started,
 		Data: service.CustomAPITaskData{
-			Parts: sent.Parts, Meter: expected, OriginalModel: originalModel,
+			Meter: expected, OriginalModel: originalModel,
 			Endpoint: GetInboundEndpoint(c), Upstream: api.Submit.Path, UserAgent: c.GetHeader("User-Agent"), IP: ip.GetClientIP(c),
 			SessionID: service.ExtractClientSessionID(c), Request: service.PricingRequestFrom(ctx), AgentPricing: apiKey.AgentPricing,
 			FundingLeaseID: service.TeamRequestFromContext(ctx).LeaseID(), QuotaPlatform: quotaPlatform,
 		},
 	}
+	account, resp, answer, sent, release := h.sendCustomSubmit(c, ctx, reqLog, api, apiKey, model, call, streamStarted, func(candidate *service.Account, upstreamModel string) bool {
+		if !api.Async {
+			return h.gatewayService.CustomAPIPriced(ctx, apiKey, originalModel, model, upstreamModel, expected)
+		}
+		settle.UpstreamModel = upstreamModel
+		if err := h.gatewayService.CaptureCustomTaskPricing(ctx, &settle, apiKey, candidate, c.Request.Header, clientBody); err != nil {
+			reqLog.Warn("custom_api.task_pricing_unavailable", zap.Error(err))
+			return false
+		}
+		return true
+	})
+	defer release()
+	if account == nil {
+		return
+	}
+	upstreamModel := sent.UpstreamModel
+	settle.AccountID, settle.UpstreamModel, settle.Data.Parts = account.ID, upstreamModel, sent.Parts
 	if subscription != nil {
 		settle.Data.SubscriptionID = subscription.ID
 	}
@@ -269,7 +278,7 @@ func (h *OpenAIGatewayHandler) submitCustomAPI(c *gin.Context, reqLog *zap.Logge
 // means that the customer has an answer already. The answer is nil for a
 // response that has to be streamed.
 func (h *OpenAIGatewayHandler) sendCustomSubmit(c *gin.Context, ctx context.Context, reqLog *zap.Logger, api *service.CustomAPIRoute,
-	apiKey *service.APIKey, model string, call service.CustomAPIRequest, streamStarted *bool, priced func(upstreamModel string) bool,
+	apiKey *service.APIKey, model string, call service.CustomAPIRequest, streamStarted *bool, priced func(account *service.Account, upstreamModel string) bool,
 ) (account *service.Account, resp *http.Response, answer []byte, sent service.CustomAPIRequest, release func()) {
 	release = func() {}
 	// Accounts that the upstream refused a moment ago come last.
@@ -336,7 +345,7 @@ func (h *OpenAIGatewayHandler) sendCustomSubmit(c *gin.Context, ctx context.Cont
 		sent = call
 		upstreamModel := candidate.GetMappedModel(model)
 		sent.Model, sent.UpstreamModel = model, upstreamModel
-		if !priced(upstreamModel) {
+		if !priced(candidate, upstreamModel) {
 			accountRelease()
 			reqLog.Warn("custom_api.no_price", zap.String("model", model), zap.String("upstream_model", upstreamModel))
 			h.errorResponse(c, http.StatusBadRequest, "model_price_missing", "This model has no price for this interface yet. Ask the administrator to set one")

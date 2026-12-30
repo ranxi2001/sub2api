@@ -4,6 +4,7 @@
  * browser; use a new ID to announce the feature again in a later release.
  */
 export const NEW_FEATURE_NOTICES = {
+  pluginInstallPreview: 'plugin-install-preview-v1',
   gatewayRetryMode: 'gateway-retry-mode-v1',
   profitReconciliation: 'profit-reconciliation-v1',
   qqbotSitePublicURL: 'qqbot-site-public-url-v1',
@@ -13,6 +14,7 @@ export const NEW_FEATURE_NOTICES = {
   customUsageProfiles: 'custom-api-usage-profiles-v1',
   supplierPortal: 'supplier-portal-20261225',
   supplierRateCatalog: 'supplier-standard-rate-catalog-20261227',
+  openRouterPriceSource: 'openrouter-price-source-v1',
   paofuOps: 'paofu-ops-v1',
   settingsFieldSearch: 'settings-field-search-v1',
   wanfubaoPayment: 'wanfubao-payment-v1',
@@ -31,6 +33,7 @@ export const NEW_FEATURE_NOTICES = {
   geminiImage8kPricing: 'gemini-image-8k-pricing-v1',
   searchApiProvider: 'searchapi-provider-v1',
   rollingRestart: 'rolling-restart-v1',
+  pluginVersionRollback: 'plugin-version-rollback-v1',
   codexVideoReadBridge: 'codex-video-read-bridge-v1',
   codexVideoReadAudio: 'codex-video-read-audio-v1',
   codexVideoAutoAudio: 'codex-video-auto-audio-v1',
@@ -242,6 +245,7 @@ export const NEW_FEATURE_NOTICES = {
   benchmarkSync: 'model-benchmarks-sync-v1',
   catalogProfiles: 'catalog-model-profiles-tariffs-v1',
   priceRules: 'catalog-price-rules-v1',
+  newApiExpressionImport: 'catalog-new-api-expression-import-v1',
   customUpstream: 'custom-upstream-interfaces-rewrites-v1',
   catfkRecharge: 'native-catfk-recharge-v1',
   liandongDirectPayment: 'liandong-direct-payment-20261227',

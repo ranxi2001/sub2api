@@ -126,8 +126,8 @@ func (r *pluginConfigRepository) GetByID(context.Context, int64) (*PluginInstall
 	return &copy, nil
 }
 
-func (r *pluginConfigRepository) UpdateConfig(_ context.Context, _ int64, encrypted, expectedBinarySHA256 string) error {
-	if expectedBinarySHA256 != r.installation.BinarySHA256 {
+func (r *pluginConfigRepository) UpdateConfig(_ context.Context, _ int64, encrypted, expectedBinarySHA256 string, expectedInstalledAt time.Time) error {
+	if expectedBinarySHA256 != r.installation.BinarySHA256 || !expectedInstalledAt.Equal(r.installation.InstalledAt) {
 		return ErrPluginStateChanged
 	}
 	r.encrypted = encrypted

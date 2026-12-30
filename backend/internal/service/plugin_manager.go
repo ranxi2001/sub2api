@@ -151,7 +151,7 @@ func (m *PluginManager) List(ctx context.Context) ([]*PluginInstallation, error)
 	route := m.route.Load()
 	for _, installation := range plugins {
 		installation.Compatibility = EvaluatePluginCompatibility(installation.Manifest, m.hostInfo)
-		if runtime := m.runtimes[installation.ID]; runtime != nil && !runtime.client.Exited() {
+		if runtime := m.runtimes[installation.ID]; runtime != nil && runtime.installation.InstalledAt.Equal(installation.InstalledAt) && !runtime.client.Exited() {
 			installation.RuntimeHealthy = true
 			installation.RuntimeMessage = "插件进程运行中"
 		} else if installation.State == PluginStateEnabled {
@@ -173,7 +173,7 @@ func (m *PluginManager) Get(ctx context.Context, id int64) (*PluginInstallation,
 	m.mu.Lock()
 	runtime := m.runtimes[id]
 	m.mu.Unlock()
-	installation.RuntimeHealthy = runtime != nil && !runtime.client.Exited()
+	installation.RuntimeHealthy = runtime != nil && runtime.installation.InstalledAt.Equal(installation.InstalledAt) && !runtime.client.Exited()
 	if installation.RuntimeHealthy {
 		installation.RuntimeMessage = "插件进程运行中"
 	} else if route := m.route.Load(); route != nil && route.pluginID == id {
@@ -191,7 +191,7 @@ func (m *PluginManager) Install(ctx context.Context, reader io.Reader, installed
 	}
 	var previous *PluginInstallation
 	if existing, getErr := m.repo.GetByKey(ctx, packageInfo.PluginKey); getErr == nil {
-		if existing.State == PluginStateEnabled || hasEnabledOpenAIBinding(existing.Bindings) {
+		if existing.State == PluginStateEnabled || existing.State == PluginStateStarting || hasEnabledOpenAIBinding(existing.Bindings) {
 			cleanupErr := m.cleanupInstallationFiles(packageInfo)
 			return nil, errors.Join(errors.New("请先停用当前插件，再上传同 ID 的新版本"), cleanupErr)
 		}
@@ -200,40 +200,7 @@ func (m *PluginManager) Install(ctx context.Context, reader io.Reader, installed
 		cleanupErr := m.cleanupInstallationFiles(packageInfo)
 		return nil, errors.Join(getErr, cleanupErr)
 	}
-	bindings := make([]PluginBinding, 0, len(packageInfo.Manifest.Capabilities))
-	for _, capability := range packageInfo.Manifest.SortedCapabilities() {
-		bindings = append(bindings, PluginBinding{
-			Capability:     capability.ID,
-			Platform:       capability.Platform,
-			AccountType:    capability.AccountType,
-			Enabled:        false,
-			RolloutPercent: 100,
-		})
-	}
-	installed, err := m.repo.Install(ctx, packageInfo, bindings)
-	if err != nil {
-		cleanupErr := m.cleanupInstallationFiles(packageInfo)
-		return nil, errors.Join(err, cleanupErr)
-	}
-	local := *packageInfo
-	local.ID = installed.ID
-	local.ConfigEncrypted = installed.ConfigEncrypted
-	local.Bindings = append([]PluginBinding(nil), installed.Bindings...)
-	m.mu.Lock()
-	localPrevious := m.localInstallations[installed.ID]
-	m.localInstallations[installed.ID] = &local
-	m.mu.Unlock()
-	if previous != nil {
-		if cleanupErr := m.cleanupInstallationFiles(previous); cleanupErr != nil {
-			slog.Warn("plugin_previous_install_cleanup_failed", "plugin_id", previous.ID, "error", cleanupErr)
-		}
-		if localPrevious != nil && (localPrevious.InstallPath != previous.InstallPath || localPrevious.ArtifactPath != previous.ArtifactPath) {
-			if cleanupErr := m.cleanupInstallationFiles(localPrevious); cleanupErr != nil {
-				slog.Warn("plugin_previous_local_install_cleanup_failed", "plugin_id", previous.ID, "error", cleanupErr)
-			}
-		}
-	}
-	return m.Get(ctx, installed.ID)
+	return m.saveInstalledPackage(ctx, packageInfo, previous, 0)
 }
 
 func (m *PluginManager) cleanupInstallationFiles(installation *PluginInstallation) error {
@@ -296,7 +263,7 @@ func (m *PluginManager) reconcileOnce(ctx context.Context) error {
 			}
 			if err := m.repo.UpdateState(
 				ctx, installation.ID, PluginStateDisabled, "插件启动超时，已自动恢复为停用状态", nil,
-				installation.BinarySHA256, PluginStateStarting,
+				installation.BinarySHA256, PluginStateStarting, installation.InstalledAt,
 			); err != nil && !errors.Is(err, ErrPluginStateChanged) {
 				return fmt.Errorf("恢复超时插件状态: %w", err)
 			}
@@ -312,6 +279,7 @@ func (m *PluginManager) reconcileOnce(ctx context.Context) error {
 	current := m.route.Load()
 	if current != nil && current.pluginID == enabled.ID && current.runtime != nil &&
 		!current.runtime.client.Exited() && current.rolloutPercent == rollout &&
+		current.runtime.installation.InstalledAt.Equal(enabled.InstalledAt) &&
 		current.runtime.installation.BinarySHA256 == enabled.BinarySHA256 &&
 		current.runtime.installation.ConfigEncrypted == enabled.ConfigEncrypted {
 		healthCtx, cancel := context.WithTimeout(ctx, pluginHealthTimeout)
@@ -324,7 +292,7 @@ func (m *PluginManager) reconcileOnce(ctx context.Context) error {
 			return healthErr
 		}
 		if enabled.State == PluginStateError || (enabled.State == PluginStateStarting && m.startingStateExpired(enabled)) {
-			return m.repo.MarkRuntimeHealthy(ctx, enabled.ID, enabled.BinarySHA256, enabled.ConfigEncrypted)
+			return m.repo.MarkRuntimeHealthy(ctx, enabled.ID, enabled.BinarySHA256, enabled.ConfigEncrypted, enabled.InstalledAt)
 		}
 		return nil
 	}
@@ -352,7 +320,7 @@ func (m *PluginManager) reconcileOnce(ctx context.Context) error {
 		runtime.kill()
 		return err
 	}
-	if !hasEnabledOpenAIBinding(latest.Bindings) || latest.BinarySHA256 != enabled.BinarySHA256 ||
+	if !hasEnabledOpenAIBinding(latest.Bindings) || !latest.InstalledAt.Equal(enabled.InstalledAt) || latest.BinarySHA256 != enabled.BinarySHA256 ||
 		latest.ConfigEncrypted != enabled.ConfigEncrypted || bindingRollout(latest.Bindings) != rollout {
 		runtime.kill()
 		return nil
@@ -361,7 +329,7 @@ func (m *PluginManager) reconcileOnce(ctx context.Context) error {
 		runtime.kill()
 		return nil
 	}
-	if err := m.repo.MarkRuntimeHealthy(ctx, enabled.ID, enabled.BinarySHA256, enabled.ConfigEncrypted); err != nil {
+	if err := m.repo.MarkRuntimeHealthy(ctx, enabled.ID, enabled.BinarySHA256, enabled.ConfigEncrypted, enabled.InstalledAt); err != nil {
 		runtime.kill()
 		if errors.Is(err, ErrPluginStateChanged) {
 			return nil
@@ -439,7 +407,7 @@ func (m *PluginManager) ensureLocalInstallation(ctx context.Context, installatio
 	m.mu.Lock()
 	local := m.localInstallations[installation.ID]
 	m.mu.Unlock()
-	if local != nil && local.BinarySHA256 == installation.BinarySHA256 && local.Version == installation.Version {
+	if local != nil && local.InstalledAt.Equal(installation.InstalledAt) && local.BinarySHA256 == installation.BinarySHA256 && local.Version == installation.Version {
 		if err := verifyLocalPluginBinary(local, m.installer.RootDir()); err == nil {
 			return mergeLocalInstallation(local, installation), nil
 		}
@@ -487,7 +455,7 @@ func (m *PluginManager) cleanupStaleLocalInstallations(installations []*PluginIn
 	stale := make([]*PluginInstallation, 0)
 	for id, local := range m.localInstallations {
 		current := persisted[id]
-		if current == nil || current.BinarySHA256 != local.BinarySHA256 || current.Version != local.Version {
+		if current == nil || !current.InstalledAt.Equal(local.InstalledAt) || current.BinarySHA256 != local.BinarySHA256 || current.Version != local.Version {
 			stale = append(stale, local)
 			delete(m.localInstallations, id)
 		}
@@ -574,14 +542,14 @@ func (m *PluginManager) Enable(ctx context.Context, id int64, acceptUntested boo
 		m.mu.Lock()
 		runtime := m.runtimes[id]
 		m.mu.Unlock()
-		installation.RuntimeHealthy = runtime != nil && !runtime.client.Exited()
+		installation.RuntimeHealthy = runtime != nil && runtime.installation.InstalledAt.Equal(installation.InstalledAt) && !runtime.client.Exited()
 		if installation.RuntimeHealthy {
 			return installation, nil
 		}
 	}
 	compatibility := EvaluatePluginCompatibility(installation.Manifest, m.hostInfo)
 	if !compatibility.Compatible {
-		stateErr := m.repo.UpdateState(ctx, id, PluginStateIncompatible, compatibility.Message, nil, installation.BinarySHA256, installation.State)
+		stateErr := m.repo.UpdateState(ctx, id, PluginStateIncompatible, compatibility.Message, nil, installation.BinarySHA256, installation.State, installation.InstalledAt)
 		return nil, errors.Join(errors.New(compatibility.Message), stateErr)
 	}
 	if !compatibility.Tested && !acceptUntested {
@@ -596,13 +564,13 @@ func (m *PluginManager) Enable(ctx context.Context, id int64, acceptUntested boo
 		installation.Bindings[index].Enabled = true
 		installation.Bindings[index].RolloutPercent = rolloutPercent
 	}
-	if err := m.repo.BeginEnable(ctx, id, installation.BinarySHA256, installation.State); err != nil {
+	if err := m.repo.BeginEnable(ctx, id, installation.BinarySHA256, installation.State, installation.InstalledAt); err != nil {
 		return nil, err
 	}
 	runtime, err := m.prepareRuntime(ctx, installation, true)
 	if err != nil {
 		stateCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		stateErr := m.repo.UpdateState(stateCtx, id, PluginStateError, err.Error(), nil, installation.BinarySHA256, PluginStateStarting)
+		stateErr := m.repo.UpdateState(stateCtx, id, PluginStateError, err.Error(), nil, installation.BinarySHA256, PluginStateStarting, installation.InstalledAt)
 		cancel()
 		if hasEnabledOpenAIBinding(originalBindings) {
 			m.route.Store(&pluginRoute{pluginID: id, rolloutPercent: bindingRollout(originalBindings), unavailable: err.Error()})
@@ -610,13 +578,13 @@ func (m *PluginManager) Enable(ctx context.Context, id int64, acceptUntested boo
 		return nil, errors.Join(err, stateErr)
 	}
 	now := time.Now()
-	if err := m.repo.UpdateBindingsAndState(ctx, id, installation.Bindings, PluginStateEnabled, "", &now, PluginStateStarting, installation.BinarySHA256); err != nil {
+	if err := m.repo.UpdateBindingsAndState(ctx, id, installation.Bindings, PluginStateEnabled, "", &now, PluginStateStarting, installation.BinarySHA256, installation.InstalledAt); err != nil {
 		runtime.kill()
 		if errors.Is(err, ErrPluginStateChanged) {
 			return nil, err
 		}
 		stateCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		stateErr := m.repo.UpdateState(stateCtx, id, PluginStateError, err.Error(), nil, installation.BinarySHA256, PluginStateStarting)
+		stateErr := m.repo.UpdateState(stateCtx, id, PluginStateError, err.Error(), nil, installation.BinarySHA256, PluginStateStarting, installation.InstalledAt)
 		cancel()
 		return nil, errors.Join(err, stateErr)
 	}
@@ -645,7 +613,7 @@ func (m *PluginManager) Disable(ctx context.Context, id int64) (*PluginInstallat
 	for index := range installation.Bindings {
 		installation.Bindings[index].Enabled = false
 	}
-	if err := m.repo.UpdateBindingsAndState(ctx, id, installation.Bindings, PluginStateDisabled, "", nil, "", installation.BinarySHA256); err != nil {
+	if err := m.repo.UpdateBindingsAndState(ctx, id, installation.Bindings, PluginStateDisabled, "", nil, "", installation.BinarySHA256, installation.InstalledAt); err != nil {
 		m.mu.Unlock()
 		return nil, err
 	}
@@ -670,7 +638,7 @@ func (m *PluginManager) Delete(ctx context.Context, id int64) error {
 		m.mu.Unlock()
 		return errors.New("请先停用插件，再执行卸载")
 	}
-	if err := m.repo.Delete(ctx, id, installation.BinarySHA256); err != nil {
+	if err := m.repo.Delete(ctx, id, installation.BinarySHA256, installation.InstalledAt); err != nil {
 		m.mu.Unlock()
 		return err
 	}
@@ -755,7 +723,7 @@ func (m *PluginManager) SaveConfig(ctx context.Context, id int64, raw json.RawMe
 		}
 		return nil, fmt.Errorf("加密插件配置: %w", err)
 	}
-	if err := m.repo.UpdateConfig(ctx, id, encrypted, installation.BinarySHA256); err != nil {
+	if err := m.repo.UpdateConfig(ctx, id, encrypted, installation.BinarySHA256, installation.InstalledAt); err != nil {
 		if !temporary {
 			err = errors.Join(err, m.restoreRuntimeConfig(id, runtime, previousConfig))
 		}

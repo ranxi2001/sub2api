@@ -527,7 +527,10 @@ POST	/api/v1/admin/plugins/:id/enable	secret	admin	route	false	true	-
 GET	/api/v1/admin/plugins/:id/status	secret	admin	none	false	true	-
 POST	/api/v1/admin/plugins/:id/test	secret	admin	route	false	true	-
 POST	/api/v1/admin/plugins/:id/ui-session	secret	admin	none	false	true	-
+GET	/api/v1/admin/plugins/:id/versions	secret	admin	none	false	true	-
+POST	/api/v1/admin/plugins/:id/versions/:version_id/rollback	secret	admin	route	false	true	-
 POST	/api/v1/admin/plugins/upload	secret	admin	route	false	true	-
+POST	/api/v1/admin/plugins/upload/preview	secret	admin	none	false	true	-
 GET	/api/v1/admin/price-catalog	read	admin	none	false	true	-
 POST	/api/v1/admin/price-catalog/apply	write	admin	none	false	true	-
 GET	/api/v1/admin/price-catalog/benchmarks	read	admin	none	false	true	-

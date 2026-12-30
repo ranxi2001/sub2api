@@ -4,6 +4,7 @@ package server_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
@@ -22,6 +23,13 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
+
+func TestPlazaPerformanceMetricsContract(t *testing.T) {
+	window := service.PlazaPerformanceHour{Success: 10, DurationCount: 10, DurationSum: 20000, OutputTokens: 850}
+	body, err := json.Marshal(window.Summary())
+	require.NoError(t, err)
+	require.JSONEq(t, `{"success_rate":100,"avg_ttft_ms":null,"avg_latency_ms":2000,"output_tokens_per_second":42.5}`, string(body))
+}
 
 func TestAPIContracts(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -1216,13 +1224,9 @@ func TestAPIContracts(t *testing.T) {
 					"api_key_multi_group_enabled": true,
  "api_key_group_quality_routing_enabled": false,
  "api_key_group_failover_enabled": false,
-					"model_plaza_enabled": false,
-					"model_plaza_mode": "v1",
-					"model_plaza_performance_enabled": false,
-					"model_plaza_scores_enabled": true,
-					"model_plaza_require_auth": false,
-					"model_plaza_description": "",
-					"model_plaza_usd_to_cny_rate": 7,
+					"model_plaza_enabled": false, "model_plaza_mode": "v1",
+					"model_plaza_performance_enabled": false, "model_plaza_scores_enabled": true,
+					"model_plaza_require_auth": false, "model_plaza_description": "", "model_plaza_usd_to_cny_rate": 7,
 					"model_plaza_currency": {"wallet_currency":"USD","wallet_unit_value":1,"customer_currency":"USD","official_currency":"USD","official_platform_currencies":{},"official_model_currencies":{}},
 					"plugin_management_enabled": false,
 					"support_ticket_enabled": false,
@@ -1662,13 +1666,9 @@ func TestAPIContracts(t *testing.T) {
 					"api_key_multi_group_enabled": true,
  "api_key_group_quality_routing_enabled": false,
  "api_key_group_failover_enabled": false,
-					"model_plaza_enabled": false,
-					"model_plaza_mode": "v1",
-					"model_plaza_performance_enabled": false,
-					"model_plaza_scores_enabled": true,
-					"model_plaza_require_auth": false,
-					"model_plaza_description": "",
-					"model_plaza_usd_to_cny_rate": 7,
+					"model_plaza_enabled": false, "model_plaza_mode": "v1",
+					"model_plaza_performance_enabled": false, "model_plaza_scores_enabled": true,
+					"model_plaza_require_auth": false, "model_plaza_description": "", "model_plaza_usd_to_cny_rate": 7,
 					"model_plaza_currency": {"wallet_currency":"USD","wallet_unit_value":1,"customer_currency":"USD","official_currency":"USD","official_platform_currencies":{},"official_model_currencies":{}},
 					"plugin_management_enabled": false,
 					"support_ticket_enabled": false,

@@ -19,6 +19,8 @@ func parseCatalogSource(rawURL string, body []byte) (catalogCards, map[string]bo
 		cards, ignored, err = parseModelsDev(body)
 	case baseLLMURL:
 		cards, ignored, err = parseBaseLLM(body)
+	case openRouterCatalogURL:
+		cards, ignored, err = parseOpenRouterCatalog(body)
 	default:
 		cards, ignored, err = parseLiteCatalog(body)
 	}

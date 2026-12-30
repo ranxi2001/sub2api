@@ -1,0 +1,71 @@
+{
+  "code": 0,
+  "message": "success",
+  "data": {
+    "manifest": {
+      "schema_version": 1,
+      "id": "com.example.transport",
+      "name": "Example Transport",
+      "version": "1.2.0",
+      "description": "Example package",
+      "author": "Example",
+      "requires": {
+        "sub2api": ">=0.1.170 <0.2.0",
+        "recommended_sub2api_version": "0.1.179",
+        "tested_sub2api_versions": [
+          "0.1.179"
+        ],
+        "plugin_protocol": 1,
+        "transport_api": 1,
+        "ui_bridge": 1
+      },
+      "capabilities": [
+        {
+          "id": "openai.oauth.outbound_transport.v1",
+          "platform": "openai",
+          "account_type": "oauth"
+        }
+      ],
+      "runtimes": {
+        "linux-amd64": {
+          "path": "bin/plugin"
+        },
+        "linux-arm64": {
+          "path": "bin/plugin"
+        },
+        "windows-amd64": {
+          "path": "bin/plugin"
+        },
+        "darwin-arm64": {
+          "path": "bin/plugin"
+        },
+        "darwin-amd64": {
+          "path": "bin/plugin"
+        }
+      },
+      "ui": {
+        "entrypoint": "ui/index.html"
+      },
+      "files": {
+        "bin/plugin": "9a3a45d01531a20e89ac6ae10b0b0beb0492acd7216a368aa062d1a5fecaf9cd",
+        "ui/index.html": "b633a587c652d02386c4f16f8c6f6aab7352d97f16367c3c40576214372dd628"
+      }
+    },
+    "compatibility": {
+      "compatible": true,
+      "tested": true,
+      "status": "compatible",
+      "message": "当前 Sub2API 版本已由插件声明测试",
+      "current_sub2api_version": "0.1.179",
+      "required_sub2api_version": ">=0.1.170 <0.2.0",
+      "recommended_sub2api_version": "0.1.179",
+      "plugin_protocol": 1,
+      "transport_api": 1,
+      "ui_bridge": 1
+    },
+    "signature_status": "unsigned",
+    "artifact_sha256": "3cab5dd136a289bb617fc89c71e504088d0f2cfae73293c53ba4c32d55520e7c",
+    "existing_version": "1.0.0",
+    "conflict": true
+  }
+}

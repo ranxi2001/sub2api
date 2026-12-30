@@ -78,6 +78,14 @@ export interface PluginTestResult {
   status_json?: string
 }
 
+export interface PluginVersion {
+  id: number
+  version: string
+  signature_status: PluginInstallation['signature_status']
+  installed_at: string
+  current: boolean
+}
+
 export interface PluginStatusResult {
   healthy: boolean
   message: string
@@ -93,6 +101,25 @@ export interface PluginUISession {
 
 export async function list(): Promise<PluginInstallation[]> {
   const { data } = await apiClient.get<PluginInstallation[]>('/admin/plugins')
+  return data
+}
+
+export interface PluginPreview {
+  manifest: PluginManifest
+  compatibility: PluginCompatibility
+  signature_status: 'trusted' | 'unsigned'
+  publisher_key_id?: string
+  artifact_sha256: string
+  existing_version?: string
+  conflict: boolean
+}
+
+export async function preview(file: File): Promise<PluginPreview> {
+  const form = new FormData()
+  form.append('plugin', file)
+  const { data } = await apiClient.post<PluginPreview>('/admin/plugins/upload/preview', form, {
+    headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000
+  })
   return data
 }
 
@@ -155,8 +182,23 @@ export async function createUISession(id: number): Promise<PluginUISession> {
   return data
 }
 
+export async function listVersions(id: number): Promise<PluginVersion[]> {
+  const { data } = await apiClient.get<PluginVersion[]>(`/admin/plugins/${id}/versions`)
+  return data
+}
+
+export async function rollbackVersion(id: number, versionId: number): Promise<PluginInstallation> {
+  const { data } = await apiClient.post<PluginInstallation>(
+    `/admin/plugins/${id}/versions/${versionId}/rollback`,
+    undefined,
+    { timeout: 120000 }
+  )
+  return data
+}
+
 export default {
   list,
+  preview,
   upload,
   enable,
   disable,
@@ -165,5 +207,7 @@ export default {
   saveConfig,
   test,
   status,
-  createUISession
+  createUISession,
+  listVersions,
+  rollbackVersion
 }

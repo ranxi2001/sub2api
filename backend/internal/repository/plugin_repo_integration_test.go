@@ -40,12 +40,12 @@ func TestPluginRepositoryLifecycleIsAtomicAndOptimistic(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, first.ArtifactData, artifact)
 
-	require.NoError(t, repo.BeginEnable(ctx, installed.ID, first.BinarySHA256, service.PluginStateDisabled))
+	require.NoError(t, repo.BeginEnable(ctx, installed.ID, first.BinarySHA256, service.PluginStateDisabled, installed.InstalledAt))
 	bindings[0].Enabled = true
 	now := time.Now()
 	require.NoError(t, repo.UpdateBindingsAndState(
 		ctx, installed.ID, bindings, service.PluginStateEnabled, "", &now,
-		service.PluginStateStarting, first.BinarySHA256,
+		service.PluginStateStarting, first.BinarySHA256, installed.InstalledAt,
 	))
 
 	second := *first
@@ -58,13 +58,13 @@ func TestPluginRepositoryLifecycleIsAtomicAndOptimistic(t *testing.T) {
 
 	bindings[0].Enabled = false
 	require.NoError(t, repo.UpdateBindingsAndState(
-		ctx, installed.ID, bindings, service.PluginStateDisabled, "", nil, "", first.BinarySHA256,
+		ctx, installed.ID, bindings, service.PluginStateDisabled, "", nil, "", first.BinarySHA256, installed.InstalledAt,
 	))
 	replaced, err := repo.Install(ctx, &second, bindings)
 	require.NoError(t, err)
 	require.Equal(t, installed.ID, replaced.ID)
 
-	err = repo.Delete(ctx, replaced.ID, first.BinarySHA256)
+	err = repo.Delete(ctx, replaced.ID, first.BinarySHA256, installed.InstalledAt)
 	require.True(t, errors.Is(err, service.ErrPluginStateChanged))
-	require.NoError(t, repo.Delete(ctx, replaced.ID, second.BinarySHA256))
+	require.NoError(t, repo.Delete(ctx, replaced.ID, second.BinarySHA256, replaced.InstalledAt))
 }

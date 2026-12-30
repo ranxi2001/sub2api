@@ -38,6 +38,7 @@ describe('Model Plaza performance', () => {
       params: { group_id: 3, model: undefined, platform: undefined }
     }))
     expect(w.findAll('[data-hour]')).toHaveLength(24)
+    expect(w.find('[data-metric="output_tokens_per_second"]').exists()).toBe(false)
     expect(w.get('[data-hour="3"]').attributes('aria-label')).toContain('成功率 无样本')
     expect(w.get('[data-hour="5"]').attributes('aria-label')).toContain('成功率 0%')
     expect(w.get('path').attributes('d').match(/M/g)).toHaveLength(4)
@@ -55,6 +56,16 @@ describe('Model Plaza performance', () => {
     await w.get('[data-hour="5"]').trigger('touchmove', { touches: [{ clientX: 144 }] })
     expect(w.get('[data-hour="12"]').attributes('tabindex')).toBe('0')
     expect(get).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the API throughput series only for measured data and leaves bucket gaps', async () => {
+    get.mockResolvedValue(result({ ...sample, output_tokens_per_second: 46.38 }))
+    const w = render()
+    await flushPromises()
+    await w.get('[data-metric="output_tokens_per_second"]').trigger('click')
+    expect(w.text()).toContain('46.4 tok/s')
+    expect(w.get('[data-hour="3"]').attributes('aria-label')).toContain('输出吞吐 无样本')
+    expect(w.get('path').attributes('d').match(/M/g)).toHaveLength(4)
   })
 
   it('cancels stale queries and sends exact platform and model only in model scope', async () => {

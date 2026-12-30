@@ -33,6 +33,7 @@ type catalogCard struct {
 	OverrideOutput bool   `json:"override_output,omitempty"`
 	OverrideRead   bool   `json:"override_read,omitempty"`
 	Managed        bool   `json:"managed,omitempty"`
+	ExactModel     bool   `json:"exact_model,omitempty"`
 }
 
 func snapshotCard(p *LiteLLMModelPricing) catalogCard {
@@ -48,6 +49,7 @@ func snapshotCard(p *LiteLLMModelPricing) catalogCard {
 	}
 	c.operatorRule, c.operatorProfile = nil, nil
 	c.catalogSource = ""
+	c.ExactModel, c.exactModelPrice = p.exactModelPrice, false
 	c.managedTokenRates = false
 	c.domesticLedgerModel = ""
 	c.priceOverrides = tokenPriceOverrides{}
@@ -58,6 +60,7 @@ func snapshotCard(p *LiteLLMModelPricing) catalogCard {
 func (c catalogCard) price() *LiteLLMModelPricing {
 	p := c.LiteLLMModelPricing
 	p.catalogSource = c.Source
+	p.exactModelPrice = c.ExactModel
 	// A remote catalog can supply prices, never executable rules or presentation metadata.
 	if c.Source == "manual" {
 		p.operatorProfile = c.Profile
@@ -305,7 +308,7 @@ func (s *PricingService) catalogURL(raw string) (string, error) {
 		return "", invalidCatalog("Use a public HTTPS price file without credentials or query parameters.")
 	}
 	hosts := slices.Clone(s.cfg.Security.URLAllowlist.PricingHosts)
-	if raw == modelsDevURL || raw == baseLLMURL {
+	if raw == modelsDevURL || raw == baseLLMURL || raw == openRouterCatalogURL {
 		hosts = append(hosts, u.Hostname())
 	}
 	if configured, err := url.Parse(s.cfg.Pricing.RemoteURL); err == nil && raw == s.cfg.Pricing.RemoteURL {
@@ -375,7 +378,7 @@ func (s *PricingService) CheckPriceCatalog(ctx context.Context, revision, actor 
 				}
 			}
 			for name := range ignored {
-				if old, ok := st.Active.Synced[name]; ok {
+				if old, ok := st.Active.Synced[name]; ok && u != openRouterCatalogURL {
 					cards[name] = old
 				}
 			}
@@ -573,6 +576,9 @@ func (st *catalogState) changes() []catalogChange {
 	for n, next := range st.Pending {
 		before, ok := current[n]
 		_, manual := st.Manual[n]
+		if st.URL == openRouterCatalogURL && manual {
+			continue
+		}
 		kind := "changed"
 		if !ok {
 			kind = "added"
@@ -583,7 +589,8 @@ func (st *catalogState) changes() []catalogChange {
 		out = append(out, catalogChange{Model: n, Kind: kind, Conflict: manual, Before: optionalCard(before, ok), After: &next})
 	}
 	for n := range st.Active.Synced {
-		if _, ok := st.Pending[n]; ok {
+		// OpenRouter is a supplemental feed and has no authority to withdraw prices.
+		if _, ok := st.Pending[n]; ok || st.URL == openRouterCatalogURL {
 			continue
 		}
 		_, manual := st.Manual[n]

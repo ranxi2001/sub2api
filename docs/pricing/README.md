@@ -10,6 +10,8 @@
 
 自定义源须使用公开 HTTPS、配置在 `security.url_allowlist.pricing_hosts` 的域名和无鉴权的最终文件地址。默认支持 raw.githubusercontent.com。来源请求限制为 32 MiB。models.dev 预设读取可表示的标准 Token 价，转售模型使用提供商前缀。BaseLLM 预设读取标准 Token 公式及缓存写入时长。暂无法表示的复杂公式/分档条目标记为跳过，保留此前已采用的该模型价卡。两种预设的系数单位均为每百万 Token 的 USD；适用其他记账单位的站点应核对差异或维护自有源。例外：已收录进国模人民币基准（见 [国模默认价卡](../domestic-default-pricing.md)）的精确模型 ID，从任一来源解析时都以基准的人民币数值替换来源里的折美元数字，预览、核对报价与应用后的同步层一致；带供应商前缀的转售条目不替换，手动价仍可覆盖。
 
+「OpenRouter 公开模型价卡」从固定的公开 Models API 获取报价，无需 API Key。它保留完整的 `提供者/模型` ID 和原始美元 Token 单价，报价仅可用于该完整 ID。输入和输出价格必须明确给出。缓存读取或写入有明确定价时使用该价格，否则以输入单价计入相应的缓存用量。带额外费用、条件费率或动态路由的模型会跳过。检查只生成候选，选中并确认后才应用。选择该来源时，原有手动价卡、国模人民币基准及来源未提供的已采用价卡继续生效。参考报价按完整 ID 比对。[OpenRouter Models API 价格字段说明](https://openrouter.ai/docs/guides/overview/models#pricing-object)
+
 新模型源首批价格核对于 2026-12-19，每百万 Token 如下。
 
 | 模型 | 输入 | 缓存读取 | 输出 | 来源 |

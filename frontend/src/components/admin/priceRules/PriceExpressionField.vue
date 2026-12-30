@@ -5,6 +5,7 @@
       <button type="button" class="link" @click="expression = 'choose(hour<8,base*0.5,base)'">{{ t('priceCatalog.peakTemplate') }}</button>
       <button v-for="sample in samples" :key="sample.name" type="button" class="link" :data-testid="'expression-' + sample.name" @click="expression = sample.text">{{ r('samples.' + sample.name) }}</button>
     </div>
+    <NewApiExpressionImport v-model="expression" :timezone="timezone" :currency="currency" />
     <textarea
       id="price-expression" ref="field" v-model="expression" data-testid="tariff-expression" class="input w-full font-mono text-xs leading-5" :class="{ '!border-red-400': problem }"
       :rows="Math.min(16, Math.max(4, expression.split('\n').length + 1))" spellcheck="false" maxlength="8192" :aria-invalid="!!problem"
@@ -32,10 +33,11 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import NewApiExpressionImport from './NewApiExpressionImport.vue'
 import type { ExpressionProblem } from './priceErrors'
 
 const expression = defineModel<string>({ required: true })
-const props = defineProps<{ problem: ExpressionProblem | null }>()
+const props = defineProps<{ problem: ExpressionProblem | null; timezone: string; currency: string }>()
 const { t } = useI18n()
 const r = (key: string) => t('priceCatalog.rules.' + key)
 const field = ref<HTMLTextAreaElement>()

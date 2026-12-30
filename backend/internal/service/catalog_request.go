@@ -204,8 +204,9 @@ func PricingRequestFrom(ctx context.Context) *PricingRequest { return pricingReq
 // PricingTask is what price rules know of an asynchronous task: the request
 // that created it, and when.
 type PricingTask struct {
-	Request   *PricingRequest
-	CreatedAt time.Time
+	Request        *PricingRequest
+	CreatedAt      time.Time
+	customAPIPrice *customAPITaskPrice
 }
 
 // WithPricingTask settles a task by the request that created it. The poll that
