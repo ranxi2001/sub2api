@@ -19,7 +19,7 @@
       <div
         class="flex min-w-0 items-center gap-2 pt-3 text-xs font-medium text-gray-500 dark:text-dark-300 sm:pt-0 sm:text-sm"
       >
-        <PlazaModelIcon :platform="entry.platform" :vendor="entry.vendor" :icon="profile?.icon" :class="platformTextClass(entry.platform)" />
+        <PlazaModelIcon :platform="entry.platform" :vendor="entry.vendor" :icon="profile?.icon" />
         <span class="truncate">{{ entry.vendor || platformLabel(entry.platform) }}</span>
         <span aria-hidden="true" class="text-gray-400">·</span>
         <span class="shrink-0">{{ t('modelPlaza.catalog.offers', { count: entry.offers.length }) }}</span>
@@ -28,10 +28,6 @@
         </button>
       </div>
     </div>
-    <PlazaFactsLine
-      v-if="active === 'prices'" class="shrink-0 border-b px-4 py-3 sm:px-6 dark:border-dark-700"
-      :facts="entry.facts" :measured="offers[0]?.model.stats" :show-scores="!!scoreSource"
-    />
     <div v-if="profile && (profile.description || profile.tags?.length || profile.endpoints?.length || profile.display_name || profile.status === 'preview')" class="max-h-[24dvh] shrink-0 space-y-2 overflow-y-auto border-b px-4 py-3 text-sm dark:border-dark-700 sm:px-6">
       <div v-if="profile.display_name || profile.status === 'preview'" class="flex flex-wrap items-center gap-2">
         <code v-if="profile.display_name" class="text-xs text-gray-500 dark:text-dark-300">{{ entry.name }}</code>
@@ -54,21 +50,31 @@
       <PlazaPriceComparison
         v-if="tab === 'prices' && visited.has(tab)"
         :offers="offers" :price-display="priceDisplay" :token-unit="tokenUnit"
-      />
+      >
+        <PlazaBenchmarks v-if="scoreSource" layout="detail" :facts="entry.facts" :source="scoreSource" />
+        <div v-if="featured.model.stats" class="mt-3 flex flex-wrap items-center gap-x-2 text-xs">
+          <strong>{{ featured.group.name }}</strong>
+          <PlazaFactsLine :measured="featured.model.stats" />
+        </div>
+      </PlazaPriceComparison>
       <PlazaScrollArea v-else-if="visited.has(tab)" :label="label(tab)" :content-class="tab === 'status' ? 'space-y-4 py-4' : 'py-5'">
         <template v-if="tab === 'facts'">
-          <div class="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-primary-50 px-4 py-3 text-sm dark:bg-primary-400/10" data-facts-price>
-            <button type="button" class="font-semibold text-primary-700 hover:underline dark:text-primary-200" @click="select('prices')">
-              {{ t('modelPlaza.catalog.modelPrices') }} →
-            </button>
-            <template v-if="preview.length">
-              <span class="text-xs">{{ offers[0].group.name }} · {{ t('modelPlaza.catalog.tokenUnit', { unit: tokenUnit }) }}</span>
-              <span v-for="price in preview" :key="price.label" class="flex items-baseline gap-2 tabular-nums">
-                {{ t(price.label) }} <PlazaPriceLines :price="price" />
-              </span>
-            </template>
-            <span v-else class="text-xs">{{ t('modelPlaza.catalog.offers', { count: offers.length }) }}</span>
-          </div>
+          <section class="mb-5 rounded-xl border border-primary-200 bg-primary-50/50 px-4 py-3 dark:border-primary-400/25 dark:bg-primary-400/10" data-facts-price>
+            <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <h3 class="font-semibold">{{ featured.group.name }} <span class="text-xs font-normal">{{ unit }}</span></h3>
+              <button type="button" class="font-medium text-primary-700 hover:underline dark:text-primary-200" @click="select('prices')">
+                {{ t('modelPlaza.catalog.modelPrices') }} →
+              </button>
+            </div>
+            <dl v-if="preview.length" class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div v-for="price in preview" :key="price.label">
+                <dt class="text-xs text-gray-600 dark:text-dark-200">{{ t(price.label) }}</dt>
+                <dd class="mt-1 text-lg"><PlazaPriceLines :price="price" /></dd>
+              </div>
+            </dl>
+            <p v-else class="mt-2 text-sm">{{ t(complex ? 'modelPlaza.facts.conditionalPrice' : 'modelPlaza.detail.noPricing') }}</p>
+            <PlazaFactsLine class="mt-2" :measured="featured.model.stats" />
+          </section>
           <PlazaModelFacts :entry="entry" :source="scoreSource" />
         </template>
         <PlazaModelUsage v-else-if="tab === 'usage'" :offers="offers" :image-output="entry.facts?.output?.includes('image')" />
@@ -87,13 +93,14 @@
 import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
+import PlazaBenchmarks from './PlazaBenchmarks.vue'
 import PlazaFactsLine from './PlazaFactsLine.vue'
 import PlazaModelIcon from './PlazaModelIcon.vue'
-import { platformLabel, platformTextClass } from '@/utils/platformColors'
+import { platformLabel } from '@/utils/platformColors'
 import type { ModelScoreSource } from '@/api/modelPlaza'
 import type { PlazaPriceDisplay } from '@/utils/plazaCurrency'
 import PlazaPriceLines from './PlazaPriceLines.vue'
-import { offerMode, summarizeOffer, tokenIntervals, type CatalogEntry } from './plazaCatalog'
+import { billingLabel, offerMode, summarizeOffer, type CatalogEntry } from './plazaCatalog'
 import PlazaScrollArea from './PlazaScrollArea.vue'
 import PlazaPriceComparison from './PlazaPriceComparison.vue'
 import PlazaGroupSection from './PlazaGroupSection.vue'
@@ -134,14 +141,20 @@ const offers = computed(() => {
   return [...list].sort((a, b) => Number(b.group.id === props.initialGroup) - Number(a.group.id === props.initialGroup))
 })
 
-// Tiered and time-dependent quotes need the full comparison controls.
-const preview = computed(() => {
-  const first = offers.value[0]
-  if (!first || offerMode(first) !== 'token' || first.model.time_pricing || first.model.price_rules ||
-    tokenIntervals(first.model).length) return []
-  return summarizeOffer(first, props.tokenUnit === '1K' ? 1000 : 1000000, props.priceDisplay)
-    .filter(price => price.lines.length)
+// Match the card's first quoted group. Never present a conditional rate as a flat price.
+const scale = computed(() => props.tokenUnit === '1K' ? 1000 : 1000000)
+const featured = computed(() => offers.value.find(item =>
+  summarizeOffer(item, scale.value, props.priceDisplay).length) ?? offers.value[0])
+const complex = computed(() => {
+  const { model } = featured.value
+  return !!(model.time_pricing?.periods?.length || model.price_rules || model.pricing?.intervals?.length ||
+    model.tariff_mode === 'expression' || model.pricing?.image_minimum_charge)
 })
+const unit = computed(() => offerMode(featured.value) === 'token'
+  ? t('modelPlaza.catalog.tokenUnit', { unit: props.tokenUnit })
+  : t(billingLabel(offerMode(featured.value), featured.value.model)))
+const preview = computed(() => complex.value ? [] :
+  summarizeOffer(featured.value, scale.value, props.priceDisplay).filter(price => price.lines.length))
 
 watch(() => props.performanceEnabled, enabled => { if (!enabled) visited.value.delete('status') })
 
