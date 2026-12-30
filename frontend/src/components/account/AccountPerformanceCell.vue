@@ -1,7 +1,7 @@
 <template>
-  <div class="min-w-[300px] text-xs" :title="t('accountPerformance.semantics', { minutes: windowMinutes })">
-    <div v-for="line in lines" :key="line.key" :data-metric="line.key" class="flex justify-between gap-3 py-0.5">
-      <span class="inline-flex items-center text-gray-500 dark:text-gray-400">
+  <div class="sm:min-w-[300px] max-sm:whitespace-normal max-sm:[overflow-wrap:anywhere] text-xs" :title="t('accountPerformance.semantics', { minutes: windowMinutes })">
+    <div v-for="line in lines" :key="line.key" :data-metric="line.key" class="flex justify-between sm:gap-3 max-sm:flex-col max-sm:items-end py-0.5">
+      <span class="inline-flex items-center max-sm:flex-wrap max-sm:justify-end text-gray-500 dark:text-gray-400">
         {{ line.label }}
         <template v-if="line.key === 'cache'">
           <NewFeatureBadge v-if="noticeUserId != null" :notice-id="NEW_FEATURE_NOTICES.accountPerformanceDistribution" :user-id="noticeUserId" compact />
@@ -19,10 +19,10 @@
           </HelpTooltip>
         </template>
       </span>
-      <span v-if="'parts' in line && line.parts" class="whitespace-nowrap font-mono tabular-nums">
+      <span v-if="'parts' in line && line.parts" class="sm:whitespace-nowrap font-mono tabular-nums">
         <span :class="line.parts[0].color">{{ line.parts[0].text }}</span><span :class="uncollectedClass"> / </span><span :class="line.parts[1].color">{{ line.parts[1].text }}</span>
       </span>
-      <span v-else class="whitespace-nowrap font-mono tabular-nums" :class="unavailable ? uncollectedClass : line.color">{{ metricValue(line.key, line.value) }}</span>
+      <span v-else class="sm:whitespace-nowrap font-mono tabular-nums" :class="unavailable ? uncollectedClass : line.color">{{ metricValue(line.key, line.value) }}</span>
     </div>
     <span v-if="!unavailable && metrics?.statistics_updated_at" data-testid="performance-snapshot" class="block text-gray-500" :title="metrics.statistics_updated_at">
       {{ t(metrics.statistics_status === 'stale' ? 'accountPerformance.snapshotRefreshing' : 'accountPerformance.snapshotTime', { time: snapshotTime }) }}
