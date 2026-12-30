@@ -37,6 +37,7 @@ type CustomAPITask struct {
 type CustomAPITaskData struct {
 	Parts          map[string]string     `json:"parts,omitempty"`
 	Meter          CustomAPIMeter        `json:"meter"`
+	UsageSnapshot  *CustomAPIUsage       `json:"usage_snapshot,omitempty"`
 	Result         string                `json:"result,omitempty"`
 	OriginalModel  string                `json:"original_model,omitempty"`
 	Endpoint       string                `json:"endpoint,omitempty"`
@@ -134,7 +135,7 @@ func (s *CustomUpstreamService) ObserveTask(ctx context.Context, api *CustomAPIR
 	state, message := CustomTaskFailed, firstNonEmpty(reading.Error, reading.Status)
 	if reading.State == CustomTaskSucceeded {
 		state, message = CustomTaskSucceeded, ""
-		if data.Meter = api.Measure(data.Meter, answer); !data.Meter.Measured() {
+		if data.Meter = api.MeasureSnapshot(data.UsageSnapshot, data.Meter, answer); !data.Meter.Measured() {
 			state, message = CustomTaskUnpriced, "The answer has no usage at the configured fields."
 		}
 	}

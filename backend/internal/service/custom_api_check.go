@@ -83,7 +83,7 @@ func (s *OpenAIGatewayService) CheckCustomAPI(ctx context.Context, config *Custo
 	}
 	path, _, _ := strings.Cut(firstNonEmpty(strings.TrimSpace(in.Path), api.submit.path), "?")
 	match := api.Match(api.submit.Method, path, api.submit.fixed, in.Request)
-	out := &CustomAPICheckResult{Meter: api.Expect(in.Request), Parts: in.Parts}
+	out := &CustomAPICheckResult{Parts: in.Parts}
 	answer := []byte(in.Response)
 	if len(answer) > 0 {
 		if match == nil {
@@ -135,6 +135,8 @@ func (s *OpenAIGatewayService) CheckCustomAPI(ctx context.Context, config *Custo
 		}
 		out.Answer = shortCustomAnswer(answer)
 	}
+	api = api.WithUsage(api.UsageForModel(out.Model))
+	out.Meter = api.Expect(in.Request)
 	if events := strings.HasPrefix(strings.TrimSpace(string(answer[:min(len(answer), 64)])), "data:"); events {
 		out.State = CustomTaskSucceeded
 		for line := range strings.Lines(string(answer)) {

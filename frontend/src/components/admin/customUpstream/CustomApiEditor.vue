@@ -161,6 +161,10 @@
             <FieldPath v-bind="fieldProps('cached_path')" v-model="draft.usage.cached_path" placeholder="usage.cached_tokens" :hint="e('cachedHint')" />
           </div>
           <p class="hint">{{ e('priceHint') }}</p>
+          <div>
+            <span class="flex items-center gap-2">{{ e('usageProfiles') }} <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.customUsageProfiles" :user-id="auth.user?.id" /></span>
+            <CustomUsageProfiles v-model="draft.usage_profiles" class="mt-2" />
+          </div>
         </section>
       </form>
 
@@ -183,9 +187,13 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { CustomApi } from '@/api/admin/customUpstream'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useAuthStore } from '@/stores/auth'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import CustomApiTrial from './CustomApiTrial.vue'
+import CustomUsageProfiles from './CustomUsageProfiles.vue'
 import FieldPath from './FieldPath.vue'
 import type { FieldUse } from './SampleBox.vue'
 import { apiExamples, type ApiExample, type ApiExampleName } from './customApiExamples'
@@ -207,6 +215,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ save: [api: CustomApi]; close: [] }>()
 const { t } = useI18n()
+const auth = useAuthStore()
 const e = (key: string) => t('customUpstream.editor.' + key)
 
 const start = toApiDraft(props.existing ?? props.copy)

@@ -187,6 +187,8 @@ func (h *OpenAIGatewayHandler) submitCustomAPI(c *gin.Context, reqLog *zap.Logge
 		refuse(err)
 		return
 	}
+	usage := api.UsageForModel(model)
+	api = api.WithUsage(usage)
 	expected := api.Expect(clientBody)
 	inflightDone, err := reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription,
 		service.InflightEstimateRequest{Model: model, BodyBytes: len(clientBody), Custom: &expected})
@@ -205,7 +207,7 @@ func (h *OpenAIGatewayHandler) submitCustomAPI(c *gin.Context, reqLog *zap.Logge
 		API: api.ID, UserID: subject.UserID, APIKeyID: apiKey.ID, GroupID: apiKey.GroupID,
 		Model: model, State: service.CustomTaskRunning, CreatedAt: started,
 		Data: service.CustomAPITaskData{
-			Meter: expected, OriginalModel: originalModel,
+			Meter: expected, UsageSnapshot: &usage, OriginalModel: originalModel,
 			Endpoint: GetInboundEndpoint(c), Upstream: api.Submit.Path, UserAgent: c.GetHeader("User-Agent"), IP: ip.GetClientIP(c),
 			SessionID: service.ExtractClientSessionID(c), Request: service.PricingRequestFrom(ctx), AgentPricing: apiKey.AgentPricing,
 			FundingLeaseID: service.TeamRequestFromContext(ctx).LeaseID(), QuotaPlatform: quotaPlatform,

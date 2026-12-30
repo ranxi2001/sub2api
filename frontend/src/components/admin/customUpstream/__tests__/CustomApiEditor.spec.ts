@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({ read: vi.fn(), test: vi.fn() }))
 const accounts = vi.hoisted(() => ({ list: vi.fn() }))
 vi.mock('@/api/admin/customUpstream', () => ({ customUpstreamAPI: api }))
 vi.mock('@/api/admin/accounts', () => accounts)
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 } }) }))
 enableAutoUnmount(afterEach)
 
 const seedance = apiExamples.seedance.api as unknown as CustomApi
@@ -19,7 +20,7 @@ function open(props: Partial<InstanceType<typeof CustomApiEditor>['$props']> = {
     global: {
       plugins: [englishTexts()],
       stubs: {
-        BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' }, Icon: true, RouterLink: { template: '<a><slot /></a>' },
+        NewFeatureBadge: true, BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' }, Icon: true, RouterLink: { template: '<a><slot /></a>' },
         ConfirmDialog: { props: ['show'], template: '<div v-if="show" data-testid="confirm" />' }
       }
     }
@@ -49,6 +50,38 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers() })
 
 describe('CustomApiEditor', () => {
+  it('builds and removes usage profiles without JSON', async () => {
+    const { get, wrapper } = open({ existing: seedance })
+    await get('profile-add').trigger('click')
+    await get('profile-models-0').setValue('video-a, video-b')
+    await get('profile-kind-0').setValue('units')
+    await get('profile-response_path-0').setValue('duration_ms')
+    await get('profile-divide-0').setValue('1000')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({ usage_profiles: [{ models: ['video-a', 'video-b'], usage: { kind: 'units', response_path: 'duration_ms', divide: 1000 } }] })
+    await get('profile-kind-0').setValue('tokens')
+    await get('profile-output_path-0').setValue('usage.output')
+    expect(get('profile-output_path-0').element).toHaveProperty('value', 'usage.output')
+    await get('profile-remove-0').trigger('click')
+    expect(wrapper.find('[data-testid="usage-profile-0"]').exists()).toBe(false)
+  })
+
+  it('preserves existing advanced fields when editing models', async () => {
+    const usage = { kind: 'units' as const, unit: 'second' as const, response_path: 'ms', divide: 1000, request_path: 'seconds', request_divide: 2, default: 3 }
+    const { get, wrapper } = open({ existing: { ...seedance, usage_profiles: [{ models: ['old'], usage }] } })
+    await get('profile-models-0').setValue('new')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({ usage_profiles: [{ models: ['new'], usage }] })
+  })
+
+  it('saves model-specific usage profiles', async () => {
+    const { get, wrapper } = open({ existing: seedance })
+    const profiles = [{ models: ['video-a'], usage: { kind: 'units', response_path: 'ms', divide: 1000, unit: 'second' } }]
+    await get('usage-profiles').setValue(JSON.stringify(profiles))
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({ usage_profiles: profiles })
+  })
+
   it('describes an unknown interface from its own answers', async () => {
     const { wrapper, get, value, sample } = open({ taken: ['kling'] })
     await get('api-name').setValue('Kling')
