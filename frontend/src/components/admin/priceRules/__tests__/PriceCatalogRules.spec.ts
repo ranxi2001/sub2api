@@ -12,6 +12,7 @@ import PriceCatalogView from '@/views/admin/PriceCatalogView.vue'
 
 const api = vi.hoisted(() => ({ get: vi.fn(), quote: vi.fn() }))
 vi.mock('@/api/admin/priceCatalog', () => ({ priceCatalogAPI: api }))
+vi.mock('@/api/admin/settlementSettings', () => ({ settlementSettingsAPI: { get: async () => ({ currency: 'USD', usdToCnyRate: 0 }) } }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<div><slot /></div>' } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 } }) }))
 

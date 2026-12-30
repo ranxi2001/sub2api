@@ -11,6 +11,7 @@ export const NEW_FEATURE_NOTICES = {
   qqbotWebSearch: 'qqbot-web-search-v1',
   webChat: 'web-chat-workbench-v1',
   upstreamRoutes: 'upstream-api-format-routes-20261226',
+
   supplierPortal: 'supplier-portal-20261225',
   supplierRateCatalog: 'supplier-standard-rate-catalog-20261227',
   openRouterPriceSource: 'openrouter-price-source-v1',
@@ -36,6 +37,7 @@ export const NEW_FEATURE_NOTICES = {
   codexVideoReadBridge: 'codex-video-read-bridge-v1',
   codexVideoReadAudio: 'codex-video-read-audio-v1',
   codexVideoAutoAudio: 'codex-video-auto-audio-v1',
+
   usageDiscountPreview: 'usage-discount-preview-20261214',
  companyCollaboration: 'company-teams-subsites-20261211',
   subsiteConsole: 'subsite-console-v2-20261225',
@@ -241,9 +243,12 @@ export const NEW_FEATURE_NOTICES = {
   openaiAutoResetWindows: 'openai-auto-reset-windows-v1',
   providerSharedConcurrency: 'provider-shared-concurrency-v1',
   globalPriceCatalog: 'global-model-price-catalog-v1',
+  pricingWorkbench: 'model-pricing-workbench-v1',
+  billingSettlement: 'billing-settlement-currency-v1',
   benchmarkSync: 'model-benchmarks-sync-v1',
   catalogProfiles: 'catalog-model-profiles-tariffs-v1',
   priceRules: 'catalog-price-rules-v1',
+  pricingModelEditor: 'pricing-model-editor-v1',
   newApiExpressionImport: 'catalog-new-api-expression-import-v1',
   customUpstream: 'custom-upstream-interfaces-rewrites-v1',
   catfkRecharge: 'native-catfk-recharge-v1',
