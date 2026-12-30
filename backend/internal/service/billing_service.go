@@ -2847,7 +2847,7 @@ func (s *BillingService) calculateDeepseekToolCost(ctx context.Context, resolver
 // groupPrice: 分组配置的单次价格（nil 表示使用默认价 0.01；0 表示免费）
 // rateMultiplier: 分组费率倍数
 func (s *BillingService) CalculateWebSearchCost(callCount int, groupPrice *float64, rateMultiplier float64) *CostBreakdown {
-	return s.calculateWebSearchCost(nil, callCount, groupPrice, rateMultiplier)
+	return s.calculateWebSearchCost(context.Background(), callCount, groupPrice, rateMultiplier)
 }
 
 func (s *BillingService) calculateWebSearchCost(ctx context.Context, callCount int, groupPrice *float64, rateMultiplier float64) *CostBreakdown {
@@ -2874,7 +2874,7 @@ func (s *BillingService) calculateWebSearchCost(ctx context.Context, callCount i
 // CalculateSearchCost bills search/tool invocations (e.g. web_search) per 1k calls.
 // groupPricePer1k: nil → defaultSearchPricePer1k; explicit 0 → free; >0 → that rate.
 func (s *BillingService) CalculateSearchCost(numCalls int, groupPricePer1k *float64, rateMultiplier float64) *CostBreakdown {
-	return s.calculateSearchCost(nil, numCalls, groupPricePer1k, rateMultiplier)
+	return s.calculateSearchCost(context.Background(), numCalls, groupPricePer1k, rateMultiplier)
 }
 
 func (s *BillingService) calculateSearchCost(ctx context.Context, numCalls int, groupPricePer1k *float64, rateMultiplier float64) *CostBreakdown {
@@ -2912,7 +2912,7 @@ type audioPriceConfig struct {
 // CalculateAudioCost supports realtime (per min), tts (per M chars), stt (per hr).
 // Missing group prices use defaults; explicit 0 means free for that mode.
 func (s *BillingService) CalculateAudioCost(mode string, durationOrUnits float64, groupConfig *audioPriceConfig, rateMultiplier float64) *CostBreakdown {
-	return s.calculateAudioCost(nil, mode, durationOrUnits, groupConfig, rateMultiplier)
+	return s.calculateAudioCost(context.Background(), mode, durationOrUnits, groupConfig, rateMultiplier)
 }
 
 func (s *BillingService) calculateAudioCost(ctx context.Context, mode string, durationOrUnits float64, groupConfig *audioPriceConfig, rateMultiplier float64) *CostBreakdown {
@@ -2960,7 +2960,7 @@ func (s *BillingService) calculateAudioCost(ctx context.Context, mode string, du
 // groupConfig: 分组配置的价格（可能为 nil，表示使用默认值）
 // rateMultiplier: 费率倍数
 func (s *BillingService) CalculateImageCost(model string, imageSize string, imageCount int, groupConfig *ImagePriceConfig, rateMultiplier float64) *CostBreakdown {
-	return s.calculateImageUnitCost(nil, model, imageSize, imageCount, groupConfig, rateMultiplier)
+	return s.calculateImageUnitCost(context.Background(), model, imageSize, imageCount, groupConfig, rateMultiplier)
 }
 
 func (s *BillingService) calculateImageUnitCost(ctx context.Context, model string, imageSize string, imageCount int, groupConfig *ImagePriceConfig, rateMultiplier float64) *CostBreakdown {
@@ -2996,7 +2996,7 @@ func (s *BillingService) calculateImageUnitCost(ctx context.Context, model strin
 // groupConfig: 分组配置的每秒价格（可能为 nil，表示使用默认值）
 // rateMultiplier: 费率倍数
 func (s *BillingService) CalculateVideoCost(model string, resolution string, videoCount int, durationSeconds int, groupConfig *VideoPriceConfig, rateMultiplier float64) *CostBreakdown {
-	return s.calculateVideoCost(nil, model, resolution, videoCount, NormalizeVideoBillingDurationSecondsOrDefault(durationSeconds), groupConfig, rateMultiplier)
+	return s.calculateVideoCost(context.Background(), model, resolution, videoCount, NormalizeVideoBillingDurationSecondsOrDefault(durationSeconds), groupConfig, rateMultiplier)
 }
 
 func (s *BillingService) calculateVideoCost(ctx context.Context, model string, resolution string, videoCount int, durationSeconds int, groupConfig *VideoPriceConfig, rateMultiplier float64) *CostBreakdown {

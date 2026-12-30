@@ -83,10 +83,11 @@ func (s *ModelPlazaService) plazaVideoDefault(ctx context.Context, g *Group, key
 			model := xai.CanonicalImagineVideoModel(key.name)
 			cfg := g.VideoPriceConfig()
 			return plazaMediaPrice(BillingModeVideo, []string{VideoBillingResolution480P, VideoBillingResolution720P, VideoBillingResolution1080P}, func(label string) float64 {
-				if ctx != nil {
-					return s.billingService.getSettledVideoUnitPrice(ctx, model, label, cfg)
+				// Without a group, this is the original vendor price, not a wallet quote.
+				if g == nil {
+					return s.billingService.getVideoUnitPrice(model, label, nil)
 				}
-				return s.billingService.getVideoUnitPrice(model, label, cfg)
+				return s.billingService.getSettledVideoUnitPrice(ctx, model, label, cfg)
 			})
 		}
 	}
@@ -220,7 +221,7 @@ func (s *ModelPlazaService) publicDefaultPricing(key plazaModelKey, resolver *Mo
 	name := strings.ToLower(strings.TrimSpace(key.name))
 	// Keep the media schedule in sync with ordinary group quotes. Token
 	// defaults below are independent of all group and channel overrides.
-	if video := s.plazaVideoDefault(nil, nil, key); video != nil {
+	if video := s.plazaVideoDefault(context.Background(), nil, key); video != nil {
 		return video, "", "USD"
 	}
 	catalog := s.pricingService.GetIdentifiedModelPricing(name)
