@@ -32,7 +32,7 @@ type autoHarness struct {
 	sends     atomic.Int32
 	output    atomic.Value
 	request   atomic.Value
-	sent      atomic.Value
+	sent      atomic.Pointer[qqTestReply]
 	failModel atomic.Bool
 	failSend  atomic.Bool
 	hook      func()
@@ -44,7 +44,6 @@ func newAutoHarness(t *testing.T) *autoHarness {
 	s := savedBot(t, db)
 	h := &autoHarness{s: s, db: db}
 	h.output.Store(`{"action":"reply","text":"可以先看看错误日志。"}`)
-	h.sent.Store("")
 	h.request.Store("")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -73,7 +72,7 @@ func newAutoHarness(t *testing.T) *autoHarness {
 			}
 		case strings.HasSuffix(r.URL.Path, "/messages"):
 			body := readQQTestReply(t, r)
-			h.sent.Store(body.text())
+			h.sent.Store(&body)
 			n := h.sends.Add(1)
 			if h.failSend.Load() {
 				w.WriteHeader(500)
@@ -107,13 +106,13 @@ func (h *autoHarness) save(t *testing.T) {
 }
 func (h *autoHarness) enqueue(t *testing.T, id, text, member string) Payload {
 	t.Helper()
-	e := Event{ID: id, GroupID: "group", Content: text}
+	return h.enqueueWithScene(t, id, text, member, MessageScene{})
+}
+func (h *autoHarness) enqueueWithScene(t *testing.T, id, text, member string, scene MessageScene) Payload {
+	t.Helper()
+	e := Event{ID: id, GroupID: "group", Content: text, MessageScene: scene}
 	e.Author.MemberID = member
-	raw, err := json.Marshal(e)
-	require.NoError(t, err)
-	p := Payload{ID: id, Type: groupMessageCreate, Data: raw}
-	require.NoError(t, h.s.Enqueue(context.Background(), h.c, p))
-	return p
+	return h.enqueueEvent(t, e)
 }
 func (h *autoHarness) enqueueEvent(t *testing.T, e Event) Payload {
 	t.Helper()
@@ -144,7 +143,7 @@ func TestAutonomousReplyAndBoundedFollowups(t *testing.T) {
 	h.run()
 	require.EqualValues(t, 1, h.calls.Load())
 	require.EqualValues(t, 1, h.sends.Load())
-	require.NotContains(t, h.sent.Load(), "qqbot-at-user")
+	require.NotContains(t, h.sent.Load().text(), "qqbot-at-user")
 	j := h.job(t, "first")
 	require.Equal(t, "replied", j.DecisionReason)
 	require.Equal(t, "completed", j.Status)
@@ -261,14 +260,14 @@ func TestAutonomousDirectNameUsesNormalQuotaAndProtocol(t *testing.T) {
 	h.c.Autonomous.DailyCalls = 0
 	h.c.HistoryMessages = 0
 	h.save(t)
-	h.output.Store("普通回答")
-	p := h.enqueue(t, "name", "CTAV，帮我看看这个问题", "alice")
+	h.output.Store(`<qqbot-at-user id="other" />普通回答`)
+	p := h.enqueueWithScene(t, "name", "CTAV，帮我看看这个问题", "alice", MessageScene{Ext: []string{"msg_idx=alice-idx"}})
 	p.Type = groupAtMessageCreate
 	require.NoError(t, h.s.Enqueue(context.Background(), h.c, p))
 	h.run()
 	require.EqualValues(t, 1, h.calls.Load())
 	require.EqualValues(t, 1, h.sends.Load())
-	require.Contains(t, h.sent.Load(), "qqbot-at-user")
+	requirePlainReply(t, h.sent.Load(), "name", "alice-idx", "普通回答")
 	var count int
 	require.NoError(t, h.db.QueryRow(`SELECT count FROM qq_bot_daily_usage WHERE scope='member:alice' AND kind='chat'`).Scan(&count))
 	require.Equal(t, 1, count)
@@ -279,11 +278,11 @@ func TestAutonomousDirectNameUsesNormalQuotaAndProtocol(t *testing.T) {
 	h.save(t)
 	h.resetCooldown(t)
 	h.output.Store(`{"action":"reply","text":"可以先看看错误日志。"}`)
-	h.enqueue(t, "responses", "另一个问题怎么排查？", "bob")
+	h.enqueueWithScene(t, "responses", "另一个问题怎么排查？", "bob", MessageScene{Ext: []string{"msg_idx=bob-idx"}})
 	h.run()
 	require.EqualValues(t, 2, h.calls.Load())
 	require.Equal(t, "replied", h.job(t, "responses").DecisionReason)
-	require.Contains(t, h.sent.Load(), "qqbot-at-user")
+	requirePlainReply(t, h.sent.Load(), "responses", "bob-idx", "可以先看看错误日志。")
 }
 
 func TestAutonomousNameAnywhereUsesNormalChat(t *testing.T) {
@@ -297,10 +296,10 @@ func TestAutonomousNameAnywhereUsesNormalChat(t *testing.T) {
 	h.c.Autonomous.StartHour = (time.Now().In(time.FixedZone("Asia/Shanghai", 8*3600)).Hour() + 12) % 24
 	h.c.Autonomous.EndHour = (h.c.Autonomous.StartHour + 1) % 24
 	h.save(t)
-	h.output.Store("普通回答")
+	h.output.Store(`<qqbot-at-user id="other" />普通回答`)
 	for i, text := range []string{"今天CTAV不错", "这个问题想让cTaV看看", "CTAV", "小爱", "小爱", "小爱 看看 https://example.com"} {
 		id := fmt.Sprintf("name-%d", i)
-		p := h.enqueue(t, id, text, "alice")
+		p := h.enqueueWithScene(t, id, text, "alice", MessageScene{Ext: []string{"msg_idx=alice-" + id}})
 		require.Equal(t, "event", h.job(t, id).Kind)
 		require.Equal(t, "name", h.job(t, id).TriggerReason)
 		// Redelivery does not repeat the reply, while a new message containing
@@ -310,8 +309,7 @@ func TestAutonomousNameAnywhereUsesNormalChat(t *testing.T) {
 		h.run()
 		require.EqualValues(t, i+1, h.calls.Load())
 		require.EqualValues(t, i+1, h.sends.Load())
-		require.Contains(t, h.sent.Load(), "普通回答")
-		require.Contains(t, h.sent.Load(), "qqbot-at-user")
+		requirePlainReply(t, h.sent.Load(), id, "alice-"+id, "普通回答")
 	}
 	var count int
 	require.NoError(t, h.db.QueryRow(`SELECT count FROM qq_bot_daily_usage WHERE scope='member:alice' AND kind='chat'`).Scan(&count))

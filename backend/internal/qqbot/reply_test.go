@@ -71,6 +71,16 @@ func (r qqTestReply) text() string {
 	return r.Content
 }
 
+func requirePlainReply(t *testing.T, reply *qqTestReply, id, idx, text string) {
+	t.Helper()
+	require.NotNil(t, reply)
+	require.Equal(t, 0, reply.MsgType)
+	require.Equal(t, id, reply.MsgID)
+	require.Equal(t, idx, reply.Reference["message_id"])
+	require.NotContains(t, reply.Content, "qqbot-at-user")
+	require.Equal(t, text, reply.Content)
+}
+
 func TestChatReplyWireFormat(t *testing.T) {
 	const mention = "<qqbot-at-user id=\"member\" />\n"
 	for _, tc := range []struct {
