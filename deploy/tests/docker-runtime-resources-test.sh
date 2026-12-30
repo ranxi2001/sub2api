@@ -26,6 +26,11 @@ assert_count() {
 test -s backend/resources/model-pricing/model_prices_and_context_window.json || \
   fail 'fallback pricing data is missing or empty'
 
+# After su-exec drops privileges, the shell must still read scripts copied from mode 0600.
+for dockerfile in Dockerfile Dockerfile.goreleaser deploy/Dockerfile; do
+  assert_line "$dockerfile" 'COPY --chmod=0755 deploy/docker-entrypoint.sh /app/docker-entrypoint.sh'
+done
+
 assert_line Dockerfile.goreleaser 'COPY --chown=sub2api:sub2api backend/resources /app/resources'
 assert_line deploy/Dockerfile 'COPY --from=backend-builder --chown=sub2api:sub2api /app/backend/resources /app/resources'
 assert_count .goreleaser.yaml '      - backend/resources' 4
