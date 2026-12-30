@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en/priceCatalog'
+import zh from '@/i18n/locales/zh/priceCatalog'
 import dashboard from '@/i18n/locales/en/dashboard'
 import { describe, expect, it, vi } from 'vitest'
 import PriceCatalogView from '../PriceCatalogView.vue'
@@ -11,6 +12,37 @@ vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 } }) }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<div><slot /></div>' } }))
 
 describe('PriceCatalogView', () => {
+  it.each([
+    { locale: 'zh', messages: zh, title: '全局模型配置', list: '模型列表', edit: '编辑模型', url: 'https://models.dev/api.json' },
+    { locale: 'en', messages: en, title: 'Global model settings', list: 'Model list', edit: 'Edit model', url: '' },
+  ])('groups price source actions separately from model management ($locale)', async ({ locale, messages, title, list, edit, url }) => {
+    api.get.mockResolvedValue({
+      managed: true, status: { revision: 4, url, hash: '', pending_hash: '', minutes: 60, result: '' },
+      rows: [{ model: 'demo', source: 'synced', litellm_provider: 'demo', input_cost_per_token: 1e-6,
+        output_cost_per_token: 2e-6, cache_read_input_token_cost: 0, cache_creation_input_token_cost: 0 }],
+      changes: [], reference_sources: [],
+    })
+    const wrapper = mount(PriceCatalogView, { global: {
+      plugins: [createI18n({ legacy: false, locale, messages: { [locale]: { priceCatalog: messages } } })],
+      stubs: { NewFeatureBadge: true, teleport: true },
+    } })
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toBe(title)
+    expect(wrapper.get('[data-testid="catalog-tab"]').text()).toContain(list)
+    expect(wrapper.get('[data-model="demo"] button').text()).toBe(edit)
+    expect(wrapper.get('header').text()).not.toContain(messages.choose)
+    const source = wrapper.get(`section[aria-label="${messages.source}"]`)
+    expect(source.text()).toContain(url || messages.disabled)
+    const [choose, check] = source.findAll('button')
+    expect(choose.text()).toBe(messages.choose)
+    expect(check.text()).toBe(messages.check)
+    expect(check.attributes('disabled') != null).toBe(!url)
+    await choose.trigger('click')
+    expect(wrapper.get('[role="dialog"]').text()).toContain(messages.choose)
+    expect(wrapper.get<HTMLInputElement>('input[name="catalog-source"]:checked').element.value).toBe(url ? 'modelsDev' : 'custom')
+    wrapper.unmount()
+  })
+
   it('can save one disputed reference price and a sole primary quote while leaving other rows untouched', async () => {
     const primary = {
       source: 'synced',
