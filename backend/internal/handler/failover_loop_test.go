@@ -31,6 +31,9 @@ type tempUnscheduleCall struct {
 	failoverErr *service.UpstreamFailoverError
 }
 
+// These tests exercise legacy switch budgets and scheduling side effects in full mode.
+func (*mockTempUnscheduler) GatewayRetryMode(context.Context) string { return service.RetryModeFull }
+
 func (m *mockTempUnscheduler) TempUnscheduleRetryableError(_ context.Context, accountID int64, failoverErr *service.UpstreamFailoverError) {
 	m.calls = append(m.calls, tempUnscheduleCall{accountID: accountID, failoverErr: failoverErr})
 }

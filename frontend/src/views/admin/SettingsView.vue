@@ -97,6 +97,7 @@
                   :user-id="authStore.user?.id"
                   class="settings-tab-badge"
                 />
+                <NewFeatureBadge v-if="tab.key === 'gateway'" :notice-id="NEW_FEATURE_NOTICES.gatewayRetryMode" :user-id="authStore.user?.id" class="settings-tab-badge" />
                 <NewFeatureBadge
                   v-if="tab.key === 'gateway'"
                   :notice-id="NEW_FEATURE_NOTICES.openai409OmitEncryptedHistory"
@@ -5922,6 +5923,21 @@
                 :user-id="authStore.user?.id"
               />
 
+              <div class="border-b border-gray-100 pb-5 dark:border-dark-700 md:col-span-2">
+                <label for="gateway-retry-mode" class="text-sm font-medium text-gray-700 dark:text-gray-300">
+                  {{ t("admin.settings.gatewayForwarding.retryMode") }}
+                </label>
+                <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.gatewayRetryMode" :user-id="authStore.user?.id" class="ml-2 align-middle" />
+                <select id="gateway-retry-mode" v-model="form.retry_mode" class="input mt-2 w-full" aria-describedby="gateway-retry-risk">
+                  <option value="safe">{{ t("admin.settings.gatewayForwarding.retrySafe") }}</option>
+                  <option value="off">{{ t("admin.settings.gatewayForwarding.retryOff") }}</option>
+                  <option value="full">{{ t("admin.settings.gatewayForwarding.retryFull") }}</option>
+                </select>
+                <p id="gateway-retry-risk" class="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
+                  {{ t("admin.settings.gatewayForwarding.retryRisk") }}
+                </p>
+              </div>
+
               <!-- OpenAI Responses 首 token 统计 -->
               <div class="border-b border-gray-100 pb-5 dark:border-dark-700 md:col-span-2">
                 <label
@@ -11647,6 +11663,7 @@ const form = reactive<SettingsForm>({
   claude_code_client_version_synced: "",
   claude_code_version_auto_sync_enabled: true,
   // codex_cli_only 加固
+  retry_mode: "safe",
   min_codex_version: "",
   max_codex_version: "",
   codex_cli_only_blacklist: "",
@@ -13593,6 +13610,7 @@ async function saveSettings() {
       claude_code_client_version: form.claude_code_client_version?.trim() || "",
       claude_code_version_auto_sync_enabled:
         form.claude_code_version_auto_sync_enabled,
+      retry_mode: form.retry_mode,
       min_codex_version: form.min_codex_version?.trim() || "",
       max_codex_version: form.max_codex_version?.trim() || "",
       codex_cli_only_allow_app_server_clients:

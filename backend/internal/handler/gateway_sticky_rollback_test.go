@@ -124,7 +124,7 @@ func TestGatewayMessagesStickyRollbackOnFailure(t *testing.T) {
 		cfg.Gateway.Scheduling.LoadBatchEnabled = true
 		snapshot := service.NewSchedulerSnapshotService(&fakeSchedulerCache{accounts: accounts}, nil, nil, nil, nil)
 		concSvc := service.NewConcurrencyService(&fakeConcurrencyCache{})
-		settings := service.NewSettingService(&staticHandlerSettingRepo{}, nil)
+		settings := service.NewSettingService(failoverSettingRepo{}, cfg)
 		gw := service.NewGatewayService(
 			nil, &fakeGroupRepo{group: group}, nil, nil, nil, nil, nil, cache, cfg,
 			snapshot, concSvc, service.NewBillingService(cfg, nil), service.NewRateLimitService(nil, nil, cfg, nil, nil), nil, nil, upstream,

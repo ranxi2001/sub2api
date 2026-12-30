@@ -564,6 +564,10 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 			return nil, ErrAnthropicRefusalSessionBlocked
 		}
 
+		if resp.StatusCode >= 400 && !s.allowUpstreamReplay(ctx, resp.StatusCode) {
+			break
+		}
+
 		if resp.StatusCode == http.StatusUnauthorized && !retriedRotatedToken &&
 			attempt < maxRetryAttempts && time.Since(retryStart) < maxRetryElapsed {
 			checkedRotatedToken = true

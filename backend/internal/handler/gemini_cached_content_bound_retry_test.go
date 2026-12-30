@@ -107,14 +107,14 @@ func TestGeminiV1BetaModels_BoundCacheRetryExhaustedPassesThroughUpstream429(t *
 	require.JSONEq(t, boundRetryUpstream429, rec.Body.String(), "重试用尽后原样回写上游网关的响应")
 }
 
-// 502 在池模式重试状态码内时同样同账号重试；用尽后原样回写，不按空响应临时封禁本账号。
-func TestGeminiV1BetaModels_BoundCacheRetryExhaustedOn502KeepsAccountSchedulable(t *testing.T) {
+// 默认安全模式下，池模式也不能重放可能已计费的 502。
+func TestGeminiV1BetaModels_BoundCacheSafeModeStopsOn502KeepsAccountSchedulable(t *testing.T) {
 	upstream := &boundRetryUpstream{failures: 10, failStatus: http.StatusBadGateway}
 	env := newBoundRetryEnv(t, upstream, 429, 502)
 
 	rec := env.generateWithCache()
 
-	require.Len(t, upstream.requestBodies(), 3)
+	require.Len(t, upstream.requestBodies(), 1)
 	require.Equal(t, http.StatusBadGateway, rec.Code)
 	require.JSONEq(t, boundRetryUpstream502, rec.Body.String())
 }

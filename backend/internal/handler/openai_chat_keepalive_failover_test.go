@@ -130,7 +130,7 @@ func TestCompositePoolChatKeepaliveFailover(t *testing.T) {
 				account.AccountGroups = []service.AccountGroup{{AccountID: account.ID, GroupID: 41011}}
 				accounts = append(accounts, &account)
 			}
-			h := newCompositePoolMessagesHarness(t, accounts)
+			h := newFullRetryHarness(t, accounts)
 			h.handler.cfg.Gateway.StreamKeepaliveInterval = 1
 			h.openAIUpstream.respond = func(_ compositePoolUpstreamCall, index int) *http.Response {
 				if index == 0 {
@@ -173,7 +173,7 @@ func TestCompositePoolMessagesAndResponsesKeepaliveFailover(t *testing.T) {
 					account.AccountGroups = []service.AccountGroup{{AccountID: account.ID, GroupID: 41011}}
 					accounts = append(accounts, &account)
 				}
-				h := newCompositePoolMessagesHarness(t, accounts)
+				h := newFullRetryHarness(t, accounts)
 				h.group.AllowMessagesDispatch = true
 				h.handler.cfg.Gateway.StreamKeepaliveInterval = 1
 				h.openAIUpstream.respond = func(_ compositePoolUpstreamCall, index int) *http.Response {
@@ -216,7 +216,7 @@ func TestCompositePoolMessagesAndResponsesKeepaliveFailover(t *testing.T) {
 					account.AccountGroups = []service.AccountGroup{{AccountID: account.ID, GroupID: 41011}}
 					accounts = append(accounts, &account)
 				}
-				h := newCompositePoolMessagesHarness(t, accounts)
+				h := newFullRetryHarness(t, accounts)
 				h.handler.cfg.Gateway.StreamKeepaliveInterval = 1
 				h.openAIUpstream.respond = func(_ compositePoolUpstreamCall, index int) *http.Response {
 					if index == 0 {

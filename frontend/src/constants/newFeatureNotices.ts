@@ -4,6 +4,7 @@
  * browser; use a new ID to announce the feature again in a later release.
  */
 export const NEW_FEATURE_NOTICES = {
+  gatewayRetryMode: 'gateway-retry-mode-v1',
   profitReconciliation: 'profit-reconciliation-v1',
   qqbotWebSearch: 'qqbot-web-search-v1',
   webChat: 'web-chat-workbench-v1',

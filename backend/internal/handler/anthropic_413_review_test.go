@@ -25,9 +25,12 @@ import (
 
 type anthropic413ReviewSettings struct{ service.SettingRepository }
 
-func (*anthropic413ReviewSettings) GetValue(_ context.Context, key string) (string, error) {
+func (r *anthropic413ReviewSettings) GetValue(ctx context.Context, key string) (string, error) {
 	if key == service.SettingKeyRectifierSettings {
 		return `{"enabled":true,"thinking_budget_enabled":true,"thinking_signature_enabled":false,"apikey_signature_enabled":false}`, nil
+	}
+	if r.SettingRepository != nil {
+		return r.SettingRepository.GetValue(ctx, key)
 	}
 	return "", service.ErrSettingNotFound
 }
@@ -110,7 +113,11 @@ func runAnthropic413ReviewRequest(t *testing.T, committed bool, firstStatus int)
 		run.before[id], run.after[id] = state, state
 	}
 	snapshot := service.NewSchedulerSnapshotService(&fakeSchedulerCache{accounts: accounts}, nil, nil, nil, nil)
-	settings := service.NewSettingService(&anthropic413ReviewSettings{}, cfg)
+	repo := &anthropic413ReviewSettings{}
+	if firstStatus == http.StatusServiceUnavailable {
+		repo.SettingRepository = failoverSettingRepo{}
+	}
+	settings := service.NewSettingService(repo, cfg)
 	rateLimits := service.NewRateLimitService(&anthropic413AccountRepo{}, nil, cfg, nil, nil)
 	gw := service.NewGatewayService(
 		nil, &fakeGroupRepo{group: group}, nil, nil, nil, nil, nil, nil, cfg,

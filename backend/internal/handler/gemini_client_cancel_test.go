@@ -5,9 +5,11 @@ package handler
 import (
 	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -129,4 +131,38 @@ func TestGatewayChatCompletions_GeminiClientCancelBeforeUpstreamResponseMarks499
 	require.Equal(t, statusClientClosedRequest, rec.Code)
 	require.Zero(t, rec.Body.Len())
 	require.Zero(t, opsQueued)
+}
+
+type geminiDrainUpstream struct {
+	service.HTTPUpstream
+	cancel context.CancelFunc
+	calls  int
+}
+
+func (u *geminiDrainUpstream) Do(req *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
+	u.calls++
+	u.cancel()
+	if err := req.Context().Err(); err != nil {
+		return nil, err
+	}
+	body := `{"candidates":[{"content":{"role":"model","parts":[{"text":"hello"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":13,"candidatesTokenCount":7,"totalTokenCount":20}}`
+	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+}
+func TestGeminiV1BetaModels_DisconnectRecordsUsageOnce(t *testing.T) {
+	f := newGeminiClientCancelFixture(t)
+	upstream := &geminiDrainUpstream{cancel: f.upstream.cancel}
+	cfg := &config.Config{RunMode: config.RunModeSimple}
+	cfg.Gateway.NonStreamClientDisconnectTimeout = 30
+	f.handler.cfg = cfg
+	logs := &compositePoolUsageLogRepo{}
+	snapshot := service.NewSchedulerSnapshotService(f.schedulerCache, nil, nil, nil, nil)
+	f.handler.gatewayService = service.NewGatewayService(nil, &fakeGroupRepo{group: f.group}, logs, nil, nil, nil, nil, nil, cfg, snapshot, nil, service.NewBillingService(cfg, nil), nil, nil, nil, upstream, &service.DeferredService{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	f.handler.geminiCompatService = service.NewGeminiMessagesCompatService(nil, nil, nil, nil, nil, nil, upstream, nil, cfg)
+	rec, _ := f.serve(t, "/v1beta/models/*modelAction", "/v1beta/models/gemini-2.5-flash:generateContent", `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, f.handler.GeminiV1BetaModels)
+	require.ErrorIs(t, f.ctx.Err(), context.Canceled)
+	require.Equal(t, 1, upstream.calls)
+	rows := logs.snapshot()
+	require.Len(t, rows, 1, rec.Body.String())
+	require.EqualValues(t, 13, rows[0].InputTokens)
+	require.EqualValues(t, 7, rows[0].OutputTokens)
 }
