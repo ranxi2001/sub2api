@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import axios from 'axios'
 import type { ApiKey } from '@/types'
 import { canChat, openChat } from '../webChat'
 import { apiClient } from '../client'
@@ -14,6 +15,7 @@ describe('web chat', () => {
   afterEach(() => {
     localStorage.clear()
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
     vi.clearAllMocks()
   })
 
@@ -79,6 +81,23 @@ describe('web chat', () => {
     localStorage.removeItem('auth_user')
     await expect(openChat()).rejects.toThrow()
     expect(apiClient.post).not.toHaveBeenCalled()
+  })
+
+  it('renews a short remaining login before requesting the workspace grant', async () => {
+    const assign = vi.fn()
+    vi.stubGlobal('window', { location: { assign }, setTimeout })
+    localStorage.setItem('refresh_token', 'old')
+    localStorage.setItem('token_expires_at', String(Date.now() + 180000))
+    const refresh = vi.spyOn(axios, 'post').mockResolvedValue({
+      data: { code: 0, data: { access_token: 'fresh', refresh_token: 'next', expires_in: 3600 } }
+    })
+    vi.mocked(apiClient.post).mockImplementationOnce(async () => {
+      expect(localStorage.getItem('auth_token')).toBe('fresh')
+      return { data: { token: 'workspace' } }
+    })
+    await openChat()
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(assign).toHaveBeenCalledWith('/chat/')
   })
 
   it('excludes hidden, inactive, expired, exhausted and IP-restricted keys', () => {
