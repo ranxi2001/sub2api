@@ -112,6 +112,8 @@ func TestUsageLogRepositoryCreateSyncRequestTypeAndLegacyFields(t *testing.T) {
 			nil,              // customer_cost_details
 			nil,              // procurement_cost_snapshot
 			false,            // sla_excluded
+			sql.NullString{}, // inbound_host
+			nil,              // transport_timing
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow(int64(99), createdAt))
 
@@ -216,6 +218,8 @@ func TestUsageLogRepositoryCreate_PersistsServiceTier(t *testing.T) {
 			nil,              // customer_cost_details
 			nil,              // procurement_cost_snapshot
 			false,            // sla_excluded
+			sql.NullString{}, // inbound_host
+			nil,              // transport_timing
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow(int64(100), createdAt))
 
