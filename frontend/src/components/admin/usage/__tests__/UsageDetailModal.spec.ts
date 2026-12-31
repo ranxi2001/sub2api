@@ -117,7 +117,7 @@ const sampleRecord: AdminUsageLog = {
 }
 
 describe('UsageDetailModal', () => {
-  it('renders ingress domain, upstream host, client-to-site and site-to-upstream breakdown with waterfall', () => {
+  it('renders ingress domain, upstream host, client-to-site and site-to-upstream breakdown with interactive charts', async () => {
     const wrapper = mount(UsageDetailModal, {
       attachTo: document.body,
       props: { show: true, record: sampleRecord, showAccountBilling: true },
@@ -133,8 +133,23 @@ describe('UsageDetailModal', () => {
     expect(document.body.querySelector('[data-testid="usage-detail-site-to-upstream"]')?.textContent).toContain('10.11s')
     expect(document.body.querySelector('[data-testid="usage-detail-site-to-upstream"]')?.textContent).toContain('DNS 4ms · TCP 16ms · TLS 28ms')
     expect(document.body.querySelector('[data-testid="usage-detail-waterfall"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="usage-detail-barchart"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="usage-detail-donut"]')).not.toBeNull()
     expect(bodyText).toContain('50.0 KB')
     expect(bodyText).toContain('8.0 KB')
+
+    // Switch left chart from Bar Chart to Waterfall and right chart from Latency to Tokens
+    const waterfallBtn = document.body.querySelector('[data-testid="usage-detail-tab-waterfall"]') as HTMLButtonElement | null
+    expect(waterfallBtn).not.toBeNull()
+    waterfallBtn?.click()
+    await wrapper.vm.$nextTick()
+    expect(document.body.querySelector('[data-testid="usage-detail-gantt"]')).not.toBeNull()
+
+    const tokenBtn = document.body.querySelector('[data-testid="usage-detail-tab-tokens"]') as HTMLButtonElement | null
+    expect(tokenBtn).not.toBeNull()
+    tokenBtn?.click()
+    await wrapper.vm.$nextTick()
+    expect(document.body.querySelector('[data-testid="usage-detail-donut"]')?.textContent).toContain('33,300')
   })
 
   it('shows graceful fallback hint for historical records without transport_timing', () => {
