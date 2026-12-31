@@ -3,6 +3,7 @@
  * Handles user login, registration, and logout operations
  */
 
+import { removeLoginState } from './sessionLifecycle'
 import { apiClient } from './client'
 import { refreshAuthTokens, type RefreshTokenResponse } from './tokenRefresh'
 export type { RefreshTokenResponse } from './tokenRefresh'
@@ -118,10 +119,7 @@ export function getTokenExpiresAt(): number | null {
  * Clear authentication token from localStorage
  */
 export function clearAuthToken(): void {
-  localStorage.removeItem('auth_token')
-  localStorage.removeItem('refresh_token')
-  localStorage.removeItem('auth_user')
-  localStorage.removeItem('token_expires_at')
+  removeLoginState()
 }
 
 /**
@@ -205,16 +203,14 @@ export async function getCurrentUser() {
 export async function logout(): Promise<void> {
   const refreshToken = getRefreshToken()
 
-  // Try to revoke the refresh token on the server
-  if (refreshToken) {
-    try {
-      await apiClient.post('/auth/logout', { refresh_token: refreshToken })
-    } catch {
-      // Ignore errors - we still want to clear local state
-    }
+  const access = getAuthToken()
+  // A workspace cookie may still exist without a refresh credential.
+  try {
+    await apiClient.post('/auth/logout', refreshToken ? { refresh_token: refreshToken } : {})
+  } catch {
+    // Local logout must also work offline.
   }
-
-  clearAuthToken()
+  if (access === getAuthToken() && refreshToken === getRefreshToken()) clearAuthToken()
 }
 
 /**
