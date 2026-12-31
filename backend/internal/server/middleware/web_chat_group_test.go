@@ -18,14 +18,13 @@ func (fixtureChatPin) PinAPIKeyGroup(_ context.Context, k *service.APIKey, id in
 	}
 	copyKey := *k
 	copyKey.GroupID = &id
-	copyKey.Group = &service.Group{ID: id, FallbackGroupID: &id}
+	copyKey.Group = &service.Group{ID: id, FallbackGroupID: &id, FallbackGroupIDOnInvalidRequest: &id}
 	return &copyKey, nil
 }
 
 func TestWebChatPinsOnlyInternalTarget(t *testing.T) {
-	r := gin.New()
 	k := &service.APIKey{UserID: 7, ID: 22, GroupIDs: []int64{8, 9}}
-	r.POST("/v1/chat/completions", func(c *gin.Context) {
+	handler := func(c *gin.Context) {
 		target, ok := c.Request.Context().Value(webChatGroupKey{}).(webChatGroup)
 		if !ok {
 			c.Status(400)
@@ -36,24 +35,32 @@ func TestWebChatPinsOnlyInternalTarget(t *testing.T) {
 			return
 		}
 		require.Nil(t, pinned.Group.FallbackGroupID)
+		require.Nil(t, pinned.Group.FallbackGroupIDOnInvalidRequest)
 		require.Equal(t, target.group, *pinned.GroupID)
 		require.Equal(t, target.group, pinned.Group.ID)
 		c.Status(204)
-	})
-	for _, id := range []int64{0, 8, 9, 8, 99} {
-		req := httptest.NewRequest("POST", "/v1/chat/completions", nil)
-		req.Header.Set("X-Group-ID", "9")
-		expected := 204
-		if id != 0 {
-			req = req.WithContext(WithWebChatGroup(req.Context(), 7, 22, id))
-		} else {
-			expected = 400
+	}
+	for _, path := range []string{"/v1/chat/completions", "/v1/images/generations", "/v1/images/edits", "/v1beta/models/*modelAction"} {
+		r := gin.New()
+		r.POST(path, handler)
+		if path == "/v1beta/models/*modelAction" {
+			path = "/v1beta/models/nano-banana-pro:generateContent"
 		}
-		if id == 99 {
-			expected = 403
+		for _, id := range []int64{0, 8, 9, 8, 99} {
+			req := httptest.NewRequest("POST", path, nil)
+			req.Header.Set("X-Group-ID", "9")
+			expected := 204
+			if id != 0 {
+				req = req.WithContext(WithWebChatGroup(req.Context(), 7, 22, id))
+			} else {
+				expected = 400
+			}
+			if id == 99 {
+				expected = 403
+			}
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			require.Equal(t, expected, w.Code)
 		}
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, req)
-		require.Equal(t, expected, w.Code)
 	}
 }

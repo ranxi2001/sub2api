@@ -29,6 +29,11 @@ func (b *chatBridge) proxyAuth(c *gin.Context) {
 	}
 	// This surface serves regular workspace accounts only. Never expose the
 	// administrative collection endpoints even if the private service drifts.
+	if strings.HasPrefix(p, "/api/v1/videos/") || p == "/api/v1/videos" ||
+		(strings.HasPrefix(p, "/api/v1/images/") && (b.ext == nil || !b.ext.media || !workspaceImagePath(p))) {
+		c.AbortWithStatus(404)
+		return
+	}
 	if restrictedWorkspacePath(p) {
 		c.AbortWithStatus(http.StatusForbidden)
 		return
@@ -104,6 +109,9 @@ func (b *chatBridge) serveWorkspace(c *gin.Context) {
 				headers.Set("Authorization", auth)
 			}
 			headers.Set("X-Sub2-Email", session.email)
+			if b.ext != nil && b.ext.media {
+				headers.Set("X-Sub2-Media", "true")
+			}
 			p.Out.Header = headers
 		},
 		ModifyResponse: func(r *http.Response) error {
