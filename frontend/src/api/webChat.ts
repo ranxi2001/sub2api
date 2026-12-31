@@ -1,5 +1,6 @@
 import type { ApiKey } from '@/types'
 import { apiClient } from './client'
+import { getStoredUserID } from './tokenRefresh'
 
 export function canChat(key: ApiKey) {
   return !!key.key && !key.pelican_self_test && key.status === 'active' &&
@@ -9,8 +10,14 @@ export function canChat(key: ApiKey) {
 }
 
 export async function openChat(id?: number) {
+  const owner = getStoredUserID()
+  if (owner === null) throw new Error('Web chat unavailable')
   const { data } = await apiClient.post('/web-chat/session', id === undefined ? {} : { key_id: id })
-  if (!data?.token) throw new Error('Web chat unavailable')
+  // A different tab may have logged out or switched accounts during sign-in.
+  // Compare owners, not raw tokens: the API client can refresh the same session.
+  if (!data?.token || !localStorage.getItem('auth_token') || getStoredUserID() !== owner) {
+    throw new Error('Web chat unavailable')
+  }
   // Open WebUI uses this storage key. Never copy a Sub2 credential here.
   localStorage.setItem('token', data.token)
   window.location.assign('/chat/')
