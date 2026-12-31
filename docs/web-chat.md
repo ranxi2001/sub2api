@@ -52,6 +52,23 @@
 
 在隔离的打补丁源码上运行 `node deploy/web-chat/tests/media.mjs <源码目录>` 和 `python deploy/web-chat/tests/image_edit.py <源码目录>`。前者需要主站前端依赖，后者需要 0.13.5 Slim 依赖，使用临时 SQLite 和模拟上游。验证补丁时使用 `git apply --check --unidiff-zero`。
 
+## 按用户历史的离线迁移
+
+仅支持可信、已停写且已完成 SQLite checkpoint 的 0.13.5 快照（Alembic `5e7a2c9d4b13`）。用 Python 3.11+ 在隔离环境运行，源快照只读挂载，目标父目录独占可写。不要将主站数据库、生产卷或真实凭据挂入演练。映射表须由操作者逐人确认，例如 `{"user@example.invalid":42}`。目标账号是 `u42@chat.example.com`，WebUI 内部用户 ID 不变。新库写入绝对附件路径，容器内演练需把空白专用卷挂到与最终运行相同的路径。禁止把 Windows 演练库直接拷到 Linux 使用。
+
+```bash
+args=(--source-data-dir /snapshot --target-data-dir /app/backend/data/web-chat --user-map /input/map.json)
+python deploy/web-chat/migrate_history.py "${args[@]}" --dry-run
+python deploy/web-chat/migrate_history.py "${args[@]}" --apply
+python deploy/web-chat/migrate_history.py "${args[@]}" --verify
+```
+
+- 默认预检，无写入。只对不存在的目标目录执行创建，拒绝源目标重叠、活动日志、错误版本、重复 UID、缺失或停用身份、目标邮箱冲突、非普通用户、父链断裂、越权引用和哈希不符。用户表和认证表同步映射，密码字段不可登录。未映射用户按数量报告并过滤。共享会话或文件夹会话需单独审查，遇到即停止。
+- 仅复制所属聊天、消息、附件关联、文件记录和本地上传原件，按 `meta.file_hash` 校验 SHA-256。复制全部 `webchat-edit-claims` 标记，保留防重依据。不搬旧密码、会话、权限、连接、笔记等其他业务数据。内存中重建预期库，预留足够内存和磁盘。保管脱敏计数、源库摘要和快照文件清单。
+- 首次创建自动校验，重复 `--apply` 仅复核。启动前单独 `--verify` 逐表、逐文件核对，启动后的运行库会产生新数据，不再视为原始副本。失败目录隔离留查，另选全新目录重演，绝不覆盖、合并或自动清理旧库。
+
+确认目标校验通过后，以 user 作用域启动独立目标实例。回退时停写目标，恢复源快照和原作用域。目标新增记录需要单独保留，工具不会反向同步。
+
 ## 授权、模型和计费
 
 主站 JWT、用户状态、密钥归属和后台模式通过后，由 Sub2API 在内部发起受信登录。首次使用可以建立独立的 Open WebUI 普通用户。浏览器只接收其工作台会话及 HttpOnly 授权 Cookie。个人 API 密钥不写入 URL 或工作台连接。头像和附件标签通过受路径限制的 Secure、HttpOnly 工作台 Cookie 鉴权，与当前授权摘要匹配后才转发。注销时清理此 Cookie。普通聊天与笔记接口仍要求 Bearer。浏览器请求需通过工作台授权和主站认证，代理重建允许的请求头，不转发主站 Cookie、JWT 或用户提供的身份头。
