@@ -16,17 +16,11 @@ ARG GOSUMDB=sum.golang.google.cn
 ARG NPM_CONFIG_REGISTRY=
 
 # -----------------------------------------------------------------------------
-# 工作台与管理面分别构建，运行时无需 Node 或 Git
-FROM --platform=${BUILDPLATFORM} ${NODE_IMAGE} AS chat-builder
-RUN apk add --no-cache git bash python3 make g++
-COPY deploy/web-chat/ /build/web-chat/
-RUN --mount=type=cache,id=sub2api-chat-npm,target=/root/.npm bash /build/web-chat/build.sh /output/chat
-
 # Stage 1: Frontend Builder
 # -----------------------------------------------------------------------------
 # --platform=$BUILDPLATFORM: the frontend output is JS (arch-neutral), so build
 # it on the native host arch instead of under QEMU emulation for the target.
-FROM --platform=${BUILDPLATFORM} ${NODE_IMAGE} AS frontend-builder
+FROM --platform=${BUILDPLATFORM} ${NODE_IMAGE} AS frontend-deps
 ARG NPM_CONFIG_REGISTRY
 
 WORKDIR /app/frontend
@@ -40,6 +34,14 @@ RUN --mount=type=cache,id=sub2api-pnpm-store,target=/root/.local/share/pnpm/stor
     if [ -n "${NPM_CONFIG_REGISTRY}" ]; then pnpm config set registry "${NPM_CONFIG_REGISTRY}"; fi && \
     pnpm install --frozen-lockfile --prefer-offline
 
+# 工作台与管理面分别构建，运行时无需 Node 或 Git
+FROM frontend-deps AS chat-builder
+COPY frontend/src/api/ /app/frontend/src/api/
+RUN apk add --no-cache git bash python3 make g++
+COPY deploy/web-chat/ /app/deploy/web-chat/
+RUN --mount=type=cache,id=sub2api-chat-npm,target=/root/.npm bash /app/deploy/web-chat/build.sh /output/chat
+
+FROM frontend-deps AS frontend-builder
 # Copy frontend source and build.
 # LegalDocumentView.vue (admin-compliance gate) build-time imports
 # ../../../../docs/legal/*.md?raw, so docs/legal/ must sit beside frontend/

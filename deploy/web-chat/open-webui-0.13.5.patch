@@ -265,88 +265,121 @@ index b809b3c..5ae36a4 100644
 -			goto('/');
 +			goto('/chat/');
 diff --git a/src/lib/components/chat/Chat.svelte b/src/lib/components/chat/Chat.svelte
-index 6c7f4ca..b63a8a7 100644
+index 6c7f4ca..6e2b78d 100644
 --- a/src/lib/components/chat/Chat.svelte
 +++ b/src/lib/components/chat/Chat.svelte
-@@ -1,0 +2,2 @@
+@@ -1,0 +2,12 @@
++	import { draftKey, getWorkspace } from '$lib/sub2Sync.js';
++	const canSubmit = async () => {
++		const origin = $chatId, state = history, selection = sub2Route.selected;
++		const ready = selection?.model === selectedModels[0] && await getWorkspace().preflight(selection);
++		if (origin !== $chatId || state !== history || selection !== sub2Route.selected) return false;
++		if (ready) return true;
++		if (!$temporaryChat) await saveDraft(getChatInputDraft(), getDraftChatId(), false);
++		toast.error($i18n.language.startsWith('zh') ? '请检查连接、登录状态和所选分组后再发送。' : 'Check your connection, login and selected group before sending.');
++		return false;
++	};
 +	import { setContext as setRouteContext } from 'svelte';
-+	const sub2Route = setRouteContext<{selected: null | {key_id:number;group_id:number;model:string;revision:string}}>('sub2-route', {selected:null});
-@@ -304,2 +306,2 @@
++	const sub2Route = setRouteContext<{selected: null | {key_id:number;group_id:number;model:string;revision:string;rate_multiplier:number}}>('sub2-route', {selected:null});
+@@ -304,2 +316,2 @@
 -					if (location.pathname !== '/' && !location.pathname.startsWith('/folders/')) {
 -						await goto(`/${search}`);
 +					if ((location.pathname !== '/chat' && location.pathname !== '/chat/') && !location.pathname.startsWith('/chat/folders/')) {
 +						await goto(`/chat/${search}`);
-@@ -511,0 +514,2 @@
+@@ -511,0 +524,2 @@
 +	let mediaOptions = { imageSize: 'auto', videoResolution: '480p', videoSeconds: 8 };
 +
-@@ -626 +630 @@
+@@ -626 +640 @@
 -				if (!embedded) await goto(`/c/${copy.id}`);
 +				if (!embedded) await goto(`/chat/c/${copy.id}`);
-@@ -695 +699,4 @@
+@@ -695 +709,5 @@
 -		if (selectedModels.includes('')) throw new Error($i18n.t('Model not selected'));
++		if (!(await canSubmit())) return { status: 'rejected' as const };
 +		if (!sub2Route.selected || sub2Route.selected.model !== selectedModels[0]) {
 +			toast.error($i18n.language.startsWith('zh') ? '请点击模型，选择本次使用的分组。' : 'Choose a model and group first.');
 +			return { status: 'rejected' as const };
 +		}
-@@ -1163 +1170 @@
+@@ -1163 +1181 @@
 -			await goto('/');
 +			await goto('/chat/');
-@@ -1815 +1822 @@
+@@ -1815 +1833 @@
 -					if (!embedded) await goto('/');
 +					if (!embedded) await goto('/chat/');
-@@ -2954 +2961 @@
+@@ -2954 +2972 @@
 -		} else if ($page.params.folderId || $page.url.pathname === '/') {
 +		} else if ($page.params.folderId || ($page.url.pathname === '/chat' || $page.url.pathname === '/chat/')) {
-@@ -3134 +3141 @@
+@@ -3134 +3152 @@
 -		if (url?.pathname === '/') {
 +		if ((url?.pathname === '/chat' || url?.pathname === '/chat/')) {
-@@ -3278 +3285 @@
+@@ -3278 +3296 @@
 -			window.history.replaceState(window.history.state, '', `/`);
 +			window.history.replaceState(window.history.state, '', `${WEBUI_BASE_URL}/`);
-@@ -3694 +3701 @@
+@@ -3694 +3712 @@
 -		if (!embedded) await goto('/');
 +		if (!embedded) await goto('/chat/');
-@@ -4332 +4339,4 @@
+@@ -4330 +4348,2 @@
+-		bridgeRequest: { userMessageId: string; modelId: string } | null = null
++		bridgeRequest: { userMessageId: string; modelId: string } | null = null,
++		checked = false
+@@ -4332 +4351,5 @@
 -		if (selectedModels.includes('')) throw new Error($i18n.t('Model not selected'));
++		if (!checked && !(await canSubmit())) return { status: 'rejected' as const };
 +		if (!sub2Route.selected || sub2Route.selected.model !== selectedModels[0]) {
 +			toast.error($i18n.language.startsWith('zh') ? '请点击模型，选择本次使用的分组。' : 'Choose a model and group first.');
 +			return { status: 'rejected' as const };
 +		}
-@@ -4551 +4561 @@
+@@ -4551 +4574 @@
 -					await goto(`/c/${result.id}`);
 +					await goto(`/chat/c/${result.id}`);
-@@ -5037 +5047,2 @@
+@@ -4784,0 +4808,2 @@
++		if (!(await canSubmit())) return { status: 'rejected' };
++		const confirmedRoute = sub2Route.selected;
+@@ -4973,0 +4999,4 @@
++		if (!navigator.onLine || !getWorkspace().current() || confirmedRoute !== sub2Route.selected) {
++			if (!$temporaryChat) await saveDraft(getChatInputDraft(), getDraftChatId(), false);
++			return { status: 'rejected' };
++		}
+@@ -4982 +5011 @@
+-			(await submitPrompt(userPrompt, _files, bridgeRequest)) ?? {
++			(await submitPrompt(userPrompt, _files, bridgeRequest, true)) ?? {
+@@ -5037 +5066,2 @@
 -		const selectedModelIds = modelId ? [modelId] : selectedModels;
 +		const selectedModelIds = modelId ? [modelId] :
 +			imageGenerationEnabled && !videoGenerationEnabled ? selectedModels.slice(0, 1) : selectedModels;
-@@ -5230,0 +5242,2 @@
+@@ -5230,0 +5261,2 @@
 +		const route = sub2Route.selected;
 +		if (!route || route.model !== model.id) throw new Error($i18n.t('Model not selected'));
-@@ -5370,0 +5384 @@
+@@ -5370,0 +5403 @@
 +				sub2_route: { ...route },
-@@ -5545 +5559 @@
+@@ -5545 +5578 @@
 -							window.history.replaceState(window.history.state, '', `/c/${res.chat_id}`);
 +							window.history.replaceState(window.history.state, '', `${WEBUI_BASE_URL}/c/${res.chat_id}`);
-@@ -5838 +5852 @@
+@@ -5838 +5871 @@
 -				if (!initialPage) window.history.replaceState(window.history.state, '', `/c/${_chatId}`);
 +				if (!initialPage) window.history.replaceState(window.history.state, '', `${WEBUI_BASE_URL}/c/${_chatId}`);
-@@ -6029 +6043 @@
+@@ -5904 +5937 @@
+-		if (chatId) return `chat-input-${chatId}`;
++		const owner = getWorkspace().owner;
+@@ -5907 +5940 @@
+-		return folderId ? `chat-input-folder-${folderId}` : 'chat-input';
++		return draftKey(owner, chatId, folderId);
+@@ -6029 +6062 @@
 -				await goto('/');
 +				await goto('/chat/');
-@@ -6069 +6083 @@
+@@ -6069 +6102 @@
 -					await goto('/');
 +					await goto('/chat/');
-@@ -6377 +6391 @@
+@@ -6377 +6410 @@
 -				{#if loading && (embedded || $page.url.pathname !== '/' || history.currentId)}
 +				{#if loading && (embedded || ($page.url.pathname !== '/chat' && $page.url.pathname !== '/chat/') || history.currentId)}
-@@ -6486 +6500 @@
+@@ -6486 +6519 @@
 -										await goto(`/c/${savedChat.id}`);
 +										await goto(`/chat/c/${savedChat.id}`);
-@@ -6608,0 +6623 @@
+@@ -6608,0 +6642 @@
 +										bind:mediaOptions
-@@ -6746,0 +6762 @@
+@@ -6746,0 +6781 @@
 +										bind:mediaOptions
-@@ -6834,0 +6851 @@
+@@ -6834,0 +6870 @@
 +									bind:mediaOptions
 diff --git a/src/lib/components/chat/ContinueFolders.svelte b/src/lib/components/chat/ContinueFolders.svelte
 index f848c88..ee72d3f 100644
@@ -1284,51 +1317,53 @@ index 1083571..4d999a9 100644
 -							goto(`/workspace/models/edit?id=${encodeURIComponent(model?.id ?? '')}`);
 +							goto(`/chat/workspace/models/edit?id=${encodeURIComponent(model?.id ?? '')}`);
 diff --git a/src/lib/components/chat/ModelSelector/Selector.svelte b/src/lib/components/chat/ModelSelector/Selector.svelte
-index b16e982..c9a97a7 100644
+index b16e982..e2f134e 100644
 --- a/src/lib/components/chat/ModelSelector/Selector.svelte
 +++ b/src/lib/components/chat/ModelSelector/Selector.svelte
-@@ -84 +84 @@
+@@ -1,0 +2 @@
++	import { getWorkspace } from '$lib/sub2Sync.js';
+@@ -84 +85 @@
 -	export let className = 'w-[20rem]';
 +	export let className = 'w-[22rem]';
-@@ -218,0 +219,4 @@
+@@ -218,0 +220,4 @@
 +	$: availableItems = route && !modelGroupsLoaded ? [] : modelGroupsLoaded
 +		? items.filter((item) => (modelGroupsMap[item.value]?.length ?? 0) > 0)
 +		: items;
 +
-@@ -221 +225 @@
+@@ -221 +226 @@
 -	$: selectedModel = items.find((item) => item.value === primaryValue) ?? '';
 +	$: selectedModel = availableItems.find((item) => item.value === primaryValue) ?? items.find((item) => item.value === primaryValue) ?? '';
-@@ -223 +227,2 @@
+@@ -223 +228,2 @@
 -	$: triggerLabel = selectedModel
 +	$: activeChosenGroup = route?.selected?.model === primaryValue ? modelGroupsMap[primaryValue]?.find(g => g.id === selectedModelGroups[primaryValue]) : undefined;
 +	$: triggerLabel = route && !activeChosenGroup ? ($i18n.language.startsWith('zh') ? '选择模型和分组' : 'Choose model and group') : selectedModel
-@@ -226 +231,3 @@
+@@ -226 +232,3 @@
 -			: selectedModel.label
 +			: activeChosenGroup
 +				? `${selectedModel.label} · ${formatRate(activeChosenGroup.rate_multiplier)}`
 +				: selectedModel.label
-@@ -249,3 +256,3 @@
+@@ -249,3 +257,3 @@
 -		const normalizedProvider = normalizeProvider(provider);
 -		if (normalizedProvider === 'lmstudio') return $i18n.t('LM Studio');
 -		if (normalizedProvider === 'llama.cpp') return $i18n.t('llama.cpp');
 +		const normalized = normalizeProvider(provider);
 +		if (normalized === 'lmstudio') return 'LM Studio';
 +		if (normalized === 'llama.cpp') return 'llama.cpp';
-@@ -259 +266 @@
+@@ -259 +267 @@
 -		items.map((item) => {
 +		availableItems.map((item) => {
-@@ -278,3 +285 @@
+@@ -278,3 +286 @@
 -					.map((e) => {
 -						return e.item;
 -					})
 +					.map((e) => e.item)
-@@ -282,4 +287 @@
+@@ -282,4 +288 @@
 -						if (selectedTag === '') {
 -							return true;
 -						}
 -
 +						if (selectedTag === '') return true;
-@@ -291,7 +293,3 @@
+@@ -291,7 +294,3 @@
 -						if (selectedConnectionType === '') {
 -							return true;
 -						} else if (selectedConnectionType === 'local') {
@@ -1339,15 +1374,15 @@ index b16e982..c9a97a7 100644
 +						if (selectedConnectionType === '') return true;
 +						if (selectedConnectionType === 'local') return item.model?.connection_type === 'local';
 +						if (selectedConnectionType === 'external') return item.model?.connection_type === 'external';
-@@ -299 +297 @@
+@@ -299 +298 @@
 -			: items
 +			: availableItems
-@@ -301,3 +299 @@
+@@ -301,3 +300 @@
 -						if (selectedTag === '') {
 -							return true;
 -						}
 +						if (selectedTag === '') return true;
-@@ -309,7 +305,3 @@
+@@ -309,7 +306,3 @@
 -						if (selectedConnectionType === '') {
 -							return true;
 -						} else if (selectedConnectionType === 'local') {
@@ -1358,16 +1393,16 @@ index b16e982..c9a97a7 100644
 +						if (selectedConnectionType === '') return true;
 +						if (selectedConnectionType === 'local') return item.model?.connection_type === 'local';
 +						if (selectedConnectionType === 'external') return item.model?.connection_type === 'external';
-@@ -317 +309,5 @@
+@@ -317 +310,5 @@
 -	).filter((item) => includeHidden || !(item.model?.info?.meta?.hidden ?? false));
 +	)
 +		.filter((item) => includeHidden || !(item.model?.info?.meta?.hidden ?? false))
 +		.sort((left, right) =>
 +			compareModelRates(left.value, right.value, modelGroupsMap, selectedModelGroups)
 +		);
-@@ -406,0 +403 @@
+@@ -406,0 +404 @@
 +		pendingModelForGroup = null;
-@@ -443,0 +441,177 @@
+@@ -443,0 +442,204 @@
 +	type Sub2GroupOpt = { key_id: number; group_id: number; id: string; name: string; rate_multiplier: number };
 +	let modelGroupsMap: Record<string, Sub2GroupOpt[]> = {};
 +	let selectedModelGroups: Record<string, string> = {};
@@ -1381,7 +1416,7 @@ index b16e982..c9a97a7 100644
 +
 +	function formatRate(rate: number) {
 +		const n = Number(rate ?? 1);
-+		return Number.isInteger(n) ? `${n}x` : `${n.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')}x`;
++		return `${n}x`;
 +	};
 +
 +	function resolveModelGroup(groups: Sub2GroupOpt[] = [], chosenId?: string) {
@@ -1411,8 +1446,9 @@ index b16e982..c9a97a7 100644
 +	};
 +
 +	import { onMount as onSelectorMount } from 'svelte';
-+	const route = getContext<{selected: null | {key_id:number;group_id:number;model:string;revision:string}}>('sub2-route');
++	const route = getContext<{selected: null | {key_id:number;group_id:number;model:string;revision:string;rate_multiplier:number}}>('sub2-route');
 +	let revision = '';
++	let rememberGroups = false;
 +	// Remember explicit choices only within this workspace grant. A check mark
 +	// never changes the route until the user clicks the group again.
 +	let remembered = new Map<string, string>();
@@ -1428,24 +1464,28 @@ index b16e982..c9a97a7 100644
 +		if (!route) return;
 +		const id = ++requestId;
 +		try {
-+			const res = await fetch('/api/v1/web-chat/options', {
-+				headers: { Authorization: 'Bearer ' + localStorage.token },
-+				cache: 'no-store', credentials: 'same-origin'
-+			});
-+			if (!res.ok) throw new Error();
-+			const {data} = await res.json();
++			const data = await getWorkspace().options();
 +			if (id !== requestId) return;
 +			const map: Record<string,Sub2GroupOpt[]> = Object.create(null);
 +			const chosen: Record<string,string> = Object.create(null);
++			rememberGroups = !!data.remembered_groups;
++			const preferred = rememberGroups ? Number(new URLSearchParams(location.search).get('group_id')) : 0;
 +			if (revision !== data.revision) remembered.clear();
 +			for (const option of data.choices) {
 +				for (const model of option.models) {
-+					const group = {...option, id:String(option.key_id)+"/"+option.group_id, name:option.group_name+' · '+option.key_name+' #'+option.key_id};
++					const group = {...option, id:String(option.key_id)+"/"+option.group_id, name:option.group_name+' · '+option.key_name+(option.key_id ? ' #'+option.key_id : '')};
 +					(map[model] ??= []).push(group);
 +					if (remembered.get(model) === group.id) chosen[model] = group.id;
 +					const current = route.selected;
 +					if (current?.model === model && current.revision === data.revision &&
 +						current.key_id === group.key_id && current.group_id === group.group_id) chosen[model] = group.id;
++				}
++			}
++			if (rememberGroups) {
++				for (const [model, groups] of Object.entries(map)) {
++					const match = groups.find(g => g.group_id === preferred) ??
++						groups.find(g => g.group_id === data.remembered_groups[model]);
++					if (match && !chosen[model]) chosen[model] = match.id;
 +				}
 +			}
 +			if (route.selected && (route.selected.revision !== data.revision ||
@@ -1535,17 +1575,39 @@ index b16e982..c9a97a7 100644
 +		}
 +	};
 +
-+	const commitGroupAndSelect = (item: any, index: number, groupId: string) => {
++	const commitGroupAndSelect = async (item: any, index: number, groupId: string) => {
 +		const group = modelGroupsMap[item.value]?.find(g => g.id === groupId);
 +		if (!group || !route || !revision) return;
-+		route.selected = { model:item.value, key_id:group.key_id, group_id:group.group_id, revision };
++		if (selectingGroup) return;
++		const selected = { model:item.value, key_id:group.key_id, group_id:group.group_id, revision, rate_multiplier:group.rate_multiplier };
++		if (!group.key_id || rememberGroups) {
++			selectingGroup = true;
++			try {
++				await getWorkspace().ready();
++				const res = await fetch('/api/v1/web-chat/route', {
++					method:'POST', credentials:'same-origin', redirect:'error',
++					headers:{Authorization:'Bearer '+localStorage.token, 'Content-Type':'application/json'},
++					body:JSON.stringify(selected)
++				});
++				if (!res.ok) throw new Error();
++				const {data} = await res.json();
++				if (!getWorkspace().current() || data.revision !== revision || data.group_id !== group.group_id ||
++					data.model !== item.value || !(data.key_id > 0)) throw new Error();
++				group.key_id = selected.key_id = data.key_id;
++				group.id = data.key_id + '/' + group.group_id;
++			} catch {
++				toast.error($i18n.language.startsWith('zh') ? '无法确认分组，请检查密钥限额或重新选择。' : 'Check your key limit or choose the group again.');
++				return;
++			} finally { selectingGroup = false; }
++		}
++		route.selected = selected;
 +		remembered.set(item.value, group.id);
 +		selectedModelGroups = { ...selectedModelGroups, [item.value]: group.id };
 +		pendingModelForGroup = null;
 +		applySelectItem(item, index);
 +	};
 +
-@@ -444,0 +619,14 @@
+@@ -444,0 +647,14 @@
 +		const groups = modelGroupsMap[item.value] ?? [];
 +		if (!compareEnabled && groups.length > 0) {
 +			if (pendingModelForGroup?.item.value === item.value && isDesktopSubmenu) {
@@ -1560,14 +1622,14 @@ index b16e982..c9a97a7 100644
 +	};
 +
 +	const applySelectItem = (item, index: number) => {
-@@ -904,0 +1093 @@
+@@ -904,0 +1121 @@
 +		title={activeChosenGroup?.name}
-@@ -929,0 +1119 @@
+@@ -929,0 +1147 @@
 +				bind:this={panelElement}
-@@ -931 +1121 @@
+@@ -931 +1149 @@
 -					'w-[20rem]'} max-w-[calc(100vw-1rem)] justify-start rounded-xl border border-base-100 bg-base-0 p-0.5 shadow-lg outline-hidden dark:border-base-800 dark:bg-base-850 dark:text-base-0 flex flex-col overflow-hidden"
 +					'w-[22rem]'} max-w-[calc(100vw-1rem)] justify-start rounded-2xl border border-base-100 bg-base-0 p-1 shadow-xl outline-hidden dark:border-base-800 dark:bg-base-850 dark:text-base-0 flex flex-col overflow-hidden"
-@@ -934,0 +1125,37 @@
+@@ -934,0 +1153,37 @@
 +					{#if pendingModelForGroup && !isDesktopSubmenu}
 +						{@const activeGroupId = selectedModelGroups[pendingModelForGroup.item.value] }
 +						<div class="flex w-full box-border flex-col p-1.5">
@@ -1605,20 +1667,20 @@ index b16e982..c9a97a7 100644
 +							</div>
 +						</div>
 +					{:else}
-@@ -1060 +1287,3 @@
+@@ -1060 +1315,3 @@
 -							{#if items.length === 0 && $user?.role === 'admin'}
 +							{#if route && modelGroupsLoaded && availableItems.length === 0}
 +								<a href="/keys" class="block p-4 text-sm underline">{$i18n.language.startsWith('zh') ? '暂无可用分组或模型，前往密钥页检查权限与额度 →' : 'No available groups or models. Check your API keys →'}</a>
 +							{:else if items.length === 0 && $user?.role === 'admin'}
-@@ -1103,0 +1333 @@
+@@ -1103,0 +1361 @@
 +									if (pendingModelForGroup && isDesktopSubmenu) syncGroupSubmenuPosition(true);
-@@ -1113,0 +1344,3 @@
+@@ -1113,0 +1372,3 @@
 +										groupBadge={getModelBadge(item.value, modelGroupsMap, selectedModelGroups)}
 +										hasSubmenu={!compareEnabled && (modelGroupsMap[item.value]?.length ?? 0) > 0}
 +										submenuOpen={pendingModelForGroup?.item.value === item.value}
-@@ -1308,0 +1542 @@
+@@ -1308,0 +1570 @@
 +					{/if}
-@@ -1310,0 +1545,40 @@
+@@ -1310,0 +1573,40 @@
 +
 +			{#if pendingModelForGroup && isDesktopSubmenu}
 +				{@const activeGroupId = selectedModelGroups[pendingModelForGroup.item.value] }
@@ -2087,45 +2149,47 @@ index 019deee..34e1d9b 100644
 -		else await goto(`/notes/${note.id}`);
 +		else await goto(`/chat/notes/${note.id}`);
 diff --git a/src/lib/components/layout/Sidebar/UserMenu.svelte b/src/lib/components/layout/Sidebar/UserMenu.svelte
-index 41344ba..8e1d685 100644
+index 41344ba..dc93090 100644
 --- a/src/lib/components/layout/Sidebar/UserMenu.svelte
 +++ b/src/lib/components/layout/Sidebar/UserMenu.svelte
-@@ -3,2 +3 @@
+@@ -1,0 +2 @@
++	import { getWorkspace } from '$lib/sub2Sync.js';
+@@ -3,2 +4 @@
 -	import HotkeyHint from '$lib/components/common/HotkeyHint.svelte';
 -	import { createEventDispatcher, getContext, onMount, tick } from 'svelte';
 +	import { createEventDispatcher, getContext, tick } from 'svelte';
-@@ -8,6 +6,0 @@
+@@ -8,6 +7,0 @@
 -	import { fade, slide } from 'svelte/transition';
 -
 -	import { getUsage } from '$lib/apis';
 -	import { getLogoutRedirectUrl, getSessionUser, userSignOut } from '$lib/apis/auths';
 -
 -	import { showSettings, mobile, showSidebar, user, config, settings } from '$lib/stores';
-@@ -14,0 +8,2 @@
+@@ -14,0 +9,2 @@
 +	import { getSessionUser } from '$lib/apis/auths';
 +	import { showSettings, mobile, showSidebar, user } from '$lib/stores';
-@@ -19 +13,0 @@
+@@ -19 +14,0 @@
 -	import Tooltip from '$lib/components/common/Tooltip.svelte';
-@@ -21,0 +16 @@
+@@ -21,0 +17 @@
 +	import ArchiveBox from '$lib/components/icons/ArchiveBox.svelte';
-@@ -23,2 +17,0 @@
+@@ -23,2 +18,0 @@
 -	import ClockIcon from './icons/Clock.svelte';
 -	import CodeIcon from './icons/Code.svelte';
-@@ -26 +18,0 @@
+@@ -26 +19,0 @@
 -	import HelpCircleIcon from './icons/HelpCircle.svelte';
-@@ -28 +19,0 @@
+@@ -28 +20,0 @@
 -	import MapIcon from './icons/Map.svelte';
-@@ -30,2 +20,0 @@
+@@ -30,2 +21,0 @@
 -	import PinIcon from './icons/Pin.svelte';
 -	import PinSlashIcon from './icons/PinSlash.svelte';
-@@ -33,6 +21,0 @@
+@@ -33,6 +22,0 @@
 -	import KeyIcon from './icons/Key.svelte';
 -	import UserIcon from './icons/User.svelte';
 -	import WorkspaceIcon from './icons/Workspace.svelte';
 -	import XMarkIcon from './icons/XMark.svelte';
 -	import { updateUserStatus, updateUserSettings } from '$lib/apis/users';
 -	import { toast } from 'svelte-sonner';
-@@ -44,7 +26,0 @@
+@@ -44,7 +27,0 @@
 -	let confirmSignOut = false;
 -	const signOut = async () => {
 -		const res = await userSignOut();
@@ -2133,36 +2197,27 @@ index 41344ba..8e1d685 100644
 -		location.href = getLogoutRedirectUrl(res?.redirect_url);
 -		show = false;
 -	};
-@@ -52 +27,0 @@
+@@ -52 +28,0 @@
 -
-@@ -55,2 +30 @@
+@@ -55,2 +31 @@
 -
 -	export let className = 'w-[15rem]';
 +	export let className = 'w-[17rem]';
-@@ -58 +31,0 @@
+@@ -58 +32,0 @@
 -
-@@ -60,0 +34 @@
+@@ -60,0 +35 @@
 +	let confirmSignOut = false;
-@@ -62 +35,0 @@
+@@ -62 +36,0 @@
 -	let shiftKey = false;
-@@ -66,6 +39,10 @@
+@@ -66,29 +40,4 @@
 -	const DEFAULT_PINNED_ITEMS = ['notes', 'workspace'];
 -
 -	$: pinnedItems = $settings?.pinnedMenuItems ?? DEFAULT_PINNED_ITEMS;
 -
 -	const isPinned = (id: string) => {
 -		return pinnedItems.includes(id);
-+	const signOut = async () => {
-+		const token = localStorage.getItem('token');
-+		await fetch('/api/v1/web-chat/logout', {
-+			method: 'POST',
-+			headers: { Authorization: 'Bearer ' + token },
-+			credentials: 'same-origin'
-+		}).catch(() => {});
-+		localStorage.removeItem('token');
-+		show = false;
-+		location.href = '/keys';
-@@ -74,9 +51,2 @@
+-	};
+-
 -	const togglePin = async (id: string) => {
 -		let updated;
 -		if (isPinned(id)) {
@@ -2172,9 +2227,8 @@ index 41344ba..8e1d685 100644
 -		}
 -		await settings.set({ ...$settings, pinnedMenuItems: updated });
 -		await updateUserSettings(localStorage.token, { ui: { pinnedMenuItems: updated } });
-+	const handleDropdownChange = (state) => {
-+		dispatch('change', state);
-@@ -85,8 +55,6 @@
+-	};
+-
 -	let usage = null;
 -	const getUsageInfo = async () => {
 -		const res = await getUsage(localStorage.token).catch((error) => {
@@ -2183,28 +2237,41 @@ index 41344ba..8e1d685 100644
 -
 -		if (res) {
 -			usage = res;
+-		} else {
+-			usage = null;
++	const signOut = async () => {
++		if (await getWorkspace().logout()) {
++			location.replace('/login');
++			return;
+@@ -95,0 +45,9 @@
++		const token = localStorage.getItem('token');
++		await fetch('/api/v1/web-chat/logout', {
++			method: 'POST',
++			headers: { Authorization: 'Bearer ' + token },
++			credentials: 'same-origin'
++		}).catch(() => {});
++		localStorage.removeItem('token');
++		show = false;
++		location.href = '/keys';
+@@ -99,0 +58 @@
++	};
+@@ -101,3 +60,12 @@
+-		// Fetch usage info when dropdown opens, if user has permission
+-		if (state && ($config?.features?.enable_public_active_users_count || role === 'admin')) {
+-			getUsageInfo();
 +	const navigateTo = async (href: string, e: MouseEvent) => {
 +		if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
 +		e.preventDefault();
 +		show = false;
 +		if (appLayout?.openPageTab) {
 +			appLayout.openPageTab(href);
-@@ -94 +62 @@
--			usage = null;
++		} else {
 +			goto(href);
-@@ -96,8 +64,3 @@
--	};
--
--	const handleDropdownChange = (state) => {
--		dispatch('change', state);
--
--		// Fetch usage info when dropdown opens, if user has permission
--		if (state && ($config?.features?.enable_public_active_users_count || role === 'admin')) {
--			getUsageInfo();
++		}
 +		if ($mobile) {
 +			await tick();
 +			showSidebar.set(false);
-@@ -108,12 +70,0 @@
+@@ -108,12 +75,0 @@
 -<svelte:window
 -	on:keydown={(e) => {
 -		if (e.key === 'Shift') shiftKey = true;
@@ -2217,20 +2284,20 @@ index 41344ba..8e1d685 100644
 -	}}
 -/>
 -
-@@ -131 +82 @@
+@@ -131 +87 @@
 -		<DropdownMenu className="{className} font-sans text-xs">
 +		<DropdownMenu className="{className} font-sans rounded-2xl p-2 shadow-lg">
-@@ -133 +84 @@
+@@ -133 +89 @@
 -				<div>
 +				<div class="px-1.5 pt-1 pb-2">
-@@ -135,2 +85,0 @@
+@@ -135,2 +90,0 @@
 -						role="menuitem"
 -						class="flex h-[1.6875rem] items-center gap-2 rounded-xl px-2 text-xs w-full hover:bg-base-50/60 dark:hover:bg-base-800/60 transition cursor-pointer select-none text-left"
-@@ -137,0 +87 @@
+@@ -137,0 +92 @@
 +						class="flex w-full items-center gap-3 rounded-xl px-1 py-1 text-left hover:bg-base-50/70 dark:hover:bg-base-800/60 transition"
-@@ -141 +90,0 @@
+@@ -141 +95,0 @@
 -
-@@ -148,89 +97,8 @@
+@@ -148,89 +102,8 @@
 -						<div class="self-center shrink-0 size-4.5 flex items-center justify-center">
 -							<img
 -								src={`${WEBUI_API_BASE_URL}/users/${$user.id}/profile/image`}
@@ -2328,7 +2395,7 @@ index 41344ba..8e1d685 100644
 +						<div class="min-w-0 flex-1">
 +							<div class="truncate text-[1rem] font-medium leading-snug text-base-900 dark:text-base-100">
 +								{$user.name}
-@@ -238,15 +106,3 @@
+@@ -238,15 +111,3 @@
 -						</div>
 -					</div>
 -				{:else}
@@ -2347,7 +2414,7 @@ index 41344ba..8e1d685 100644
 +							<div class="mt-0.5 flex items-center gap-1.5 text-[0.8125rem] text-base-500 dark:text-base-400">
 +								<span class="inline-block size-2 rounded-full bg-green-500"></span>
 +								<span>在线</span>
-@@ -254,34 +109,0 @@
+@@ -254,294 +114,0 @@
 -							<div class="self-center truncate">{$i18n.t('Update your status')}</div>
 -						</button>
 -					</div>
@@ -2382,7 +2449,7 @@ index 41344ba..8e1d685 100644
 -					>
 -						<div class="self-center">
 -							<WorkspaceIcon className="size-3.5" strokeWidth="1.5" />
-@@ -289,262 +111 @@
+-						</div>
 -						<div class="self-center truncate">{$i18n.t('Workspace')}</div>
 -					</a>
 -					{#if shiftKey}
@@ -2642,15 +2709,15 @@ index 41344ba..8e1d685 100644
 -					>
 -						<div class="self-center">
 -							<HelpCircleIcon className="size-3.5" />
--						</div>
+@@ -549,2 +116 @@
 -						<div class=" self-center truncate">{$i18n.t('Documentation')}</div>
 -					</a>
 +					</button>
-@@ -552,2 +113 @@
+@@ -552,2 +118 @@
 -					<!-- Releases -->
 -					<a
 +					<button
-@@ -555,5 +115,2 @@
+@@ -555,5 +120,2 @@
 -						href="https://github.com/open-webui/open-webui/releases"
 -						target="_blank"
 -						draggable="false"
@@ -2658,9 +2725,9 @@ index 41344ba..8e1d685 100644
 -						id="chat-share-button"
 +						type="button"
 +						class="mt-2.5 flex w-full items-center justify-center gap-2 rounded-xl bg-base-100/80 dark:bg-base-800/80 px-3 py-2 text-[0.875rem] text-base-700 dark:text-base-200 hover:bg-base-200/70 dark:hover:bg-base-700/80 transition cursor-pointer select-none"
-@@ -561,0 +119 @@
+@@ -561,0 +124 @@
 +							showUserStatusModal = true;
-@@ -564,28 +122,8 @@
+@@ -564,28 +127,8 @@
 -						<div class="self-center">
 -							<MapIcon className="size-3.5" />
 -						</div>
@@ -2697,7 +2764,7 @@ index 41344ba..8e1d685 100644
 +						<span class="truncate">{$user?.status_message || '更新您的状态'}</span>
 +					</button>
 +				</div>
-@@ -594,27 +132 @@
+@@ -594,27 +137 @@
 -			<hr class="border-base-50/30 dark:border-base-800/30 my-0.5 mx-1 p-0" />
 -
 -			{#if role === 'admin'}
@@ -2726,13 +2793,13 @@ index 41344ba..8e1d685 100644
 -				</a>
 -			{/if}
 +			<hr class="border-base-100 dark:border-base-800 my-1 mx-1" />
-@@ -624 +135,0 @@
+@@ -624 +140,0 @@
 -				class="flex h-[1.6875rem] items-center gap-2 rounded-xl px-2 text-[0.8125rem] w-full hover:bg-base-50/60 dark:hover:bg-base-800/60 transition cursor-pointer select-none"
-@@ -625,0 +137 @@
+@@ -625,0 +142 @@
 +				class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-[0.9375rem] text-base-800 dark:text-base-100 hover:bg-base-100/80 dark:hover:bg-base-800/70 transition cursor-pointer select-none"
-@@ -628 +139,0 @@
+@@ -628 +144,0 @@
 -
-@@ -629,0 +141,9 @@
+@@ -629,0 +146,9 @@
 +					if ($mobile) {
 +						await tick();
 +						showSidebar.set(false);
@@ -2742,7 +2809,7 @@ index 41344ba..8e1d685 100644
 +				<Settings className="size-4.5 shrink-0" strokeWidth="1.6" />
 +				<span class="truncate">{$i18n.t('Settings')}</span>
 +			</button>
-@@ -630,0 +151,7 @@
+@@ -630,0 +156,7 @@
 +			<button
 +				role="menuitem"
 +				type="button"
@@ -2750,7 +2817,7 @@ index 41344ba..8e1d685 100644
 +				on:click={async () => {
 +					show = false;
 +					await showSettings.set('archived_chats');
-@@ -637,5 +164,2 @@
+@@ -637,5 +169,2 @@
 -				<div class="self-center">
 -					<Settings className="size-3.5" strokeWidth="1.5" />
 -				</div>
@@ -2758,7 +2825,7 @@ index 41344ba..8e1d685 100644
 -				<HotkeyHint name="openSettings" className="ms-auto" />
 +				<ArchiveBox className="size-4.5 shrink-0" strokeWidth="1.6" />
 +				<span class="truncate">已归档对话</span>
-@@ -643,0 +168,26 @@
+@@ -643,0 +173,26 @@
 +			<hr class="border-base-100 dark:border-base-800 my-1 mx-1" />
 +
 +			<a
@@ -2785,11 +2852,11 @@ index 41344ba..8e1d685 100644
 +
 +			<hr class="border-base-100 dark:border-base-800 my-1 mx-1" />
 +
-@@ -646 +195,0 @@
+@@ -646 +200,0 @@
 -				class="flex h-[1.6875rem] items-center gap-2 rounded-xl px-2 text-[0.8125rem] w-full hover:bg-base-50/60 dark:hover:bg-base-800/60 transition cursor-pointer select-none"
-@@ -647,0 +197 @@
+@@ -647,0 +202 @@
 +				class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-[0.9375rem] text-base-800 dark:text-base-100 hover:bg-base-100/80 dark:hover:bg-base-800/70 transition cursor-pointer select-none"
-@@ -654,4 +204,2 @@
+@@ -654,4 +209,2 @@
 -				<div class="self-center">
 -					<LogOutIcon className="size-3.5" strokeWidth="1.5" />
 -				</div>
@@ -3280,28 +3347,43 @@ index bffba3d..86059e8 100644
 -			goto('/workspace', { replaceState: true });
 +			goto('/chat/workspace', { replaceState: true });
 diff --git a/src/routes/+layout.svelte b/src/routes/+layout.svelte
-index 4c4f0e2..fb0c8fd 100644
+index 4c4f0e2..98af730 100644
 --- a/src/routes/+layout.svelte
 +++ b/src/routes/+layout.svelte
-@@ -191 +191 @@
+@@ -1,0 +2 @@
++	import { getWorkspace } from '$lib/sub2Sync.js';
+@@ -191 +192 @@
 -		const _socket = io(`${WEBUI_BASE_URL}` || undefined, {
 +		const _socket = io(undefined, {
-@@ -196 +196 @@
+@@ -196 +197 @@
 -			path: '/ws/socket.io',
 +			path: '/chat/ws/socket.io',
-@@ -518 +518 @@
+@@ -518 +519 @@
 -						goto('/calendar');
 +						goto('/chat/calendar');
-@@ -594 +594 @@
+@@ -594 +595 @@
 -								goto(`/c/${event.chat_id}`);
 +								goto(`/chat/c/${event.chat_id}`);
-@@ -855 +855 @@
+@@ -822,0 +824 @@
++		if (getWorkspace().extended) return;
+@@ -855 +857 @@
 -			await goto('/');
 +			await goto('/chat/');
-@@ -1185 +1185 @@
+@@ -915 +917,7 @@
+-		const originalFetch = window.fetch.bind(window);
++		const site = getWorkspace();
++		try { await site.start(); } catch {
++			if (!site.current()) location.replace('/keys');
++			else window.addEventListener('online', () => location.reload(), { once: true });
++			return;
++		}
++		const originalFetch = site.send;
+@@ -918,0 +927 @@
++			if (site.extended) return response;
+@@ -1185 +1194 @@
 -			await goto(`/error`);
 +			await goto(`/chat/error`);
-@@ -1287 +1287 @@
+@@ -1287 +1296 @@
 -		href="/opensearch.xml"
 +		href="/chat/opensearch.xml"
 diff --git a/src/routes/auth/sessions/[id]/+page.svelte b/src/routes/auth/sessions/[id]/+page.svelte

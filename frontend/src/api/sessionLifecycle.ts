@@ -9,7 +9,7 @@ export function sessionEnded(data: { code?: unknown; reason?: unknown }) {
 }
 
 export function removeLoginState() {
-  for (const key of ['auth_token', 'refresh_token', 'auth_user', 'token_expires_at', 'token']) {
+  for (const key of ['auth_token', 'refresh_token', 'auth_user', 'token_expires_at', 'token', 'chat.workspace']) {
     localStorage.removeItem(key)
   }
 }

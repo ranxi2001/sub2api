@@ -1,3 +1,4 @@
+import { flushWorkspaceLogout, storeWorkspace } from './webChatSync'
 import type { ApiKey } from '@/types'
 import { apiClient } from './client'
 import { storedLoginFor } from './sessionLifecycle'
@@ -22,6 +23,7 @@ export async function openChat(id?: number) {
       throw new Error('Web chat unavailable')
     }
   }
+  if (!(await flushWorkspaceLogout()) || getStoredUserID() !== owner) throw new Error('Pending logout')
   const { data } = await apiClient.post('/web-chat/session', id === undefined ? {} : { key_id: id })
   // A different tab may have logged out or switched accounts during sign-in.
   // Compare owners, not raw tokens: the API client can refresh the same session.
@@ -29,6 +31,7 @@ export async function openChat(id?: number) {
     throw new Error('Web chat unavailable')
   }
   // Open WebUI uses this storage key. Never copy a Sub2 credential here.
-  localStorage.setItem('token', data.token)
+  if (data.owner != null && data.owner !== owner) throw new Error('Workspace changed')
+  storeWorkspace({ ...data, owner })
   window.location.assign('/chat/')
 }
