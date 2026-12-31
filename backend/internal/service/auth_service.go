@@ -91,6 +91,7 @@ type AuthService struct {
 	defaultSubAssigner    DefaultSubscriptionAssigner
 	userPlatformQuotaRepo UserPlatformQuotaRepository
 	mcpGrantRevoker       MCPGrantRevoker
+	revokeWebChat         func(int64)
 }
 
 type CaptchaProof struct {
@@ -2015,6 +2016,9 @@ func (s *AuthService) RevokeAllUserTokens(ctx context.Context, userID int64) err
 
 	if err := s.RevokeAllUserSessions(ctx, userID); err != nil {
 		logger.LegacyPrintf("service.auth", "[Auth] Failed to revoke refresh sessions after token invalidation for user %d: %v", userID, err)
+	}
+	if s.revokeWebChat != nil {
+		s.revokeWebChat(userID)
 	}
 	// A browser JWT can mint a long-lived MCP grant, so revoking every session
 	// must also revoke those grants. Fail loudly: the caller can retry.

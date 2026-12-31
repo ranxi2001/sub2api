@@ -50,6 +50,7 @@ type chatSession struct {
 type chatBridge struct {
 	mu         sync.Mutex
 	grants     map[string]chatSession
+	pending    map[*chatHandoff]struct{}
 	webui      *url.URL
 	transport  http.RoundTripper
 	gateway    http.Handler
@@ -70,7 +71,7 @@ func chatOrigin(value string) *url.URL {
 	return u
 }
 
-func RegisterWebChat(v1 *gin.RouterGroup, gateway *gin.Engine, keys *service.APIKeyService, jwt middleware.JWTAuthMiddleware, settings *service.SettingService, limiter *middleware.PanelRateLimiter, catalog chatCatalog) {
+func RegisterWebChat(v1 *gin.RouterGroup, gateway *gin.Engine, keys *service.APIKeyService, jwt middleware.JWTAuthMiddleware, settings *service.SettingService, limiter *middleware.PanelRateLimiter, catalog chatCatalog) func(int64) {
 	b := &chatBridge{
 		keys: keys, grants: make(map[string]chatSession),
 		webui:      chatOrigin(os.Getenv("WEB_CHAT_OPEN_WEBUI_ORIGIN")),
@@ -122,7 +123,7 @@ func RegisterWebChat(v1 *gin.RouterGroup, gateway *gin.Engine, keys *service.API
 	auth := []gin.HandlerFunc{gin.HandlerFunc(jwt), middleware.BackendModeUserGuard(settings)}
 	chat.GET("/status", auth[0], auth[1], limiter.Global(), func(c *gin.Context) { response.Success(c, gin.H{"enabled": enabled}) })
 	if !enabled {
-		return
+		return nil
 	}
 	v1.Use(b.revokeOnLogout)
 	for _, prefix := range []string{"/chat/api/*path", "/chat/ws/*path"} {
@@ -198,6 +199,7 @@ func RegisterWebChat(v1 *gin.RouterGroup, gateway *gin.Engine, keys *service.API
 	chat.POST("/session", auth[0], auth[1], limiter.Global(), limiter.Heavy(), b.start)
 	chat.POST("/v1/chat/completions", b.provider, b.forward)
 	chat.GET("/v1/models", b.provider, loadChoices)
+	return b.revokeAccount
 }
 
 func usableChatKey(k *service.APIKey, uid int64) bool {
@@ -213,6 +215,8 @@ func (b *chatBridge) start(c *gin.Context) {
 		c.AbortWithStatus(400)
 		return
 	}
+	handoff := b.beginHandoff(subject.UserID)
+	defer b.finishHandoff(handoff)
 	if len(req) == 1 {
 		if json.Unmarshal(req["key_id"], &keyID) != nil || keyID <= 0 {
 			c.AbortWithStatus(400)
@@ -238,6 +242,11 @@ func (b *chatBridge) start(c *gin.Context) {
 	s.expiry = time.Now().Add(20 * time.Minute)
 	previous, _ := c.Cookie(chatCookie)
 	b.mu.Lock()
+	if handoff.revoked {
+		b.mu.Unlock()
+		c.AbortWithStatus(http.StatusUnauthorized)
+		return
+	}
 	for id, old := range b.grants {
 		if old.uid == s.uid || previous == id || !old.expiry.After(time.Now()) {
 			delete(b.grants, id)
@@ -324,28 +333,6 @@ func (b *chatBridge) provider(c *gin.Context) {
 		}
 	}
 	c.AbortWithStatus(403)
-}
-
-func (b *chatBridge) revokeOnLogout(c *gin.Context) {
-	if c.Request.Method != http.MethodPost || c.FullPath() != "/api/v1/auth/logout" {
-		return
-	}
-	b.clearGrant(c)
-}
-
-func (b *chatBridge) logout(c *gin.Context) {
-	b.clearGrant(c)
-	c.Status(http.StatusNoContent)
-}
-
-func (b *chatBridge) clearGrant(c *gin.Context) {
-	if id, err := c.Cookie(chatCookie); err == nil {
-		b.mu.Lock()
-		delete(b.grants, id)
-		b.mu.Unlock()
-		http.SetCookie(c.Writer, &http.Cookie{Name: chatAssetCookie, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, Path: "/chat/api/v1/", MaxAge: -1})
-		http.SetCookie(c.Writer, &http.Cookie{Name: chatCookie, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, Path: "/", MaxAge: -1})
-	}
 }
 
 type chatPolicy struct {
