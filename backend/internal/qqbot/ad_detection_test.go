@@ -153,3 +153,18 @@ func TestVisionConfigDefaultsAndBounds(t *testing.T) {
 		require.Error(t, validateAdModeration(c.Moderation.Ad))
 	}
 }
+
+func TestAdvertisementImagesExcludeFaces(t *testing.T) {
+	var e Event
+	require.NoError(t, json.Unmarshal([]byte(`{"msg_elements":[
+		{"type":"face","attachments":[{"content_type":"image/png","url":"face"}]},
+		{"faceType":6,"attachments":[{"content_type":"image/png","url":"large-face"}]},
+		{"type":"image","attachments":[{"content_type":"image/png","url":"photo"}]}
+	]}`), &e))
+	_, parts := eventParts(advertisementEvent(e))
+	want := []Attachment{{ContentType: "image/png", URL: "photo"}}
+	require.Equal(t, want, imageAttachments(parts))
+	require.Equal(t, want, ownImageAttachments(e))
+	e.MessageType = 103
+	require.Equal(t, want, quotedImageAttachments(e))
+}

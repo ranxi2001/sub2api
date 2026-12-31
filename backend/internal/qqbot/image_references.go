@@ -26,7 +26,7 @@ func quotedImageAttachments(e Event) []Attachment {
 			remaining--
 			isQuote := quoted || element.MessageType == 103
 			if isQuote {
-				attachments = append(attachments, element.Attachments...)
+				attachments = append(attachments, element.messageAttachments()...)
 			}
 			visit(element.MsgElements, depth+1, isQuote)
 		}
@@ -53,7 +53,7 @@ func ownImageAttachments(e Event) []Attachment {
 			if element.MessageType == 103 {
 				continue
 			}
-			attachments = append(attachments, element.Attachments...)
+			attachments = append(attachments, element.messageAttachments()...)
 			visit(element.MsgElements, depth+1)
 		}
 	}
