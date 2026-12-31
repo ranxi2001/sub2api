@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_SITE_THEME,
   SITE_THEME_STYLE_ID,
+  THEME_FONT_OPTIONS,
   applySiteTheme,
   buildSiteThemeCss,
   normalizeSiteTheme,
@@ -69,15 +70,39 @@ describe('useSiteTheme', () => {
     }
   })
 
-  it('uses local fonts only and clears a previous font/radius override', () => {
+  it('uses local fonts only across all font options and clears a previous font/radius override', () => {
+    for (const font of THEME_FONT_OPTIONS) {
+      const out = buildSiteThemeCss({ ...DEFAULT_SITE_THEME, theme_font: font })
+      expectNoFontDownload(out)
+    }
     applySiteTheme({ ...DEFAULT_SITE_THEME, theme_radius: 0, theme_font: 'inter' })
     expect(css()).toContain('--ui-radius:0rem;')
     expect(css()).toContain("--font-sans:'Inter', system-ui")
+    expectNoFontDownload(css())
+    applySiteTheme({ ...DEFAULT_SITE_THEME, theme_font: 'lxgw-wenkai' })
+    expect(css()).toContain("--font-sans:'LXGW WenKai'")
     expectNoFontDownload(css())
     applySiteTheme(DEFAULT_SITE_THEME)
     expect(css()).toContain('--ui-radius:0.375rem;')
     expect(css()).not.toContain("--font-sans:'Inter'")
     expect(document.querySelectorAll(`#${SITE_THEME_STYLE_ID}`)).toHaveLength(1)
+  })
+
+  it('supports canonical custom #rrggbb primary and neutral colors while keeping their scales distinct', () => {
+    const normalized = normalizeSiteTheme({ theme_primary: '#685AA6', theme_neutral: '#685AA6', theme_font: 'harmonyos-sans' })
+    expect(normalized.theme_primary).toBe('#685aa6')
+    expect(normalized.theme_neutral).toBe('#685aa6')
+    expect(normalized.theme_font).toBe('harmonyos-sans')
+
+    const out = buildSiteThemeCss(normalized)
+    const lightRule = block(out, 'html:root:not(.dark){')
+    const darkRule = block(out, 'html:root.dark{')
+    expect(lightRule).toContain(`--ui-primary:${paletteHex('#685aa6', 700, 'primary')};`)
+    expect(darkRule).toContain(`--ui-primary:${paletteHex('#685aa6', 400, 'primary')};`)
+    expect(lightRule).toContain(`--signal-bg:${paletteHex('#685aa6', 50, 'neutral')};`)
+    expect(darkRule).toContain(`--signal-bg:${paletteHex('#685aa6', 950, 'neutral')};`)
+    expect(paletteHex('#685aa6', 700, 'primary')).not.toBe(paletteHex('#685aa6', 700, 'neutral'))
+    expectNoFontDownload(out)
   })
 
   it('keeps visitor presets independent from site settings and restores the latest default', () => {
@@ -106,7 +131,7 @@ describe('useSiteTheme', () => {
     expect(useSiteTheme().preset.value).toBeNull()
   })
 
-  it('never writes a value outside the allowlist', () => {
+  it('never writes a value outside the allowlist or valid 6-digit hex colors', () => {
     const hostile = {
       theme_primary: 'red;}body{display:none',
       theme_neutral: 'url(javascript:alert(1))',
@@ -115,6 +140,7 @@ describe('useSiteTheme', () => {
       theme_default_mode: 'dark;color:red'
     }
     expect(normalizeSiteTheme(hostile)).toEqual(DEFAULT_SITE_THEME)
+    expect(normalizeSiteTheme({ theme_primary: '#fff', theme_neutral: '#123456;color:red' })).toEqual(DEFAULT_SITE_THEME)
     expect(normalizeSiteTheme({ theme_radius: 99 }).theme_radius).toBe(0.375)
     expect(normalizeSiteTheme(null)).toEqual(DEFAULT_SITE_THEME)
     expect(normalizeSiteTheme('green')).toEqual(DEFAULT_SITE_THEME)

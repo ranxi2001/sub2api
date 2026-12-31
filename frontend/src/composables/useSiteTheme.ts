@@ -3,19 +3,37 @@ import {
   CHROMATIC_PALETTE_NAMES,
   NEUTRAL_PALETTE_NAMES,
   PALETTE_SHADES,
+  normalizeHexColor,
   paletteHex,
   paletteRgbChannels,
+  type HexColor,
   type NeutralPaletteName,
-  type PaletteName,
+  type PaletteColorRef,
+  type PaletteKind,
 } from '@/theme/palettes'
 
 export const THEME_PRIMARY_OPTIONS = ['black', ...CHROMATIC_PALETTE_NAMES] as const
 export const THEME_NEUTRAL_OPTIONS = NEUTRAL_PALETTE_NAMES
 export const THEME_RADIUS_OPTIONS = [0, 0.125, 0.25, 0.375, 0.5] as const
-export const THEME_FONT_OPTIONS = ['system', 'public-sans', 'inter', 'noto-sans-sc'] as const
+export const THEME_FONT_OPTIONS = [
+  'system',
+  'public-sans',
+  'inter',
+  'plus-jakarta-sans',
+  'ibm-plex-sans',
+  'noto-sans-sc',
+  'pingfang',
+  'harmonyos-sans',
+  'misans',
+  'noto-serif-sc',
+  'lxgw-wenkai',
+  'jetbrains-mono'
+] as const
 export const THEME_MODE_OPTIONS = ['system', 'light', 'dark'] as const
 
-export type ThemePrimary = (typeof THEME_PRIMARY_OPTIONS)[number]
+export type ThemePrimaryPreset = (typeof THEME_PRIMARY_OPTIONS)[number]
+export type ThemePrimary = ThemePrimaryPreset | HexColor
+export type ThemeNeutral = NeutralPaletteName | HexColor
 export type ThemeRadius = (typeof THEME_RADIUS_OPTIONS)[number]
 export type ThemeFont = (typeof THEME_FONT_OPTIONS)[number]
 export type ThemeMode = (typeof THEME_MODE_OPTIONS)[number]
@@ -23,7 +41,7 @@ export type ThemeMode = (typeof THEME_MODE_OPTIONS)[number]
 /** Same field names as the public settings and /admin/settings/theme responses. */
 export interface SiteThemeSettings {
   theme_primary: ThemePrimary
-  theme_neutral: NeutralPaletteName
+  theme_neutral: ThemeNeutral
   theme_radius: ThemeRadius
   theme_font: ThemeFont
   theme_default_mode: ThemeMode
@@ -41,16 +59,24 @@ export const DEFAULT_SITE_THEME: Readonly<SiteThemeSettings> = Object.freeze({
 const SYSTEM_FONT_STACK = "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif"
 
 /**
- * Font-family stacks only; nothing is downloaded (Google Fonts is blocked for
- * mainland China visitors). Self-hosted @font-face files for Public Sans, Inter
- * and Noto Sans SC are not bundled; visitors without these fonts installed
- * get the system fallback. No external font requests are made.
+ * Local font-family stacks only; nothing is downloaded (Google Fonts is blocked
+ * for mainland China visitors). Visitors without an optional font installed
+ * fall back cleanly to the platform CJK / serif / monospace stack. No external
+ * font requests are made.
  */
 export const THEME_FONT_STACKS: Readonly<Record<ThemeFont, string | null>> = {
   system: null,
   'public-sans': `'Public Sans', ${SYSTEM_FONT_STACK}`,
   inter: `'Inter', ${SYSTEM_FONT_STACK}`,
-  'noto-sans-sc': `'Noto Sans SC', ${SYSTEM_FONT_STACK}`
+  'plus-jakarta-sans': `'Plus Jakarta Sans', ${SYSTEM_FONT_STACK}`,
+  'ibm-plex-sans': `'IBM Plex Sans', 'IBM Plex Sans SC', ${SYSTEM_FONT_STACK}`,
+  'noto-sans-sc': `'Noto Sans SC', 'Source Han Sans SC', 'Source Han Sans CN', ${SYSTEM_FONT_STACK}`,
+  pingfang: `'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', ${SYSTEM_FONT_STACK}`,
+  'harmonyos-sans': `'HarmonyOS Sans SC', 'HarmonyOS Sans', 'PingFang SC', 'Microsoft YaHei', ${SYSTEM_FONT_STACK}`,
+  misans: `'MiSans', 'MiSans VF', 'PingFang SC', 'Microsoft YaHei', ${SYSTEM_FONT_STACK}`,
+  'noto-serif-sc': `'Noto Serif SC', 'Source Han Serif SC', 'Source Han Serif CN', 'Songti SC', 'STSong', 'SimSun', Georgia, serif`,
+  'lxgw-wenkai': `'LXGW WenKai', 'LXGW WenKai Screen', 'LXGW WenKai Lite', 'Kaiti SC', 'STKaiti', 'KaiTi', serif`,
+  'jetbrains-mono': `'JetBrains Mono', 'Cascadia Code', 'Fira Code', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'PingFang SC', 'Microsoft YaHei', monospace`
 }
 
 export const SITE_THEME_STYLE_ID = 'site-theme-vars'
@@ -60,12 +86,18 @@ function pick<T extends string | number>(options: readonly T[], value: unknown, 
   return index >= 0 ? options[index] : fallback
 }
 
-/** Keeps only allowlisted values; anything else (or a missing field) becomes the default. */
+function pickColor<T extends string>(options: readonly T[], value: unknown, fallback: T): T | HexColor {
+  const index = options.indexOf(value as T)
+  if (index >= 0) return options[index]
+  return normalizeHexColor(value) ?? fallback
+}
+
+/** Keeps allowlisted values and canonical `#rrggbb` custom colors; anything else becomes the default. */
 export function normalizeSiteTheme(input: unknown): SiteThemeSettings {
   const source = (input !== null && typeof input === 'object' ? input : {}) as Record<string, unknown>
   return {
-    theme_primary: pick(THEME_PRIMARY_OPTIONS, source.theme_primary, DEFAULT_SITE_THEME.theme_primary),
-    theme_neutral: pick(THEME_NEUTRAL_OPTIONS, source.theme_neutral, DEFAULT_SITE_THEME.theme_neutral),
+    theme_primary: pickColor(THEME_PRIMARY_OPTIONS, source.theme_primary, DEFAULT_SITE_THEME.theme_primary as ThemePrimaryPreset),
+    theme_neutral: pickColor(THEME_NEUTRAL_OPTIONS, source.theme_neutral, DEFAULT_SITE_THEME.theme_neutral as NeutralPaletteName),
     theme_radius: pick(THEME_RADIUS_OPTIONS, source.theme_radius, DEFAULT_SITE_THEME.theme_radius),
     theme_font: pick(THEME_FONT_OPTIONS, source.theme_font, DEFAULT_SITE_THEME.theme_font),
     theme_default_mode: pick(THEME_MODE_OPTIONS, source.theme_default_mode, DEFAULT_SITE_THEME.theme_default_mode)
@@ -76,36 +108,38 @@ type Vars = Record<string, string>
 function rule(selector: string, vars: Vars): string {
   return `${selector}{${Object.entries(vars).map(([name, value]) => `${name}:${value};`).join('')}}`
 }
-function scale(prefix: string, palette: PaletteName): Vars {
-  return Object.fromEntries(PALETTE_SHADES.map(shade => [`${prefix}-${shade}`, paletteRgbChannels(palette, shade)]))
+function scale(prefix: string, palette: PaletteColorRef, kind: PaletteKind): Vars {
+  return Object.fromEntries(PALETTE_SHADES.map(shade => [`${prefix}-${shade}`, paletteRgbChannels(palette, shade, kind)]))
 }
 
 /** Tailwind v3 utilities and the imported dashboard share the same palette. */
 export function buildSiteThemeCss(input: unknown): string {
   const theme = normalizeSiteTheme(input)
-  const primary = theme.theme_primary === 'black' ? theme.theme_neutral : theme.theme_primary
+  const primaryIsBlack = theme.theme_primary === 'black'
+  const primary: PaletteColorRef = theme.theme_primary === 'black' ? theme.theme_neutral : theme.theme_primary
+  const primaryKind: PaletteKind = primaryIsBlack ? 'neutral' : 'primary'
   const neutral = theme.theme_neutral
   const common: Vars = {
-    ...scale('--c-primary', primary), ...scale('--c-neutral', neutral),
+    ...scale('--c-primary', primary, primaryKind), ...scale('--c-neutral', neutral, 'neutral'),
     '--ui-radius': `${theme.theme_radius}rem`,
     '--font-sans': THEME_FONT_STACKS[theme.theme_font] ?? SYSTEM_FONT_STACK,
-    ...Object.fromEntries(PALETTE_SHADES.map(shade => [`--ui-color-neutral-${shade}`, paletteHex(neutral, shade)])),
+    ...Object.fromEntries(PALETTE_SHADES.map(shade => [`--ui-color-neutral-${shade}`, paletteHex(neutral, shade, 'neutral')])),
   }
   const rules = [false, true].map(dark => {
-    const accent = paletteHex(primary, dark ? 400 : 700)
+    const accent = paletteHex(primary, dark ? 400 : 700, primaryKind)
     return rule(dark ? 'html:root.dark' : 'html:root:not(.dark)', {
       ...common,
       '--ui-primary': accent,
-      '--signal-text': paletteHex(neutral, dark ? 100 : 900),
-      '--signal-muted': paletteHex(neutral, dark ? 400 : 600),
-      '--signal-line': paletteHex(neutral, dark ? 700 : 200),
-      '--signal-bg': paletteHex(neutral, dark ? 950 : 50),
-      '--signal-surface': dark ? paletteHex(neutral, 900) : '#ffffff',
+      '--signal-text': paletteHex(neutral, dark ? 100 : 900, 'neutral'),
+      '--signal-muted': paletteHex(neutral, dark ? 400 : 600, 'neutral'),
+      '--signal-line': paletteHex(neutral, dark ? 700 : 200, 'neutral'),
+      '--signal-bg': paletteHex(neutral, dark ? 950 : 50, 'neutral'),
+      '--signal-surface': dark ? paletteHex(neutral, 900, 'neutral') : '#ffffff',
       '--signal-accent': accent,
-      '--signal-command': paletteHex(primary, 700),
-      '--signal-command-hover': paletteHex(primary, 800),
+      '--signal-command': paletteHex(primary, 700, primaryKind),
+      '--signal-command-hover': paletteHex(primary, 800, primaryKind),
       '--signal-command-text': '#ffffff',
-      '--signal-nav-active': `rgb(${paletteRgbChannels(primary, dark ? 400 : 600)} / 0.12)`,
+      '--signal-nav-active': `rgb(${paletteRgbChannels(primary, dark ? 400 : 600, primaryKind)} / 0.12)`,
       '--signal-nav-active-text': accent,
       '--signal-hero-mark': accent,
       '--chart-primary': accent,
@@ -280,6 +314,9 @@ export const THEME_PRESETS = [
   { id: 'teal', primary: 'teal', neutral: 'slate', zh: '青绿', en: 'Teal' },
   { id: 'blue', primary: 'blue', neutral: 'slate', zh: '海蓝', en: 'Ocean blue' },
   { id: 'violet', primary: 'violet', neutral: 'zinc', zh: '柔紫', en: 'Soft violet' },
+  { id: 'wisteria', primary: 'wisteria', neutral: 'mist', zh: '月华浅堇', en: 'Wisteria' },
+  { id: 'sage', primary: 'sage', neutral: 'olive', zh: '鼠尾草', en: 'Sage' },
+  { id: 'sakura', primary: 'sakura', neutral: 'mauve', zh: '樱花', en: 'Sakura' },
   { id: 'graphite', primary: 'black', neutral: 'neutral', zh: '石墨', en: 'Graphite' },
 ] as const
 export type ThemePreset = typeof THEME_PRESETS[number]['id']

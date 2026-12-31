@@ -26,37 +26,60 @@
             >
               <span :id="`site-theme-label-${row.field}`" class="w-24 shrink-0 font-medium text-gray-900 dark:text-white">{{ row.label }}</span>
               <span v-if="row.current.swatch" class="site-theme-swatch" :style="row.current.swatch" aria-hidden="true" />
-              <span class="flex-1 truncate text-gray-600 dark:text-gray-300">{{ row.current.label }}</span>
+              <span class="flex-1 truncate text-gray-600 dark:text-gray-300" :style="row.current.fontStyle">{{ row.current.label }}</span>
               <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform" :class="{ 'rotate-90': openField === row.field }" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
                 <path fill-rule="evenodd" d="M7.21 14.77a.75.75 0 0 1 .02-1.06L11.17 10 7.23 6.29a.75.75 0 1 1 1.04-1.08l4.5 4.25a.75.75 0 0 1 0 1.08l-4.5 4.25a.75.75 0 0 1-1.06-.02Z" clip-rule="evenodd" />
               </svg>
             </button>
-            <div
-              v-if="openField === row.field"
-              :id="`site-theme-options-${row.field}`"
-              role="radiogroup"
-              :aria-labelledby="`site-theme-label-${row.field}`"
-              class="flex flex-wrap gap-2 px-4 pb-4"
-            >
-              <button
-                v-for="(option, index) in row.options"
-                :key="String(option.value)"
-                type="button"
-                role="radio"
-                :aria-checked="option.value === draft[row.field]"
-                :tabindex="option.value === draft[row.field] ? 0 : -1"
-                :data-value="String(option.value)"
-                class="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm transition-colors"
-                :class="option.value === draft[row.field]
-                  ? 'border-gray-900 bg-gray-50 text-gray-900 dark:border-white dark:bg-dark-700 dark:text-white'
-                  : 'border-gray-200 text-gray-600 hover:border-gray-300 dark:border-dark-600 dark:text-gray-300 dark:hover:border-dark-500'"
-                :disabled="saving || loadFailed"
-                @click="select(row.field, option.value)"
-                @keydown="onOptionKeydown($event, row, index)"
+            <div v-if="openField === row.field" :id="`site-theme-options-${row.field}`" class="px-4 pb-4">
+              <div
+                role="radiogroup"
+                :aria-labelledby="`site-theme-label-${row.field}`"
+                class="flex flex-wrap gap-2"
               >
-                <span v-if="option.swatch" class="site-theme-swatch" :style="option.swatch" aria-hidden="true" />
-                {{ option.label }}
-              </button>
+                <button
+                  v-for="(option, index) in row.options"
+                  :key="String(option.value)"
+                  type="button"
+                  role="radio"
+                  :aria-checked="option.value === draft[row.field]"
+                  :tabindex="optionTabIndex(row, option.value, index)"
+                  :data-value="String(option.value)"
+                  :style="option.fontStyle"
+                  class="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm transition-colors"
+                  :class="option.value === draft[row.field]
+                    ? 'border-gray-900 bg-gray-50 text-gray-900 dark:border-white dark:bg-dark-700 dark:text-white'
+                    : 'border-gray-200 text-gray-600 hover:border-gray-300 dark:border-dark-600 dark:text-gray-300 dark:hover:border-dark-500'"
+                  :disabled="saving || loadFailed"
+                  @click="select(row.field, option.value)"
+                  @keydown="onOptionKeydown($event, row, index)"
+                >
+                  <span v-if="option.swatch" class="site-theme-swatch" :style="option.swatch" aria-hidden="true" />
+                  {{ option.label }}
+                </button>
+              </div>
+
+              <ThemeCustomColorControl
+                v-if="row.field === 'theme_primary'"
+                :model-value="primaryPaletteRef"
+                :fallback-seed="primarySeedHex"
+                kind="primary"
+                :disabled="saving || loadFailed"
+                @update:model-value="select('theme_primary', $event)"
+              />
+
+              <ThemeCustomColorControl
+                v-else-if="row.field === 'theme_neutral'"
+                :model-value="draft.theme_neutral"
+                :fallback-seed="neutralSeedHex"
+                kind="neutral"
+                :disabled="saving || loadFailed"
+                @update:model-value="select('theme_neutral', $event)"
+              />
+
+              <p v-else-if="row.field === 'theme_font'" class="mt-2.5 text-xs text-gray-500 dark:text-gray-400">
+                {{ t('admin.settings.siteTheme.fontLocalHint') }}
+              </p>
             </div>
           </div>
         </div>
@@ -87,36 +110,70 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import ThemeCustomColorControl from './ThemeCustomColorControl.vue'
 import { getSiteTheme, updateSiteTheme } from '@/api/admin/siteTheme'
 import { THEME_FIELD_LABELS } from '@/constants/settingsFieldLabels'
 import {
   DEFAULT_SITE_THEME,
   THEME_FONT_OPTIONS,
+  THEME_FONT_STACKS,
   THEME_MODE_OPTIONS,
   THEME_NEUTRAL_OPTIONS,
+  THEME_PRESETS,
   THEME_PRIMARY_OPTIONS,
   THEME_RADIUS_OPTIONS,
   applySiteTheme,
   normalizeSiteTheme,
+  presetTheme,
   previewSiteTheme,
   previewSiteThemeMode,
   restoreSiteTheme,
   type SiteThemeSettings,
   type ThemeFont,
+  type ThemeNeutral,
   type ThemePrimary
 } from '@/composables/useSiteTheme'
-import { THEME_PRESETS, presetTheme } from '@/composables/useSiteTheme'
-import { paletteHex, type PaletteName, type PaletteShade } from '@/theme/palettes'
+import {
+  isHexColor,
+  paletteHex,
+  type HexColor,
+  type PaletteColorRef,
+  type PaletteKind,
+  type PaletteShade
+} from '@/theme/palettes'
 import { useAppStore } from '@/stores'
 import { extractApiErrorMessage } from '@/utils/apiError'
 
 type Field = keyof SiteThemeSettings
 type OptionValue = string | number
-interface Option { value: OptionValue; label: string; swatch?: Record<string, string> }
-interface Row { field: Field; label: string; options: Option[]; current: Option }
+interface Option {
+  value: OptionValue
+  label: string
+  swatch?: Record<string, string>
+  fontStyle?: Record<string, string>
+}
+interface Row {
+  field: Field
+  label: string
+  options: Option[]
+  current: Option
+}
 
 const FIELDS = Object.keys(THEME_FIELD_LABELS) as Field[]
-const FONT_LABEL_KEYS: Record<ThemeFont, string> = { system: 'system', 'public-sans': 'publicSans', inter: 'inter', 'noto-sans-sc': 'notoSansSc' }
+const FONT_LABEL_KEYS: Record<ThemeFont, string> = {
+  system: 'system',
+  'public-sans': 'publicSans',
+  inter: 'inter',
+  'plus-jakarta-sans': 'plusJakartaSans',
+  'ibm-plex-sans': 'ibmPlexSans',
+  'noto-sans-sc': 'notoSansSc',
+  pingfang: 'pingfang',
+  'harmonyos-sans': 'harmonyosSans',
+  misans: 'misans',
+  'noto-serif-sc': 'notoSerifSc',
+  'lxgw-wenkai': 'lxgwWenkai',
+  'jetbrains-mono': 'jetbrainsMono'
+}
 
 const emit = defineEmits<{ save: [theme: SiteThemeSettings] }>()
 
@@ -132,38 +189,99 @@ const openField = ref<Field | null>('theme_primary')
 let previewed = false
 let modePreviewed = false
 
-function swatch(palette: PaletteName, lightShade: PaletteShade, darkShade: PaletteShade): Record<string, string> {
-  return { '--swatch-light': paletteHex(palette, lightShade), '--swatch-dark': paletteHex(palette, darkShade) }
+function swatch(palette: PaletteColorRef, lightShade: PaletteShade, darkShade: PaletteShade, kind: PaletteKind = 'primary'): Record<string, string> {
+  return { '--swatch-light': paletteHex(palette, lightShade, kind), '--swatch-dark': paletteHex(palette, darkShade, kind) }
 }
 
 // Graphite uses a neutral accent in both modes.
 const NIGHT_ACCENT = '#a3a3a3'
 
 function primarySwatch(value: ThemePrimary): Record<string, string> {
-  if (value === 'black') return { '--swatch-light': paletteHex(draft.value.theme_neutral, 900), '--swatch-dark': NIGHT_ACCENT }
-  return swatch(value, 500, 400)
+  if (value === 'black') return { '--swatch-light': paletteHex(draft.value.theme_neutral, 900, 'neutral'), '--swatch-dark': NIGHT_ACCENT }
+  return swatch(value, 500, 400, 'primary')
+}
+
+function neutralSwatch(value: ThemeNeutral): Record<string, string> {
+  return swatch(value, 500, 500, 'neutral')
 }
 
 function colorLabel(name: string): string {
+  if (isHexColor(name)) return `${t('admin.settings.siteTheme.customColor')} (${name})`
   return t(`admin.settings.siteTheme.colors.${name}`)
 }
 
-function makeRow<T extends OptionValue>(field: Field, values: readonly T[], optionLabel: (value: T) => string, optionSwatch?: (value: T) => Record<string, string>): Row {
-  const options: Option[] = values.map((value) => ({ value, label: optionLabel(value), swatch: optionSwatch?.(value) }))
-  return { field, label: t(THEME_FIELD_LABELS[field]), options, current: options.find((option) => option.value === draft.value[field]) ?? options[0] }
+function fontPreviewStyle(font: ThemeFont): Record<string, string> | undefined {
+  const stack = THEME_FONT_STACKS[font]
+  return stack ? { fontFamily: stack } : undefined
 }
+
+function makeRow<T extends OptionValue>(
+  field: Field,
+  values: readonly T[],
+  optionLabel: (value: T) => string,
+  optionSwatch?: (value: T) => Record<string, string>,
+  optionFontStyle?: (value: T) => Record<string, string> | undefined
+): Row {
+  const options: Option[] = values.map((value) => ({
+    value,
+    label: optionLabel(value),
+    swatch: optionSwatch?.(value),
+    fontStyle: optionFontStyle?.(value)
+  }))
+  const currentValue = draft.value[field]
+  const matched = options.find((option) => option.value === currentValue)
+  if (matched) return { field, label: t(THEME_FIELD_LABELS[field]), options, current: matched }
+  const customCurrent: Option = {
+    value: currentValue,
+    label: optionLabel(currentValue as T),
+    swatch: optionSwatch?.(currentValue as T)
+  }
+  return { field, label: t(THEME_FIELD_LABELS[field]), options, current: customCurrent }
+}
+
+const primaryPaletteRef = computed<PaletteColorRef>(() =>
+  draft.value.theme_primary === 'black' ? draft.value.theme_neutral : draft.value.theme_primary
+)
+
+const primarySeedHex = computed<HexColor>(() => {
+  if (draft.value.theme_primary === 'black') return paletteHex(draft.value.theme_neutral, 700, 'neutral')
+  if (isHexColor(draft.value.theme_primary)) return draft.value.theme_primary
+  return paletteHex(draft.value.theme_primary, 700, 'primary')
+})
+
+const neutralSeedHex = computed<HexColor>(() =>
+  isHexColor(draft.value.theme_neutral)
+    ? draft.value.theme_neutral
+    : paletteHex(draft.value.theme_neutral, 500, 'neutral')
+)
 
 const rows = computed<Row[]>(() => [
   makeRow('theme_primary', THEME_PRIMARY_OPTIONS, colorLabel, primarySwatch),
-  makeRow('theme_neutral', THEME_NEUTRAL_OPTIONS, colorLabel, (value) => swatch(value, 500, 500)),
-  makeRow('theme_font', THEME_FONT_OPTIONS, (value) => t(`admin.settings.siteTheme.fonts.${FONT_LABEL_KEYS[value]}`)),
+  makeRow('theme_neutral', THEME_NEUTRAL_OPTIONS, colorLabel, neutralSwatch),
+  makeRow(
+    'theme_font',
+    THEME_FONT_OPTIONS,
+    (value) => t(`admin.settings.siteTheme.fonts.${FONT_LABEL_KEYS[value]}`),
+    undefined,
+    fontPreviewStyle
+  ),
   makeRow('theme_radius', THEME_RADIUS_OPTIONS, (value) => String(value)),
   makeRow('theme_default_mode', THEME_MODE_OPTIONS, (value) => t(`admin.settings.siteTheme.modes.${value}`))
 ])
 
+function optionTabIndex(row: Row, value: OptionValue, index: number): number {
+  const current = draft.value[row.field]
+  if (value === current) return 0
+  const hasMatchingOption = row.options.some((option) => option.value === current)
+  return !hasMatchingOption && index === 0 ? 0 : -1
+}
+
 const dirty = computed(() => FIELDS.some((field) => draft.value[field] !== saved.value[field]))
 const isDefault = computed(() => FIELDS.every((field) => draft.value[field] === DEFAULT_SITE_THEME[field]))
-const previewStyle = computed(() => ({ '--site-theme-preview-radius': `${draft.value.theme_radius}rem` }))
+const previewStyle = computed(() => ({
+  '--site-theme-preview-radius': `${draft.value.theme_radius}rem`,
+  fontFamily: THEME_FONT_STACKS[draft.value.theme_font] ?? undefined
+}))
 
 function toggle(field: Field) {
   openField.value = openField.value === field ? null : field
@@ -258,6 +376,7 @@ onBeforeUnmount(() => {
   border-radius: 9999px;
   background: var(--swatch-light);
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.1);
+  forced-color-adjust: none;
 }
 .dark .site-theme-swatch {
   background: var(--swatch-dark);

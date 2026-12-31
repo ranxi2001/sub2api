@@ -75,13 +75,26 @@ func TestUpdateSiteThemePartialWriteKeepsOtherFields(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Equal(t, map[string]string{service.SettingKeyThemePrimary: "sakura", service.SettingKeyThemeRadius: "0"}, repo.lastUpdates)
 	require.Equal(t, service.SiteThemeSettings{Primary: "sakura", Neutral: "zinc", Radius: 0, Font: "inter", DefaultMode: "system"}, decodeSiteTheme(t, rec))
+
+	rec = doSiteThemeRequest(t, h, http.MethodPut, `{"theme_primary":"#685AA6","theme_neutral":"#334155","theme_font":"lxgw-wenkai"}`, 1)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, map[string]string{
+		service.SettingKeyThemePrimary: "#685aa6",
+		service.SettingKeyThemeNeutral: "#334155",
+		service.SettingKeyThemeFont:    "lxgw-wenkai",
+	}, repo.lastUpdates)
+	require.Equal(t, service.SiteThemeSettings{Primary: "#685aa6", Neutral: "#334155", Radius: 0, Font: "lxgw-wenkai", DefaultMode: "system"}, decodeSiteTheme(t, rec))
 }
 
 func TestUpdateSiteThemeRejectsInvalidValues(t *testing.T) {
 	for _, body := range []string{
 		`{"theme_primary":"red;}*{display:none"}`,
-		`{"theme_primary":"#ff0000"}`,
+		`{"theme_primary":"#f00"}`,
+		`{"theme_primary":"#gggggg"}`,
+		`{"theme_primary":"#ff0000;color:red"}`,
+		`{"theme_primary":"rgb(255,0,0)"}`,
 		`{"theme_neutral":"red"}`,
+		`{"theme_neutral":"#fff"}`,
 		`{"theme_radius":0.3}`,
 		`{"theme_radius":"0.25"}`,
 		`{"theme_radius":-1}`,

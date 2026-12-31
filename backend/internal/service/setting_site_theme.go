@@ -11,8 +11,9 @@ import (
 )
 
 // Site theme setting keys. The frontend maps every stored value to a built-in
-// palette, font stack or radius, so only the allowlisted values below can be
-// written and anything else read back from storage falls back to the default.
+// palette, a validated 6-digit hex color (#rrggbb) for stepless custom picking,
+// a local font stack or a radius, so only allowlisted values or canonical hex
+// colors can be written and anything else read back falls back to the default.
 const (
 	SettingKeyThemePrimary     = "theme_primary"
 	SettingKeyThemeNeutral     = "theme_neutral"
@@ -25,11 +26,19 @@ var (
 	siteThemePrimaryOptions = []string{
 		"black", "red", "orange", "amber", "yellow", "lime", "green", "emerald", "teal", "cyan",
 		"sky", "blue", "indigo", "violet", "purple", "fuchsia", "pink", "rose", "sakura",
+		"wisteria", "coral", "crimson", "terracotta", "gold", "sage", "mint", "cobalt",
 	}
-	siteThemeNeutralOptions = []string{"slate", "gray", "zinc", "neutral", "stone"}
-	siteThemeRadiusOptions  = []float64{0, 0.125, 0.25, 0.375, 0.5}
-	siteThemeFontOptions    = []string{"system", "public-sans", "inter", "noto-sans-sc"}
-	siteThemeModeOptions    = []string{"system", "light", "dark"}
+	siteThemeNeutralOptions = []string{
+		"slate", "gray", "zinc", "neutral", "stone",
+		"mist", "ice", "olive", "sand", "mauve",
+	}
+	siteThemeRadiusOptions = []float64{0, 0.125, 0.25, 0.375, 0.5}
+	siteThemeFontOptions   = []string{
+		"system", "public-sans", "inter", "plus-jakarta-sans", "ibm-plex-sans",
+		"noto-sans-sc", "pingfang", "harmonyos-sans", "misans",
+		"noto-serif-sc", "lxgw-wenkai", "jetbrains-mono",
+	}
+	siteThemeModeOptions = []string{"system", "light", "dark"}
 )
 
 // SiteThemeSettings is the admin-selected site theme. Radius is in rem.
@@ -68,21 +77,57 @@ func invalidSiteThemeValue(reason, field string, options []string) error {
 	return infraerrors.BadRequest(reason, fmt.Sprintf("%s must be one of: %s", field, strings.Join(options, ", ")))
 }
 
+func invalidSiteThemeColorValue(reason, field string, options []string) error {
+	return infraerrors.BadRequest(reason, fmt.Sprintf("%s must be one of: %s, or a 6-digit hex color (#rrggbb)", field, strings.Join(options, ", ")))
+}
+
+// normalizeSiteThemeHexColor validates a strict 6-digit ASCII hex color
+// ("#rrggbb") and returns its canonical lowercase form. Rejects shorthand
+// (#fff), alpha (#rrggbbaa), whitespace, or CSS injection payloads.
+func normalizeSiteThemeHexColor(value string) (string, bool) {
+	if len(value) != 7 || value[0] != '#' {
+		return "", false
+	}
+	var out [7]byte
+	out[0] = '#'
+	for i := 1; i < 7; i++ {
+		c := value[i]
+		switch {
+		case c >= '0' && c <= '9', c >= 'a' && c <= 'f':
+			out[i] = c
+		case c >= 'A' && c <= 'F':
+			out[i] = c + ('a' - 'A')
+		default:
+			return "", false
+		}
+	}
+	return string(out[:]), true
+}
+
+func resolveSiteThemeColor(value string, options []string) (string, bool) {
+	if slices.Contains(options, value) {
+		return value, true
+	}
+	return normalizeSiteThemeHexColor(value)
+}
+
 // siteThemePatchUpdates validates the patch strictly and returns the stored
 // value for each field it sets.
 func siteThemePatchUpdates(patch SiteThemePatch) (map[string]string, error) {
 	updates := make(map[string]string, 5)
 	if patch.Primary != nil {
-		if !slices.Contains(siteThemePrimaryOptions, *patch.Primary) {
-			return nil, invalidSiteThemeValue("INVALID_THEME_PRIMARY", SettingKeyThemePrimary, siteThemePrimaryOptions)
+		resolved, ok := resolveSiteThemeColor(*patch.Primary, siteThemePrimaryOptions)
+		if !ok {
+			return nil, invalidSiteThemeColorValue("INVALID_THEME_PRIMARY", SettingKeyThemePrimary, siteThemePrimaryOptions)
 		}
-		updates[SettingKeyThemePrimary] = *patch.Primary
+		updates[SettingKeyThemePrimary] = resolved
 	}
 	if patch.Neutral != nil {
-		if !slices.Contains(siteThemeNeutralOptions, *patch.Neutral) {
-			return nil, invalidSiteThemeValue("INVALID_THEME_NEUTRAL", SettingKeyThemeNeutral, siteThemeNeutralOptions)
+		resolved, ok := resolveSiteThemeColor(*patch.Neutral, siteThemeNeutralOptions)
+		if !ok {
+			return nil, invalidSiteThemeColorValue("INVALID_THEME_NEUTRAL", SettingKeyThemeNeutral, siteThemeNeutralOptions)
 		}
-		updates[SettingKeyThemeNeutral] = *patch.Neutral
+		updates[SettingKeyThemeNeutral] = resolved
 	}
 	if patch.Radius != nil {
 		// Store the allowlist entry, not the input, so -0 is written as "0".
@@ -124,13 +169,20 @@ func allowedOrDefault(value string, options []string, fallback string) string {
 	return fallback
 }
 
+func allowedColorOrDefault(value string, options []string, fallback string) string {
+	if resolved, ok := resolveSiteThemeColor(value, options); ok {
+		return resolved
+	}
+	return fallback
+}
+
 // parseSiteThemeSettings is tolerant: a missing or unknown stored value falls
 // back to the default for that field only.
 func parseSiteThemeSettings(values map[string]string) SiteThemeSettings {
 	defaults := DefaultSiteThemeSettings()
 	theme := SiteThemeSettings{
-		Primary:     allowedOrDefault(values[SettingKeyThemePrimary], siteThemePrimaryOptions, defaults.Primary),
-		Neutral:     allowedOrDefault(values[SettingKeyThemeNeutral], siteThemeNeutralOptions, defaults.Neutral),
+		Primary:     allowedColorOrDefault(values[SettingKeyThemePrimary], siteThemePrimaryOptions, defaults.Primary),
+		Neutral:     allowedColorOrDefault(values[SettingKeyThemeNeutral], siteThemeNeutralOptions, defaults.Neutral),
 		Radius:      defaults.Radius,
 		Font:        allowedOrDefault(values[SettingKeyThemeFont], siteThemeFontOptions, defaults.Font),
 		DefaultMode: allowedOrDefault(values[SettingKeyThemeDefaultMode], siteThemeModeOptions, defaults.DefaultMode),

@@ -58,11 +58,17 @@ func TestDefaultSiteThemeSettingsMatchShippedLook(t *testing.T) {
 }
 
 func TestValidateSiteThemePatchAcceptsEveryAllowlistedValue(t *testing.T) {
-	require.Len(t, siteThemePrimaryOptions, 19)
+	require.Len(t, siteThemePrimaryOptions, 27)
+	require.Len(t, siteThemeNeutralOptions, 10)
+	require.Len(t, siteThemeFontOptions, 12)
 	for _, v := range siteThemePrimaryOptions {
 		require.NoError(t, ValidateSiteThemePatch(SiteThemePatch{Primary: siteThemePtr(v)}), v)
 	}
 	for _, v := range siteThemeNeutralOptions {
+		require.NoError(t, ValidateSiteThemePatch(SiteThemePatch{Neutral: siteThemePtr(v)}), v)
+	}
+	for _, v := range []string{"#685aa6", "#685AA6", "#000000", "#ffffff", "#f2b6c6"} {
+		require.NoError(t, ValidateSiteThemePatch(SiteThemePatch{Primary: siteThemePtr(v)}), v)
 		require.NoError(t, ValidateSiteThemePatch(SiteThemePatch{Neutral: siteThemePtr(v)}), v)
 	}
 	for _, v := range siteThemeRadiusOptions {
@@ -84,12 +90,19 @@ func TestValidateSiteThemePatchRejectsValuesOutsideAllowlist(t *testing.T) {
 		reason string
 	}{
 		{"css injection", SiteThemePatch{Primary: siteThemePtr("red;}body{display:none")}, "INVALID_THEME_PRIMARY"},
-		{"raw color", SiteThemePatch{Primary: siteThemePtr("#ff0000")}, "INVALID_THEME_PRIMARY"},
+		{"hex css injection", SiteThemePatch{Primary: siteThemePtr("#ff0000;color:red")}, "INVALID_THEME_PRIMARY"},
+		{"short hex", SiteThemePatch{Primary: siteThemePtr("#f00")}, "INVALID_THEME_PRIMARY"},
+		{"alpha hex", SiteThemePatch{Primary: siteThemePtr("#ff000080")}, "INVALID_THEME_PRIMARY"},
+		{"invalid hex chars", SiteThemePatch{Primary: siteThemePtr("#gggggg")}, "INVALID_THEME_PRIMARY"},
+		{"rgb function", SiteThemePatch{Primary: siteThemePtr("rgb(255,0,0)")}, "INVALID_THEME_PRIMARY"},
+		{"padded hex", SiteThemePatch{Primary: siteThemePtr(" #685aa6")}, "INVALID_THEME_PRIMARY"},
 		{"case", SiteThemePatch{Primary: siteThemePtr("Red")}, "INVALID_THEME_PRIMARY"},
 		{"padding", SiteThemePatch{Primary: siteThemePtr(" red")}, "INVALID_THEME_PRIMARY"},
 		{"empty", SiteThemePatch{Primary: siteThemePtr("")}, "INVALID_THEME_PRIMARY"},
 		{"neutral as primary", SiteThemePatch{Primary: siteThemePtr("slate")}, "INVALID_THEME_PRIMARY"},
 		{"primary as neutral", SiteThemePatch{Neutral: siteThemePtr("red")}, "INVALID_THEME_NEUTRAL"},
+		{"invalid neutral hex", SiteThemePatch{Neutral: siteThemePtr("#fff")}, "INVALID_THEME_NEUTRAL"},
+		{"neutral hex injection", SiteThemePatch{Neutral: siteThemePtr("#123456;}body{}")}, "INVALID_THEME_NEUTRAL"},
 		{"radius too large", SiteThemePatch{Radius: siteThemePtr(1.0)}, "INVALID_THEME_RADIUS"},
 		{"radius negative", SiteThemePatch{Radius: siteThemePtr(-0.125)}, "INVALID_THEME_RADIUS"},
 		{"radius off grid", SiteThemePatch{Radius: siteThemePtr(0.3)}, "INVALID_THEME_RADIUS"},
@@ -117,6 +130,12 @@ func TestParseSiteThemeSettingsFallsBackPerField(t *testing.T) {
 		SettingKeyThemeDefaultMode: "dark",
 	})
 	require.Equal(t, SiteThemeSettings{Primary: "sakura", Neutral: "slate", Radius: 0, Font: "system", DefaultMode: "dark"}, got)
+	custom := parseSiteThemeSettings(map[string]string{
+		SettingKeyThemePrimary: "#685AA6",
+		SettingKeyThemeNeutral: "#334155",
+		SettingKeyThemeFont:    "lxgw-wenkai",
+	})
+	require.Equal(t, SiteThemeSettings{Primary: "#685aa6", Neutral: "#334155", Radius: 0.375, Font: "lxgw-wenkai", DefaultMode: "system"}, custom)
 	for _, raw := range []string{"", "0.3", "1", "NaN", "abc", "0.375rem"} {
 		require.Equal(t, 0.375, parseSiteThemeSettings(map[string]string{SettingKeyThemeRadius: raw}).Radius, raw)
 	}
@@ -135,6 +154,19 @@ func TestUpdateSiteThemeWritesOnlyPatchedKeys(t *testing.T) {
 	require.Equal(t, []map[string]string{{SettingKeyThemeNeutral: "zinc", SettingKeyThemeRadius: "0"}}, repo.writes)
 	require.Equal(t, SiteThemeSettings{Primary: "green", Neutral: "zinc", Radius: 0, Font: "inter", DefaultMode: "system"}, got)
 	require.Equal(t, 1, updates)
+
+	got, err = svc.UpdateSiteTheme(context.Background(), SiteThemePatch{
+		Primary: siteThemePtr("#685AA6"),
+		Neutral: siteThemePtr("#475569"),
+		Font:    siteThemePtr("harmonyos-sans"),
+	})
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{
+		SettingKeyThemePrimary: "#685aa6",
+		SettingKeyThemeNeutral: "#475569",
+		SettingKeyThemeFont:    "harmonyos-sans",
+	}, repo.writes[1])
+	require.Equal(t, SiteThemeSettings{Primary: "#685aa6", Neutral: "#475569", Radius: 0, Font: "harmonyos-sans", DefaultMode: "system"}, got)
 }
 
 func TestUpdateSiteThemeRejectsInvalidPatchWithoutWriting(t *testing.T) {
