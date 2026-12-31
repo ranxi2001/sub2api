@@ -465,3 +465,42 @@ func TestUsageLogFromService_ExposesDiscountSnapshotOnlyWhenPresent(t *testing.T
 	require.NoError(t, err)
 	require.NotContains(t, string(raw), "discount_original_rate")
 }
+
+func TestUsageLogFromService_InboundHostSharedAndTransportTimingAdminOnly(t *testing.T) {
+	t.Parallel()
+
+	host := "hk.example.com"
+	bodyRead := 18
+	upTTFB := 620
+	log := &service.UsageLog{
+		RequestID:   "req_transport_visibility",
+		Model:       "gpt-5.4",
+		InboundHost: &host,
+		TransportTiming: &service.UsageTransportTiming{
+			Version:          1,
+			ClientBodyReadMs: &bodyRead,
+			UpstreamHost:     "upstream.example.com",
+			UpstreamTTFBMs:   &upTTFB,
+		},
+	}
+
+	userDTO := UsageLogFromService(log)
+	adminDTO := UsageLogFromServiceAdmin(log)
+
+	require.NotNil(t, userDTO.InboundHost)
+	require.Equal(t, "hk.example.com", *userDTO.InboundHost)
+	userJSON, err := json.Marshal(userDTO)
+	require.NoError(t, err)
+	require.Contains(t, string(userJSON), `"inbound_host":"hk.example.com"`)
+	require.NotContains(t, string(userJSON), "transport_timing")
+	require.NotContains(t, string(userJSON), "upstream.example.com")
+
+	require.NotNil(t, adminDTO.InboundHost)
+	require.Equal(t, "hk.example.com", *adminDTO.InboundHost)
+	require.NotNil(t, adminDTO.TransportTiming)
+	require.Equal(t, "upstream.example.com", adminDTO.TransportTiming.UpstreamHost)
+	adminJSON, err := json.Marshal(adminDTO)
+	require.NoError(t, err)
+	require.Contains(t, string(adminJSON), `"transport_timing"`)
+	require.Contains(t, string(adminJSON), `"upstream_host":"upstream.example.com"`)
+}

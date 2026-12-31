@@ -773,6 +773,7 @@ func usageLogFromServiceUser(l *service.UsageLog) UsageLog {
 		PriceRules:                publicPriceRules(l),
 		ReasoningEffort:           userFacingReasoningEffort(l),
 		InboundEndpoint:           l.InboundEndpoint,
+		InboundHost:               l.InboundHost,
 		GroupID:                   l.GroupID,
 		SubscriptionID:            l.SubscriptionID,
 		InputTokens:               l.InputTokens,
@@ -898,6 +899,7 @@ func UsageLogFromServiceAdmin(l *service.UsageLog) *AdminUsageLog {
 		AccountStatsCost:        l.AccountStatsCost,
 		ProcurementCostSnapshot: l.ProcurementCostSnapshot,
 		IPAddress:               l.IPAddress,
+		TransportTiming:         l.TransportTiming,
 		Account:                 AccountSummaryFromService(l.Account),
 	}
 }

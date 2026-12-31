@@ -24,7 +24,9 @@
         :server-side-sort="serverSideSort"
         :default-sort-key="defaultSortKey"
         :default-sort-order="defaultSortOrder"
+        :clickable-rows="clickableRows"
         @sort="(key, order) => $emit('sort', key, order)"
+        @rowClick="(row) => $emit('rowClick', row)"
       >
         <template #cell-user="{ row }">
           <div class="text-sm">
@@ -32,7 +34,7 @@
             <button
               v-else-if="row.user?.email"
               class="font-medium text-primary-600 underline decoration-dashed underline-offset-2 transition-colors hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300"
-              @click="$emit('userClick', row.user_id, row.user?.email)"
+              @click.stop="$emit('userClick', row.user_id, row.user?.email)"
               :title="t('admin.usage.clickToViewBalance')"
             >
               {{ row.user.email }}
@@ -125,6 +127,18 @@
           </span>
         </template>
 
+        <template #cell-inbound_host="{ row }">
+          <span
+            v-if="row.inbound_host"
+            data-testid="usage-inbound-host"
+            class="inline-flex max-w-[200px] items-center truncate rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-medium text-slate-700 dark:bg-dark-700 dark:text-slate-200"
+            :title="row.transport_timing?.upstream_host ? `${row.inbound_host} → ${row.transport_timing.upstream_host}` : row.inbound_host"
+          >
+            {{ row.inbound_host }}
+          </span>
+          <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
+        </template>
+
         <template #cell-endpoint="{ row }">
           <div class="max-w-[320px] space-y-1 text-xs">
             <div class="break-all text-gray-700 dark:text-gray-300">
@@ -180,7 +194,7 @@
             :aria-label="t('usage.tokenDetails')" :aria-expanded="tokenTooltipVisible && tokenTooltipData === row"
             @mouseenter="!isMobile && showTokenTooltip($event, row)"
             @mouseleave="!isMobile && scheduleHide(hideTokenTooltip)"
-            @click="showTokenTooltip($event, row)">
+            @click.stop="showTokenTooltip($event, row)">
             <div class="space-y-1 text-sm">
               <div class="flex items-center gap-2">
                 <div class="inline-flex items-center gap-1">
@@ -234,7 +248,7 @@
             :aria-label="t('usage.costDetails')" :aria-expanded="tooltipVisible && tooltipData === row"
             @mouseenter="!isMobile && showTooltip($event, row)"
             @mouseleave="!isMobile && scheduleHide(hideTooltip)"
-            @click="showTooltip($event, row)">
+            @click.stop="showTooltip($event, row)">
             <span class="flex items-center gap-1.5">
               <span class="font-medium text-green-600 dark:text-green-400">{{ costPrefix }}{{ row.actual_cost?.toFixed(6) || '0.000000' }}</span>
               <span v-if="row.discount_original_rate != null" data-testid="usage-discount-marker" class="ml-1 inline-flex rounded bg-emerald-100 px-1 py-px text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">{{ t('usage.discountApplied', { actual: formatMultiplier(row.rate_multiplier), original: formatMultiplier(row.discount_original_rate) }) }}</span>
@@ -311,7 +325,7 @@
               class="shrink-0 rounded p-0.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-dark-700 dark:hover:text-gray-300"
               :class="copiedRequestId === row.request_id ? 'text-green-500 hover:text-green-500' : ''"
               :title="copiedRequestId === row.request_id ? t('keys.copied') : t('keys.copyToClipboard')"
-              @click="copyRequestId(row.request_id)"
+              @click.stop="copyRequestId(row.request_id)"
             >
               <Icon :name="copiedRequestId === row.request_id ? 'check' : 'copy'" size="sm" class="h-3.5 w-3.5" />
             </button>
@@ -329,7 +343,7 @@
               class="shrink-0 rounded p-0.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-dark-700 dark:hover:text-gray-300"
               :class="copiedRequestId === row.upstream_request_id ? 'text-green-500 hover:text-green-500' : ''"
               :title="copiedRequestId === row.upstream_request_id ? t('keys.copied') : t('keys.copyToClipboard')"
-              @click="copyUpstreamRequestId(row.upstream_request_id)"
+              @click.stop="copyUpstreamRequestId(row.upstream_request_id)"
             >
               <Icon :name="copiedRequestId === row.upstream_request_id ? 'check' : 'copy'" size="sm" class="h-3.5 w-3.5" />
             </button>
@@ -670,6 +684,8 @@ interface Props {
   showUpstreamEndpoint?: boolean
   /** 嵌入统一卡片内使用：去掉自身卡片外观 */
   flat?: boolean
+  /** 允许点击整行查看详情 */
+  clickableRows?: boolean
   /** 管理端默认可见；用户端还要打开「向用户展示」。 */
   cacheRateAudience?: 'admin' | 'user'
 }
@@ -685,10 +701,12 @@ const props = withDefaults(defineProps<Props>(), {
   showAccountBilling: true,
   showUpstreamEndpoint: true,
   flat: false,
+  clickableRows: false,
   cacheRateAudience: 'admin'
 })
 const emit = defineEmits<{
   userClick: [userID: number, email?: string]
+  rowClick: [row: AdminUsageLog]
   sort: [key: string, order: 'asc' | 'desc']
   ipGeoBatchFailed: []
 }>()

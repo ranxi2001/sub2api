@@ -1929,6 +1929,8 @@ func (s *GatewayService) buildRecordUsageLog(
 		usageLog.BillingTier = cost.billingTierLabel()
 	}
 
+	applyUsageTransportTrace(ctx, usageLog, false, account, result.FirstTokenMs, durationMs)
+
 	return usageLog
 }
 

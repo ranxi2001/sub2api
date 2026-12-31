@@ -152,6 +152,8 @@ type UsageLog struct {
 	RequestedReasoningEffort *string
 	// InboundEndpoint is the client-facing API endpoint path, e.g. /v1/chat/completions.
 	InboundEndpoint *string
+	// InboundHost is the normalized client-facing request domain/host, e.g. hk.example.com.
+	InboundHost *string
 	// UpstreamEndpoint is the normalized upstream endpoint path, e.g. /v1/responses.
 	UpstreamEndpoint *string
 
@@ -198,8 +200,11 @@ type UsageLog struct {
 	// measured source and separate server/forward scopes.
 	QueueWaitMs *int
 	QueueTiming *QueueTiming
-	UserAgent   *string
-	IPAddress   *string
+	// TransportTiming captures bounded client<->site and site<->upstream transfer
+	// timings (admin-only in API DTOs). Nil for historical rows.
+	TransportTiming *UsageTransportTiming
+	UserAgent       *string
+	IPAddress       *string
 	// SessionID is the explicit client-provided request correlation identifier
 	// (e.g. the session_id / X-Session-Id headers). Nil when the client sent no
 	// valid session header. It is never derived from prompt_cache_key or content.

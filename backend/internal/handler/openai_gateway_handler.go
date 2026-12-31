@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requesttiming"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/transporttrace"
 	"io"
 	"net/http"
 	"runtime/debug"
@@ -574,6 +575,7 @@ func usageRecordContext(parent context.Context, base context.Context) context.Co
 		base = context.WithValue(base, ctxkey.RequestID, strings.TrimSpace(requestID))
 	}
 	base = service.CopyPricingRequest(parent, base)
+	base = transporttrace.CopyContext(parent, base)
 	return service.CopyTeamRequestContext(parent, requesttiming.With(base, requesttiming.From(parent)))
 }
 
@@ -5210,6 +5212,9 @@ func (h *OpenAIGatewayHandler) dispatchResponsesWS(c *gin.Context, wsConn *coder
 					h.gatewayService.ObserveGroupAntiDistillationUsage(ctx, turnBillingAPIKey, account, result, turnStart, cyberBlockBody)
 				}
 				nativeV2 := service.HasCompactionTriggerInInput(cyberBlockBody)
+				if turn > 1 {
+					chargeCtx = transporttrace.StartTurn(chargeCtx, turnStart)
+				}
 				chargeCtx = h.gatewayService.WithPricingRequest(chargeCtx, c.Request.Header, cyberBlockBody)
 				h.submitOpenAIUsageRecordTask(chargeCtx, result, func(taskCtx context.Context) {
 					if err := h.gatewayService.RecordUsage(taskCtx, &service.OpenAIRecordUsageInput{

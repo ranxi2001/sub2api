@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requesttiming"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/transporttrace"
 	"github.com/Wei-Shaw/sub2api/internal/requestcapture"
 	"io"
 	"log/slog"
@@ -539,6 +540,8 @@ func doUpstreamRequest(client *http.Client, req *http.Request) (result *http.Res
 	req = ensureUpstreamResponseBodyState(req)
 	req, timingTrace := requesttiming.StartTransport(req)
 	defer func() { timingTrace.Response(result, resultErr) }()
+	req, finishTransport := transporttrace.StartUpstreamHTTP(req)
+	defer func() { finishTransport(result, resultErr) }()
 	_, observeCapture := requestcapture.FromContext(req.Context()).ObserveHTTPRequest(req, requestcapture.AccountFromContext(req.Context()))
 	defer func() { observeCapture(result, resultErr) }()
 
