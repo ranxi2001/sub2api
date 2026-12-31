@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -66,4 +67,54 @@ func TestWebChatRevokeDuringSignIn(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, out.Code)
 	require.Empty(t, out.Result().Cookies())
 	require.Empty(t, b.grants)
+}
+
+func TestWebChatSocketRevocation(t *testing.T) {
+	for _, reason := range []string{"account", "replacement", "family", "disconnect"} {
+		t.Run(reason, func(t *testing.T) {
+			session := chatSession{cookie: "fixture", revision: "one", family: "device", uid: 7}
+			families := &socketFamilyFixture{}
+			b := chatBridge{grants: map[string]chatSession{"fixture": session}, ext: &chatExtensions{extended: true, ChatStorage: ChatStorage{Families: families}}}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			switch reason {
+			case "account":
+				b.revokeAccount(7)
+			case "replacement":
+				b.grants["fixture"] = chatSession{uid: 7, revision: "two"}
+			case "family":
+				families.revoked = "device"
+			}
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				b.watchWorkspaceSocket(ctx, cancel, session, time.Millisecond)
+			}()
+			if reason == "disconnect" {
+				select {
+				case <-done:
+					t.Fatal("active session disconnected")
+				case <-time.After(20 * time.Millisecond):
+				}
+				cancel()
+			}
+			select {
+			case <-done:
+				require.ErrorIs(t, ctx.Err(), context.Canceled)
+			case <-time.After(time.Second):
+				t.Fatal("socket monitor did not stop")
+			}
+		})
+	}
+}
+
+type socketFamilyFixture struct{ revoked string }
+
+func (f *socketFamilyFixture) WebChatSessionActive(_ context.Context, uid int64, sid string) (bool, error) {
+	return uid == 7 && sid == "device" && f.revoked == "", nil
+}
+
+func (f *socketFamilyFixture) RevokeSessionFamily(_ context.Context, s string) error {
+	f.revoked = s
+	return nil
 }

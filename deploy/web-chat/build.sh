@@ -12,6 +12,7 @@ node "$here/integrate.mjs" "$work/source"
   cd "$work/source"
   CYPRESS_INSTALL_BINARY=0 ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm ci --force --no-audit --no-fund
   npm run crypto:verify
+  node "$here/bundle.mjs" "$work/source"
   npm_package_version=0.13.5 node --max-old-space-size=10240 node_modules/vite/bin/vite.js build
 )
 node "$here/package.mjs" "$work/source" "$dest"
