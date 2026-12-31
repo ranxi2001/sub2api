@@ -149,6 +149,11 @@ func (w *imageBillingResponse) writeErrorResponse(status int, errType, code, mes
 	if errType == "" {
 		errType = "upstream_error"
 	}
+	// Errors bypass commitHeaders; keep the explicit no-replay hint even
+	// when the success body was only staged in our settlement buffer.
+	if w.header.Get("X-Should-Retry") == "false" || code == "invalid_image_response" {
+		w.ResponseWriter.Header().Set("X-Should-Retry", "false")
+	}
 	w.flushed = true
 	payload, _ := json.Marshal(gin.H{"error": gin.H{"type": errType, "code": code, "message": message}})
 	if w.sse || (w.stream && !w.bodyStarted) {
