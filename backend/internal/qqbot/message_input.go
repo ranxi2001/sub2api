@@ -37,12 +37,19 @@ func eventParts(e Event) (string, []Attachment) {
 				_, _ = text.WriteString(limitText(element.Content, 6000))
 				_ = text.WriteByte('\n')
 			}
-			attachments = append(attachments, element.Attachments...)
+			attachments = append(attachments, element.messageAttachments()...)
 			visit(element.MsgElements, depth+1)
 		}
 	}
 	visit(e.MsgElements, 0)
 	return limitText(strings.TrimSpace(text.String()), 6000), attachments
+}
+
+func (element MessageElement) messageAttachments() []Attachment {
+	if element.Type == "face" || (element.Type == "" && element.FaceType != nil) {
+		return nil
+	}
+	return element.Attachments
 }
 
 func imageAttachments(attachments []Attachment) []Attachment {

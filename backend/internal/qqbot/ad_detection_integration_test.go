@@ -4,6 +4,7 @@ package qqbot
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -142,4 +143,33 @@ func TestAdvertisementMuteGrades(t *testing.T) {
 			require.Equal(t, tc.seconds > 0, len(h.mutes) > before)
 		})
 	}
+}
+
+func TestStrictNewMemberFace(t *testing.T) {
+	h := newModerationHarness(t)
+	ad := &h.c.Moderation.Ad
+	ad.Enabled, ad.NewMemberEnabled, ad.StrictNewMemberImages = true, true, true
+	ad.Notify = false
+	h.save(t)
+	e := moderationEvent("face-only", "")
+	require.NoError(t, json.Unmarshal([]byte(`{"msg_elements":[{"type":"face","faceType":6,"attachments":[{"content_type":"image/png","url":"https://fixture.invalid/face.png"}]}]}`), &e))
+	blocked, err := h.s.moderateIncoming(context.Background(), h.c, e)
+	require.NoError(t, err)
+	require.False(t, blocked)
+	h.drain(t)
+	require.Empty(t, h.records(t))
+	require.Empty(t, h.recalls)
+	require.Empty(t, h.mutes)
+
+	e.ID = "face-and-image"
+	e.Attachments = []Attachment{{URL: "https://fixture.invalid/photo.png", ContentType: "image/png"}}
+	blocked, err = h.s.moderateIncoming(context.Background(), h.c, e)
+	require.NoError(t, err)
+	require.True(t, blocked)
+	h.drain(t)
+	records := h.records(t)
+	require.Len(t, records, 1)
+	require.Equal(t, "new_member_image", records[0].Reason)
+	require.Equal(t, []string{e.ID}, h.recalls)
+	require.Empty(t, h.mutes)
 }

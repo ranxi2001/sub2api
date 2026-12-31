@@ -154,6 +154,8 @@ type MessageScene struct {
 	Ext []string `json:"ext"`
 }
 type MessageElement struct {
+	Type        string           `json:"type,omitempty"`
+	FaceType    *int             `json:"faceType,omitempty"`
 	MsgIdx      string           `json:"msg_idx"`
 	MessageType int              `json:"message_type"`
 	Content     string           `json:"content"`
