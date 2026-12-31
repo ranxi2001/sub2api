@@ -81,6 +81,7 @@ describe('NewFeatureBadge', () => {
     ['OpenAI native HTTP routing', NEW_FEATURE_NOTICES.openaiFollowInbound],
     ['OpenAI WebSocket adaptive ingress', NEW_FEATURE_NOTICES.openaiWebSocketIngress],
     ['Azure response headers', NEW_FEATURE_NOTICES.openaiAzureResponseHeaders],
+    ['Strict Images responses', NEW_FEATURE_NOTICES.openaiImagesNormalizeResponse],
     ['passthrough model filter', NEW_FEATURE_NOTICES.passthroughModelFilter],
     ['Vertex multi-region', NEW_FEATURE_NOTICES.vertexMultiRegion],
     ['OpenAI Videos', NEW_FEATURE_NOTICES.openaiVideos],

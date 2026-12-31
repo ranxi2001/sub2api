@@ -136,6 +136,7 @@ export const NEW_FEATURE_NOTICES = {
   groupForceUltrafast: 'group-force-ultrafast-initial-announcement',
   openaiFollowInbound: 'openai-api-key-follow-inbound-v1',
   openaiAzureResponseHeaders: 'openai-azure-response-headers-v1',
+  openaiImagesNormalizeResponse: 'openai-images-normalize-response-v1',
   passthroughModelFilter: 'openai-passthrough-model-filter-initial-announcement',
   vertexMultiRegion: 'vertex-multi-region-initial-announcement',
   accountEditPlatform: 'account-edit-platform-initial-announcement',

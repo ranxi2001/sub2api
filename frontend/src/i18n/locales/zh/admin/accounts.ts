@@ -1307,11 +1307,11 @@ export default {
         responsesModeForceChatCompletions: '强制 Chat Completions',
         responsesModeTextDisabledHint: '未启用 Responses / Chat Completions 端点时，此设置不适用。',
         imagesUrlToB64Json: '生图结果 URL 转 base64',
-        imagesUrlToB64JsonDesc:
-          '仅对 OpenAI API Key 的 Images 非流式响应生效。上游返回的图片缺少 b64_json 但带 url 时，网关下载该 url 并以 base64 回填 b64_json（url 保留），兼容按官方接口实现的客户端；下载失败则原样返回。',
+        imagesUrlToB64JsonDesc: '仅对 OpenAI API Key 的 Images 非流式响应生效。上游返回的图片缺少 b64_json 但带 url 时，网关下载该 url 并以 base64 回填 b64_json（url 保留），兼容按官方接口实现的客户端；下载失败则原样返回。',
+        imagesNormalizeResponse: '规范化 Images 响应（严格模式）',
+        imagesNormalizeResponseDesc: '仅处理非流式 Images 响应。网关会补齐缺失的 created；除非客户端明确指定 response_format=url，否则还会从图片 URL 补齐缺失的 b64_json。没有有效图片时不按成功请求计费；结果不明时不自动重试，以免重复生图。',
         endpointCapabilities: '端点能力',
-        endpointCapabilitiesDesc:
-          '用于调度筛选。文本端点遵循上方的 Responses API 支持设置。Embeddings 独立控制 /v1/embeddings。',
+        endpointCapabilitiesDesc: '用于调度筛选。文本端点遵循上方的 Responses API 支持设置。Embeddings 独立控制 /v1/embeddings。',
         capabilityResponses: 'Responses',
         capabilityTextAuto: 'Responses / Chat Completions（自动）',
         capabilityResponsesAuto: 'Responses（自动探测）',
