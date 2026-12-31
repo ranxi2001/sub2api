@@ -45,7 +45,8 @@ describe('ThemeCustomizer', () => {
   it('renders every option row with the stored values and labels present in both locales', async () => {
     const wrapper = await render()
     expect(wrapper.get('[data-testid="site-theme-row-theme_primary"] [data-value="sakura"]').text()).toBe('admin.settings.siteTheme.colors.sakura')
-    const counts = { theme_primary: 19, theme_neutral: 5, theme_font: 4, theme_radius: 5, theme_default_mode: 3 }
+    expect(wrapper.get('[data-testid="site-theme-row-theme_primary"] [data-value="wisteria"]').text()).toBe('admin.settings.siteTheme.colors.wisteria')
+    const counts = { theme_primary: 27, theme_neutral: 10, theme_font: 12, theme_radius: 5, theme_default_mode: 3 }
     const labelKeys = new Set<string>()
     for (const [field, count] of Object.entries(counts)) {
       const row = wrapper.get(`[data-testid="site-theme-row-${field}"]`)
@@ -56,12 +57,47 @@ describe('ThemeCustomizer', () => {
       expect(checked.map((option) => option.attributes('data-value'))).toEqual([String(stored[field as keyof typeof stored])])
       options.forEach((option) => labelKeys.add(option.text()))
     }
-    expect(labelKeys.size).toBeGreaterThan(30)
-    for (const key of [...labelKeys].filter((label) => label.startsWith('admin.'))) {
+    expect(labelKeys.size).toBeGreaterThan(50)
+    for (const key of [
+      ...[...labelKeys].filter((label) => label.startsWith('admin.')),
+      'admin.settings.siteTheme.customColor',
+      'admin.settings.siteTheme.customActive',
+      'admin.settings.siteTheme.customPrimaryTitle',
+      'admin.settings.siteTheme.customNeutralTitle',
+      'admin.settings.siteTheme.hue',
+      'admin.settings.siteTheme.saturation',
+      'admin.settings.siteTheme.lightness',
+      'admin.settings.siteTheme.tintStrength',
+      'admin.settings.siteTheme.generatedScale',
+      'admin.settings.siteTheme.fontLocalHint'
+    ]) {
       expect(typeof lookup(en, key), `en ${key}`).toBe('string')
       expect(typeof lookup(zh, key), `zh ${key}`).toBe('string')
     }
     expect(wrapper.get('[data-testid="site-theme-save"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('supports stepless custom hex and slider picking for primary and neutral colors', async () => {
+    const wrapper = await render()
+    const hexInput = wrapper.get('[data-testid="site-theme-hex-input-primary"]')
+    await hexInput.setValue('#685AA6')
+    expect(css()).toContain(`--ui-primary:${paletteHex('#685aa6', 700, 'primary')};`)
+    expect(wrapper.get('[data-testid="site-theme-scale-primary"]').findAll('.site-theme-scale-cell')).toHaveLength(11)
+
+    // Hue slider smoothly updates the custom primary in real time
+    const hueSlider = wrapper.get('[data-testid="site-theme-hue-primary"]')
+    await hueSlider.setValue('190')
+    expect(css()).not.toContain(`--ui-primary:${paletteHex('#685aa6', 700, 'primary')};`)
+
+    // Set exact wisteria hex back and also customize neutral via native color input
+    await hexInput.setValue('#685aa6')
+    await wrapper.get('[data-testid="site-theme-row-theme_neutral"] button[aria-expanded]').trigger('click')
+    await wrapper.get('[data-testid="site-theme-color-input-neutral"]').setValue('#4f46e5')
+    expect(css()).toContain(`--signal-bg:${paletteHex('#4f46e5', 50, 'neutral')};`)
+
+    await wrapper.get('[data-testid="site-theme-save"]').trigger('click')
+    await flushPromises()
+    expect(updateTheme).toHaveBeenCalledWith({ theme_primary: '#685aa6', theme_neutral: '#4f46e5' })
   })
 
   it('previews live and saves only changed fields without overwriting another editor', async () => {

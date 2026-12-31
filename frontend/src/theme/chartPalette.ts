@@ -1,4 +1,10 @@
-import { paletteHex, type ChromaticPaletteName, type PaletteName } from './palettes'
+import {
+  isHexColor,
+  paletteHex,
+  type ChromaticPaletteName,
+  type PaletteColorRef,
+  type PaletteKind
+} from './palettes'
 
 // Clear categorical colors, independent of the darker button/text accents.
 // Alternate cool and warm hues; each pair is [light mode, dark mode].
@@ -20,10 +26,22 @@ const CHART_PALETTE: Record<ChromaticPaletteName, readonly [string, string]> = {
   green: ['#22c55e', '#4ade80'],
   purple: ['#a855f7', '#c084fc'],
   fuchsia: ['#d946ef', '#e879f9'],
-  sakura: ['#db7093', '#f2b6c6']
+  sakura: ['#db7093', '#f2b6c6'],
+  wisteria: ['#7d6fc0', '#a89de8'],
+  coral: ['#dc5d47', '#f5836d'],
+  crimson: ['#ee3f5e', '#fe7885'],
+  terracotta: ['#d17454', '#e59074'],
+  gold: ['#ac8420', '#c7a355'],
+  sage: ['#6c967f', '#8db39e'],
+  mint: ['#0fa282', '#39c29f'],
+  cobalt: ['#5082fd', '#7ea6fd']
 }
 
-export function chartPaletteHex(name: PaletteName, dark: boolean): string {
+export function chartPaletteHex(name: PaletteColorRef, dark: boolean, kind: PaletteKind = 'primary'): string {
   const pair = CHART_PALETTE[name as ChromaticPaletteName]
-  return pair ? pair[dark ? 1 : 0] : paletteHex(name, dark ? 400 : 700)
+  if (pair) return pair[dark ? 1 : 0]
+  if (isHexColor(name) && kind === 'primary') {
+    return paletteHex(name, dark ? 400 : 600, 'primary')
+  }
+  return paletteHex(name, dark ? 400 : 700, kind)
 }
