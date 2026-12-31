@@ -139,7 +139,11 @@ func (s *Service) Enqueue(ctx context.Context, c Config, p Payload) (err error) 
 		outcome, reason = "ignored", "invalid_group"
 		return nil
 	}
-	if isChatMessageEvent(p.Type) {
+	ticket, err := s.prepareTicket(ctx, c, &p, &e)
+	if err != nil {
+		return err
+	}
+	if isChatMessageEvent(p.Type) && !ticket {
 		s.queueArchive(c, p, e)
 	}
 	if isGroupMessageEvent(p.Type) {
@@ -158,7 +162,7 @@ func (s *Service) Enqueue(ctx context.Context, c Config, p Payload) (err error) 
 	}
 	// Disabled/unapproved ambient streams do not touch storage. Enabled groups
 	// record their bounded shared context below without creating model jobs.
-	if e.Author.Bot || (p.Type == groupMessageCreate && !shouldQueueGroupMessage(p.Type, e, c.CustomCommands...) && (!c.Enabled || !c.allows(e.GroupID) || (c.HistoryMessages == 0 && !c.autonomousGroup(e.GroupID) && !c.ImageEnabled))) {
+	if e.Author.Bot || (p.Type == groupMessageCreate && !ticket && !shouldQueueGroupMessage(p.Type, e, c.CustomCommands...) && (!c.Enabled || !c.allows(e.GroupID) || (c.HistoryMessages == 0 && !c.autonomousGroup(e.GroupID) && !c.ImageEnabled))) {
 		outcome, reason = "ignored", "bot_or_ambient_message"
 		return nil
 	}
@@ -203,31 +207,33 @@ func (s *Service) Enqueue(ctx context.Context, c Config, p Payload) (err error) 
 			outcome, reason = "ignored", "invalid_message_id"
 			return nil
 		}
-		if err = s.recordGroupEvent(ctx, c, e); err != nil {
-			return err
-		}
-		if err = s.rememberIncomingImages(ctx, c, e); err != nil {
-			return err
-		}
-		if p.Type == groupMessageCreate && c.autonomousGroup(e.GroupID) && botNameCall(c.Autonomous, e) {
-			return s.routeAutonomous(ctx, c, p, e, true)
-		}
-		if p.Type == groupMessageCreate && !unmentionedGroupCommand(e, c.CustomCommands...) && len(groupMentionIDs(e)) == 0 {
-			ref, lookupErr := s.referencedMessage(ctx, c, e.GroupID, e.referenceID())
-			if lookupErr != nil {
-				return lookupErr
-			}
-			if ref == nil {
-				if c.autonomousGroup(e.GroupID) {
-					return s.routeAutonomous(ctx, c, p, e, true)
-				}
-				outcome, reason = "ignored", "ambient_message_recorded"
-				return nil
-			}
-		}
-		if p.Type != directMessageCreate && c.autonomousGroup(e.GroupID) {
-			if err := s.routeAutonomous(ctx, c, p, e, false); err != nil {
+		if !ticket {
+			if err = s.recordGroupEvent(ctx, c, e); err != nil {
 				return err
+			}
+			if err = s.rememberIncomingImages(ctx, c, e); err != nil {
+				return err
+			}
+			if p.Type == groupMessageCreate && c.autonomousGroup(e.GroupID) && botNameCall(c.Autonomous, e) {
+				return s.routeAutonomous(ctx, c, p, e, true)
+			}
+			if p.Type == groupMessageCreate && !unmentionedGroupCommand(e, c.CustomCommands...) && len(groupMentionIDs(e)) == 0 {
+				ref, lookupErr := s.referencedMessage(ctx, c, e.GroupID, e.referenceID())
+				if lookupErr != nil {
+					return lookupErr
+				}
+				if ref == nil {
+					if c.autonomousGroup(e.GroupID) {
+						return s.routeAutonomous(ctx, c, p, e, true)
+					}
+					outcome, reason = "ignored", "ambient_message_recorded"
+					return nil
+				}
+			}
+			if p.Type != directMessageCreate && c.autonomousGroup(e.GroupID) {
+				if err := s.routeAutonomous(ctx, c, p, e, false); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -281,7 +287,8 @@ func (s *Service) Enqueue(ctx context.Context, c Config, p Payload) (err error) 
 		}
 	}
 	var nickname, preview string
-	if isGroupMessageEvent(p.Type) {
+	// Ticket bodies must not appear in administrative member previews.
+	if isGroupMessageEvent(p.Type) && !ticket {
 		nickname, preview = groupMemberHint(e, c.CustomCommands...)
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO qq_bot_jobs(id,app_id,event_key,event_type,group_id,member_id,message_id,payload,member_nickname,message_preview) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(app_id,event_key) DO UPDATE SET event_type=EXCLUDED.event_type,payload=EXCLUDED.payload,member_nickname=EXCLUDED.member_nickname,message_preview=EXCLUDED.message_preview,kind='event',trigger_reason='',decision_reason=''

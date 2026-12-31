@@ -11,6 +11,7 @@ import (
 var ErrDisabled = errors.New("QQ 机器人尚未启用")
 
 type Config struct {
+	Tickets                  TicketConfig             `json:"tickets"`
 	SitePublicURL            string                   `json:"site_public_url"`
 	InviteCouponTemplateID   int64                    `json:"invite_coupon_template_id,omitempty"`
 	InviteCouponQuantity     int                      `json:"invite_coupon_quantity,omitempty"`
@@ -84,7 +85,7 @@ type Config struct {
 }
 
 func DefaultConfig() Config {
-	return Config{WebSearchDailyLimit: 100, ArchiveRetentionDays: 30, NotificationQuietHours: QuietHours{StartHour: 23, EndHour: 8}, Moderation: DefaultModerationConfig(), HealthNotifications: DefaultHealthNotificationConfig(), Autonomous: DefaultAutonomousConfig(), PriceNotifications: PriceNotificationConfig{Scheduled: true, Groups: []string{}}, AllowedGroups: []string{}, CustomCommands: []CustomCommand{}, GroupAdmins: []GroupAdmin{}, ChatProtocol: "chat_completions", ImageSize: "1024x1024",
+	return Config{Tickets: defaultTicketConfig(), WebSearchDailyLimit: 100, ArchiveRetentionDays: 30, NotificationQuietHours: QuietHours{StartHour: 23, EndHour: 8}, Moderation: DefaultModerationConfig(), HealthNotifications: DefaultHealthNotificationConfig(), Autonomous: DefaultAutonomousConfig(), PriceNotifications: PriceNotificationConfig{Scheduled: true, Groups: []string{}}, AllowedGroups: []string{}, CustomCommands: []CustomCommand{}, GroupAdmins: []GroupAdmin{}, ChatProtocol: "chat_completions", ImageSize: "1024x1024",
 		SystemPrompt:    "你是 CTAV 群助手。用简洁、友好的中文回答。签到、绑定和奖励由固定指令处理，你不能修改账户或余额。",
 		MaxOutputTokens: 2048, HistoryMessages: 12, DailyChatLimit: 30, DailyImageLimit: 2,
 		TotalDailyChatLimit: 500, TotalDailyImageLimit: 20, CooldownSeconds: 5, InviteDailyLimit: 10,
@@ -117,6 +118,7 @@ type Payload struct {
 	Data json.RawMessage `json:"d"`
 }
 type Event struct {
+	TicketFiltered   string           `json:"ticket_filtered,omitempty"`
 	HelpAction       string           `json:"help_action,omitempty"`
 	ID               string           `json:"id"`
 	GroupID          string           `json:"group_openid"`
@@ -204,6 +206,7 @@ func (m Message) MarshalJSON() ([]byte, error) {
 }
 
 type Job struct {
+	TicketID         int64           `json:"-"`
 	AutonomousData   json.RawMessage `json:"autonomous_data,omitempty"`
 	SiteQuery        json.RawMessage `json:"site_query,omitempty"`
 	ImageDecision    json.RawMessage `json:"image_decision,omitempty"`

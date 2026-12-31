@@ -102,6 +102,7 @@
             </div>
           </details>
         </section>
+        <QQTickets v-if="activeTab === 'tickets'" v-model="form.tickets" :busy="busy" />
         <section v-show="activeTab === 'commands'" id="qqbot-settings-panel-commands" role="tabpanel" aria-labelledby="qqbot-settings-tab-commands" class="card space-y-4 p-6" :aria-label="t('qqbot.customCommands')">
           <QQCommandInventory v-if="activeTab === 'commands'" />
           <div class="flex flex-wrap items-center justify-between gap-3">
@@ -189,6 +190,7 @@ import { useQQGroupNames } from '@/composables/useQQGroupNames'
 import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import QQBotSiteAISettings from '@/components/admin/qqbot/QQBotSiteAISettings.vue'
 import QQBotImageAISettings from '@/components/admin/qqbot/QQBotImageAISettings.vue'
+import QQTickets from '@/components/admin/qqbot/QQTickets.vue'
 import QQCommandInventory from '@/components/admin/qqbot/QQCommandInventory.vue'
 import QQGroupPicker from '@/components/admin/qqbot/QQGroupPicker.vue'
 import QQGroupPolicies from '@/components/admin/qqbot/QQGroupPolicies.vue'
@@ -214,6 +216,7 @@ const tabs = [
   { key: 'moderation', label: 'qqbot.moderation.title' },
   { key: 'autonomous', label: 'qqbot.autonomous.workspaceTitle' },
   { key: 'images', label: 'qqbot.images' },
+  { key: 'tickets', label: 'qqbot.tickets.title' },
   { key: 'commands', label: 'qqbot.customCommands' },
   { key: 'notifications', label: 'qqbot.priceNotifications.title' },
   { key: 'limits', label: 'qqbot.limits' }
@@ -230,7 +233,7 @@ function tabSections(tab: SettingsTab): ConfigSection[] { return tab === 'autono
 function isTabDirty(tab: SettingsTab) { return (tab === 'chat' && regenerateSiteKey.value) || (tab === 'images' && regenerateImageSiteKey.value) || tabSections(tab).some(section => dirtySections.value.includes(section)) }
 const categories = computed(() => groupMode.value ? [{ key: 'groups', label: 'qqbot.workspace.groups', tabs: ['groups', 'group-admins', 'moderation'] }] : [
   { key: 'connect', label: 'qqbot.workspace.connectCategory', tabs: ['connection', 'chat', 'images'] },
-  { key: 'behavior', label: 'qqbot.workspace.behaviorCategory', tabs: ['autonomous', 'commands'] },
+  { key: 'behavior', label: 'qqbot.workspace.behaviorCategory', tabs: ['autonomous', 'commands', 'tickets'] },
   { key: 'operations', label: 'qqbot.workspace.operationsCategory', tabs: ['notifications', 'limits'] }
 ])
 const activeCategory = computed(() => categories.value.find(c => c.tabs.includes(activeTab.value))?.key || categories.value[0]!.key)

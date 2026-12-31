@@ -18,6 +18,7 @@ import (
 )
 
 type Service struct {
+	tickets               TicketProvider
 	archive               chan archiveTask
 	managedSiteBase       string
 	siteAI                SiteAIProvider
@@ -144,6 +145,7 @@ func (s *Service) Stop() {
 	s.http.CloseIdleConnections()
 }
 func (s *Service) maintenance(ctx context.Context) {
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM qq_bot_pending_tickets WHERE expires_at<=NOW()`)
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM qq_bot_pending_image_plans WHERE expires_at<NOW() OR EXISTS(SELECT 1 FROM qq_bot_jobs j WHERE j.id=job_id AND j.status NOT IN ('running','completed'))`)
 	s.maintainModeration(ctx)
 	s.maintainSpamReports(ctx)
@@ -486,6 +488,9 @@ func command(content string, customCommands ...CustomCommand) (string, string) {
 func (s *Service) message(ctx context.Context, c Config, j *Job, e Event) error {
 	ref, err := s.referencedMessage(ctx, c, j.GroupID, e.referenceID())
 	if err != nil {
+		return err
+	}
+	if handled, err := s.handleTicket(ctx, c, j, e, ref); handled || err != nil {
 		return err
 	}
 	named := j.TriggerReason == "name" && c.autonomousGroup(j.GroupID) && botNameCall(c.Autonomous, e)

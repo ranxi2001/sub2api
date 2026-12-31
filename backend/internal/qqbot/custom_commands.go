@@ -22,7 +22,7 @@ type CustomCommand struct {
 var customCommandPattern = regexp.MustCompile(`^/[\p{L}\p{N}_-]{1,32}$`)
 
 func isBuiltinCommand(cmd string) bool {
-	if cmd == "我的优惠券" {
+	if ticketCommand(cmd) || cmd == "我的优惠券" {
 		return true
 	}
 	switch cmd {
