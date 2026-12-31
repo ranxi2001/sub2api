@@ -1,3 +1,369 @@
+diff --git a/backend/open_webui/main.py b/backend/open_webui/main.py
+index 26a39e6..c577ded 100644
+--- a/backend/open_webui/main.py
++++ b/backend/open_webui/main.py
+@@ -2570,2 +2570,7 @@ async def get_app_config(request: Request):
+-                    'enable_image_generation': config.get('image_generation.enable'),
+-                    'enable_video_generation': config.get('video_generation.enable'),
++                    'enable_image_generation': (
++                        request.headers.get('x-sub2-media') == 'true'
++                        and os.getenv('WEB_CHAT_MEDIA_ENABLED') == 'true'
++                        and config.get('image_generation.enable')
++                    ),
++                    'web_chat_edit_model': os.getenv('WEB_CHAT_IMAGE_EDIT_MODEL') or 'gpt-image-2',
++                    'enable_video_generation': False,
+diff --git a/backend/open_webui/routers/images.py b/backend/open_webui/routers/images.py
+index f2246ea..c90ec92 100644
+--- a/backend/open_webui/routers/images.py
++++ b/backend/open_webui/routers/images.py
+@@ -3,0 +4 @@ import asyncio
++import hashlib
+@@ -7,0 +9 @@ import mimetypes
++import os
+@@ -13 +15 @@ from types import SimpleNamespace
+-from typing import Optional
++from typing import Literal, Optional
+@@ -27 +29 @@ from open_webui.constants import ERROR_MESSAGES
+-from open_webui.env import AIOHTTP_CLIENT_ALLOW_REDIRECTS, AIOHTTP_CLIENT_SESSION_SSL
++from open_webui.env import AIOHTTP_CLIENT_ALLOW_REDIRECTS, AIOHTTP_CLIENT_SESSION_SSL, DATA_DIR
+@@ -31,0 +34 @@ from open_webui.models.config import Config
++from open_webui.models.files import Files
+@@ -61 +64 @@ from PIL import Image, ImageOps
+-from pydantic import BaseModel, ConfigDict
++from pydantic import BaseModel, ConfigDict, Field
+@@ -538 +541 @@ async def upload_image(request, image_data, content_type, metadata, user, db=Non
+-        'url': url,
++        'url': '/chat' + str(url) if str(url).startswith('/api/v1/files/') else url,
+@@ -609,0 +613,2 @@ async def image_generations(
++            if connection['id'] == 'sub2api-webchat-image':
++                headers['X-OpenWebUI-User-Email'] = user.email
+@@ -636,0 +642 @@ async def image_generations(
++                **(connection.get('image_route') or {}),
+@@ -641,0 +648 @@ async def image_generations(
++                allow_redirects=False,
+@@ -653 +660,3 @@ async def image_generations(
+-                if image_url := image.get('url', None):
++                if connection['id'] == 'sub2api-webchat-image' and image.get('b64_json'):
++                    image_data, content_type = await get_image_data(image['b64_json'])
++                elif image_url := image.get('url', None):
+@@ -1192,0 +1202,253 @@ async def image_edits(
++
++
++# Reference images belong to a stored user turn, never an arbitrary client URL.
++
++def _edit_url(connection):
++    return connection['url'].rstrip('/') + '/images/edits'
++
++_EDIT_MODEL = os.getenv('WEB_CHAT_IMAGE_EDIT_MODEL') or 'gpt-image-2'
++_TASK = re.compile(r'题目|做题|解题|答题|习题|作业|这道题|这题|求解|求证|解答|计算|制图|标注尺寸|比例尺|几何|solve|technical drawing|homework', re.I)
++
++
++class ReferenceEdit(BaseModel):
++    chat_id: str
++    message_id: str
++    response_id: str
++    retry_id: str | None = None
++    refs: list[str] = Field(min_length=1, max_length=4)
++    prompt: str = Field(min_length=1, max_length=6000)
++    image_route: dict[str, str]
++    sub2_route: dict
++    vision: str
++    model: str
++    size: Literal['auto','1024x1024','1024x1536','1536x1024'] = 'auto'
++
++
++def _picture_ids(message):
++    ids = []
++    for f in message.get('files') or []:
++        inner = f.get('file') or {}
++        mime = f.get('content_type') or (inner.get('meta') or {}).get('content_type') or ''
++        if f.get('type') == 'image' or mime.startswith('image/') or re.search(
++            r'\.(png|jpe?g|webp|gif|bmp|avif|heic)$', f.get('name') or '', re.I
++        ):
++            fid = f.get('id') or inner.get('id')
++            if not isinstance(fid, str) or not re.fullmatch(r'[a-zA-Z0-9_-]+', fid) or f.get('error') or (inner.get('id') and fid != inner['id']):
++                raise HTTPException(400, '图片未上传成功，请重新上传')
++            ids.append(fid)
++    return ids
++
++
++def _branch(history, form):
++    messages = history['messages']
++    current = messages.get(form.message_id, {})
++    answer = messages.get(form.response_id, {})
++    if (history.get('currentId') != form.response_id or current.get('role') != 'user'
++            or answer.get('role') != 'assistant' or answer.get('parentId') != form.message_id
++            or answer.get('files') or answer.get('done') is not False or not form.prompt.strip()):
++        raise HTTPException(409, '当前会话或回复已变更，请核对后再操作')
++    if not form.retry_id and form.prompt.strip() != str(current.get('content') or '').strip():
++        raise HTTPException(409, '题目内容已变更')
++    refs = _picture_ids(current)
++    context = []
++    if form.retry_id:
++        retry = messages.get(form.retry_id, {})
++        if retry.get('role') != 'assistant' or retry.get('parentId') != form.message_id or form.retry_id == form.response_id:
++            raise HTTPException(409, '原回复不属于本轮')
++        context.append(str(current.get('content') or '')[:1800])
++        # Regeneration can reuse the original user input, never a sibling answer.
++    if not refs:
++        # Walk only the active lineage. Keep the latest output and its original inputs.
++        node = current
++        for _ in range(8):
++            previous = messages.get(node.get('parentId'), {})
++            source = messages.get(previous.get('parentId'), {})
++            if previous.get('role') != 'assistant' or source.get('role') != 'user':
++                break
++            if not refs:
++                refs = _picture_ids(previous)
++            context.insert(0, str(source.get('content') or '')[:1000])
++            originals = _picture_ids(source)
++            if originals:
++                refs.extend(originals)
++                break
++            if not previous.get('files') or not previous['files'][0].get('reference_edit'):
++                break
++            node = source
++    if list(dict.fromkeys(refs)) != form.refs:
++        raise HTTPException(409, '参考图与当前对话分支不一致，请重新上传')
++    return '\n'.join(context)[-4000:]
++
++
++def _local_picture(file):
++    path = Path(file.path).resolve(strict=True)
++    if not path.is_relative_to((DATA_DIR / 'uploads').resolve()) or not path.is_file() or path.stat().st_size > 20 << 20:
++        raise ValueError()
++    data = path.read_bytes()
++    expected = (file.meta or {}).get('file_hash')
++    if not expected or hashlib.sha256(data).hexdigest() != expected:
++        raise ValueError()
++    uri = get_image_data_url(data)
++    mime = uri[5:uri.index(';')]
++    if mime not in ('image/png', 'image/jpeg', 'image/webp'):
++        raise ValueError()
++    return data, mime, uri
++
++
++async def _selected_vision(request, user, choice):
++    from open_webui.utils.models import get_all_models, get_filtered_models
++    models = await get_filtered_models(await get_all_models(request, user=user), user)
++    model = next((item for item in models if item['id'] == choice), None)
++    caps = (((model or {}).get('info') or {}).get('meta') or {}).get('capabilities') or {}
++    if (not model or model.get('owned_by') not in ('openai', 'openai-compatible')
++            or not caps.get('vision', choice in ('gpt-6.3-astra', 'gpt-6.2-astra'))):
++        raise HTTPException(400, '所选聊天模型不支持视觉识题，请选择可读图的模型')
++
++
++async def _solve(request, user, choice, prompt, pictures, route):
++    from open_webui.routers.openai import generate_chat_completion
++    result = await generate_chat_completion(request, {
++        'model': choice, 'stream': False, 'sub2_route': route,
++        'messages': [
++            {'role': 'system', 'content': '识别图片中的题目并求解。输出准确的绘图步骤、形状、比例、尺寸和标注。区分实际标注值与按比例绘制的长度。只输出可供绘图的答案；信息不足时仅输出 UNREADABLE。'},
++            {'role': 'user', 'content': [{'type': 'text', 'text': prompt}] + [
++                {'type': 'image_url', 'image_url': {'url': item[2]}} for item in pictures
++            ]},
++        ]}, user=user)
++    first = result['choices'][0]
++    solution = first['message']['content'].strip()
++    if first.get('finish_reason') != 'stop' or not solution or 'UNREADABLE' in solution or len(solution) > 8000:
++        raise ValueError()
++    return solution
++
++
++def _claim(user_id, form):
++    # Atomic across workers and restarts on the shared local data volume.
++    directory = DATA_DIR / 'webchat-edit-claims'
++    directory.mkdir(mode=0o700, exist_ok=True)
++    name = hashlib.sha256(f'{user_id}/{form.chat_id}/{form.response_id}'.encode()).hexdigest()
++    try:
++        (directory / name).touch(mode=0o600, exist_ok=False)
++    except FileExistsError:
++        raise HTTPException(409, '本条回复已提交，请查看原回复或用量，未重复调用')
++
++
++async def _check_edit_access(session, headers, url):
++    try:
++        async with session.post(url + '/check', params={'model': _EDIT_MODEL}, headers=headers, allow_redirects=False,
++                                timeout=aiohttp.ClientTimeout(total=20)) as check:
++            status = check.status
++            if status == 204:
++                return {'group_id': check.headers['X-WebChat-Group'], 'rate_multiplier': check.headers['X-WebChat-Rate']}
++    except Exception:
++        raise HTTPException(503, '编辑授权服务暂不可用，未提交绘图') from None
++    if status == 401:
++        raise HTTPException(401, '主站授权需要同步，未提交绘图')
++    if status == 403:
++        raise HTTPException(403, '当前账号或分组无编辑权限，未提交绘图')
++    if status == 429:
++        raise HTTPException(429, '请求频率过高，未提交绘图')
++    if status != 204:
++        raise HTTPException(503, '编辑授权服务暂不可用，未提交绘图')
++
++
++async def check_edit_access(request: Request, user=Depends(get_verified_user)):
++    cfg = await get_image_config()
++    if not cfg.ENABLE_IMAGE_EDIT or not cfg.ENABLE_IMAGE_GENERATION:
++        raise HTTPException(403, '图片编辑接口未开启')
++    if user.role != 'admin' and not await has_permission(user.id, 'features.image_generation', cfg.USER_PERMISSIONS):
++        raise HTTPException(403, '当前账号未获绘图权限')
++    connection, model = await resolve_image_model(request, user, 'image_generation',
++        'sub2api-webchat-image:' + _EDIT_MODEL, strict=True)
++    if (model != _EDIT_MODEL or connection['id'] != 'sub2api-webchat-image'
++            or not connection['config'].get('capabilities', {}).get('image_edit') or not connection.get('key')):
++        raise HTTPException(403, '当前图片连接未启用编辑能力')
++    pinned = await _check_edit_access(await get_session(), {
++        'Authorization': 'Bearer ' + connection['key'], 'X-OpenWebUI-User-Email': user.email}, _edit_url(connection))
++    return {'ready': True, 'image_route': pinned}
++
++
++async def chat_edit(request: Request, form: ReferenceEdit, user=Depends(get_verified_user)):
++    cfg = await get_image_config()
++    if not cfg.ENABLE_IMAGE_EDIT or not cfg.ENABLE_IMAGE_GENERATION:
++        raise HTTPException(403, '图片编辑接口未开启，已停止生成')
++    if user.role != 'admin' and not await has_permission(user.id, 'features.image_generation', cfg.USER_PERMISSIONS):
++        raise HTTPException(403, '当前账号未获绘图权限')
++    if form.model != 'sub2api-webchat-image:' + _EDIT_MODEL:
++        raise HTTPException(400, f'所选绘图模型不支持参考图，请选择 {_EDIT_MODEL}')
++    chat = await Chats.get_chat_by_id_and_user_id(form.chat_id, user.id)
++    if not chat:
++        raise HTTPException(403, '无法访问此会话')
++    context = _branch(chat.chat['history'], form)
++    pictures = []
++    for fid in form.refs:
++        file = await Files.get_file_by_id_and_user_id(fid, user.id)
++        if not file:
++            raise HTTPException(403, '附件不存在或不属于当前账号')
++        try:
++            pictures.append(await asyncio.to_thread(_local_picture, file))
++        except Exception:
++            raise HTTPException(400, '图片读取失败，请重新上传有效的 PNG、JPEG 或 WebP')
++        if sum(len(p[0]) for p in pictures) > 24 << 20:
++            raise HTTPException(413, '参考图总大小不能超过 24 MB')
++    connection, model = await resolve_image_model(request, user, 'image_generation', form.model, strict=True)
++    if (model != _EDIT_MODEL or connection['id'] != 'sub2api-webchat-image'
++            or not connection['config'].get('capabilities', {}).get('image_edit') or not connection.get('key')):
++        raise HTTPException(403, '当前图片连接未启用编辑能力')
++    prompt = ('先前要求：' + context + '\n本轮要求：' if context else '') + form.prompt
++    # Cosmetic follow-ups already carry the rendered answer and original.
++    previous = chat.chat['history']['messages'].get(chat.chat['history']['messages'][form.message_id].get('parentId'), {})
++    prior_result = next((f for f in previous.get('files') or [] if f.get('id') in form.refs and f.get('reference_edit')), None)
++    solve = bool(_TASK.search(form.prompt if prior_result else prompt))
++    if solve:
++        if form.sub2_route.get('model') != form.vision:
++            raise HTTPException(403, '识题模型与所选分组不匹配')
++        await _selected_vision(request, user, form.vision)
++    headers = {'Authorization': 'Bearer ' + connection['key'], 'X-OpenWebUI-User-Email': user.email}
++    session = await get_session()
++    url = _edit_url(connection)
++    pinned = await _check_edit_access(session, headers, url)
++    if form.image_route != pinned:
++        raise HTTPException(409, '图片分组或倍率已变化，未提交绘图')
++    _claim(user.id, form)
++    if solve:
++        try:
++            solution = await _solve(request, user, form.vision, prompt, pictures, form.sub2_route)
++        except Exception:
++            raise HTTPException(422, '视觉识题未成功或题目不清晰，未调用绘图')
++        prompt += '\n依据以下解题结果和所附原图绘制答案：\n' + solution
++    body = aiohttp.FormData()
++    for key, value in {'model': model, 'prompt': prompt, 'size': form.size, 'n': '1'}.items():
++        body.add_field(key, value)
++    for index, (data, mime, _) in enumerate(pictures):
++        body.add_field('image' if len(pictures) == 1 else 'image[]', data,
++                       filename=f'reference-{index}' + IMAGE_FILE_EXTENSIONS[mime], content_type=mime)
++    set_audit_model(form.model)
++    try:
++        async with session.post(url, params=pinned, headers=headers, data=body, allow_redirects=False,
++                                timeout=aiohttp.ClientTimeout(total=310)) as response:
++            if response.status not in (200, 201):
++                raise ValueError()
++            result = await response.json(content_type=None)
++        raw = base64.b64decode(result['data'][0]['b64_json'], validate=True)
++        mime = (await asyncio.to_thread(get_image_data_url, raw)).split(';')[0][5:]
++        _, item = await upload_image(request, raw, mime, {
++            'model': model, 'chat_id': form.chat_id, 'message_id': form.response_id,
++            'vision_model': form.vision if solve else None, 'reference_ids': form.refs,
++        }, user)
++    except Exception:
++        raise HTTPException(502, '图片编辑或保存未确认，请先核对用量，系统不会自动重试')
++    item.update(type='image', reference_edit=True, image_model=model, vision_model=form.vision if solve else None)
++    label = f'{form.vision}（识题） → {model}（绘图）' if solve else model
++    # Update exactly this placeholder under the chat lock even if the tab has switched.
++    async with Chats.edit_message_output(form.chat_id, form.response_id) as answer:
++        if (not answer or answer.get('parentId') != form.message_id or answer.get('role') != 'assistant'
++                or answer.get('files') or answer.get('done')):
++            raise HTTPException(409, '原回复已变更，已停止回填，请检查用量')
++        answer.update(model=label, modelName=label, files=[item], done=True, statusHistory=[])
++    return [item]
++
++
++if os.getenv('WEB_CHAT_MEDIA_ENABLED') == 'true':
++    router.post('/chat-edit/preflight')(check_edit_access)
++    router.post('/chat-edit')(chat_edit)
+diff --git a/backend/open_webui/utils/images/connections.py b/backend/open_webui/utils/images/connections.py
+index 9429cb7..b028ac4 100644
+--- a/backend/open_webui/utils/images/connections.py
++++ b/backend/open_webui/utils/images/connections.py
+@@ -10,0 +11 @@ import logging
++import os
+@@ -25,0 +27,5 @@ from open_webui.utils.session_pool import get_session
++
++def is_bridge(url):
++    return bool(url and url.rstrip('/').endswith('/api/v1/web-chat/media/v1'))
++
++
+@@ -184,0 +191,2 @@ async def get_openai_connection_models(request: Request, connection: dict, user:
++    if is_bridge(connection['url']):
++        headers['X-OpenWebUI-User-Email'] = user.email
+@@ -187 +195 @@ async def get_openai_connection_models(request: Request, connection: dict, user:
+-        url=f'{connection["url"]}/models', headers=headers, cookies=cookies, ssl=AIOHTTP_CLIENT_SESSION_SSL
++        url=f'{connection["url"]}/models', headers=headers, cookies=cookies, allow_redirects=False, ssl=AIOHTTP_CLIENT_SESSION_SSL
+@@ -188,0 +197,2 @@ async def get_openai_connection_models(request: Request, connection: dict, user:
++        if is_bridge(connection['url']) and not r.ok:
++            raise HTTPException(r.status if r.status in (401, 403, 429) else 503, '图片模型授权不可用')
+@@ -193 +203,5 @@ async def get_openai_connection_models(request: Request, connection: dict, user:
+-        {'id': model['id'], 'name': model['id']}
++        {
++            'id': model['id'], 'name': model['id'],
++            **({'image_route': {'group_id': model['group_id'], 'rate_multiplier': model['rate_multiplier']}}
++               if is_bridge(connection['url']) else {}),
++        }
+@@ -200 +214 @@ async def get_openai_connection_models(request: Request, connection: dict, user:
+-            url=f'{connection["url"]}/model/info', headers=headers, cookies=cookies, ssl=AIOHTTP_CLIENT_SESSION_SSL
++            url=f'{connection["url"]}/model/info', headers=headers, cookies=cookies, allow_redirects=False, ssl=AIOHTTP_CLIENT_SESSION_SSL
+@@ -201,0 +216,2 @@ async def get_openai_connection_models(request: Request, connection: dict, user:
++            if is_bridge(connection['url']) and not r.ok:
++                raise HTTPException(r.status if r.status in (401, 403, 429) else 503, '图片模型授权不可用')
+@@ -203,0 +220,2 @@ async def get_openai_connection_models(request: Request, connection: dict, user:
++        if is_bridge(connection['url']):
++            raise
+@@ -273,0 +292,4 @@ async def get_image_models(request: Request, user: UserModel, *, bypass_access:
++        if connection['id'] == 'sub2api-webchat-image':
++            if os.getenv('WEB_CHAT_MEDIA_ENABLED') != 'true' or not is_bridge(connection.get('url')):
++                continue
++            config = {**config, 'model_ids': []}
+@@ -277 +299,12 @@ async def get_image_models(request: Request, user: UserModel, *, bypass_access:
+-            entries = await get_synced_image_models(request, connection, user)
++            if is_bridge(connection.get('url')):
++                # The regular user-level cache cannot represent separate devices or revoked groups.
++                try:
++                    listed = await get_openai_connection_models(request, connection, user)
++                except HTTPException:
++                    raise
++                except Exception as exc:
++                    status = getattr(exc, 'status', 503)
++                    raise HTTPException(status if status in (401, 403, 429) else 503, '无法确认图片模型授权') from None
++                entries = [entry for entry in listed if entry.get('image')]
++            else:
++                entries = await get_synced_image_models(request, connection, user)
+@@ -295,0 +329 @@ async def get_image_models(request: Request, user: UserModel, *, bypass_access:
++                    **({'image_route': entry['image_route']} if 'image_route' in entry else {}),
+@@ -344,0 +379,2 @@ async def resolve_image_model(
++            if 'image_route' in requested:
++                return {**requested['connection'], 'image_route': requested['image_route']}, requested['model']
+@@ -346,0 +383,2 @@ async def resolve_image_model(
++            if not requested and model.startswith('sub2api-webchat-image:'):
++                raise HTTPException(403, '当前账号或分组无图片权限')
 diff --git a/src/app.css b/src/app.css
 index 65693bf..0854487 100644
 --- a/src/app.css
@@ -265,12 +631,15 @@ index b809b3c..5ae36a4 100644
 -			goto('/');
 +			goto('/chat/');
 diff --git a/src/lib/components/chat/Chat.svelte b/src/lib/components/chat/Chat.svelte
-index 6c7f4ca..6e2b78d 100644
+index 6c7f4ca..103d79f 100644
 --- a/src/lib/components/chat/Chat.svelte
 +++ b/src/lib/components/chat/Chat.svelte
-@@ -1,0 +2,12 @@
+@@ -1,0 +2,15 @@
++	import { referenceImages } from './referenceImages';
++	import { IMAGES_API_BASE_URL } from '$lib/constants';
 +	import { draftKey, getWorkspace } from '$lib/sub2Sync.js';
 +	const canSubmit = async () => {
++		if (generatingMedia || videoGenerationEnabled) return false;
 +		const origin = $chatId, state = history, selection = sub2Route.selected;
 +		const ready = selection?.model === selectedModels[0] && await getWorkspace().preflight(selection);
 +		if (origin !== $chatId || state !== history || selection !== sub2Route.selected) return false;
@@ -281,106 +650,277 @@ index 6c7f4ca..6e2b78d 100644
 +	};
 +	import { setContext as setRouteContext } from 'svelte';
 +	const sub2Route = setRouteContext<{selected: null | {key_id:number;group_id:number;model:string;revision:string;rate_multiplier:number}}>('sub2-route', {selected:null});
-@@ -304,2 +316,2 @@
+@@ -304,2 +319,2 @@
 -					if (location.pathname !== '/' && !location.pathname.startsWith('/folders/')) {
 -						await goto(`/${search}`);
 +					if ((location.pathname !== '/chat' && location.pathname !== '/chat/') && !location.pathname.startsWith('/chat/folders/')) {
 +						await goto(`/chat/${search}`);
-@@ -511,0 +524,2 @@
+@@ -511,0 +527,3 @@
++	let generatingMedia = false;
 +	let mediaOptions = { imageSize: 'auto', videoResolution: '480p', videoSeconds: 8 };
 +
-@@ -626 +640 @@
+@@ -626 +644 @@
 -				if (!embedded) await goto(`/c/${copy.id}`);
 +				if (!embedded) await goto(`/chat/c/${copy.id}`);
-@@ -695 +709,5 @@
+@@ -695 +713,5 @@
 -		if (selectedModels.includes('')) throw new Error($i18n.t('Model not selected'));
 +		if (!(await canSubmit())) return { status: 'rejected' as const };
 +		if (!sub2Route.selected || sub2Route.selected.model !== selectedModels[0]) {
 +			toast.error($i18n.language.startsWith('zh') ? '请点击模型，选择本次使用的分组。' : 'Choose a model and group first.');
 +			return { status: 'rejected' as const };
 +		}
-@@ -1163 +1181 @@
+@@ -1025 +1047,2 @@
+-		imageGenerationEnabled = input.imageGenerationEnabled ?? false;
++		imageGenerationEnabled = !!$config?.features?.enable_image_generation && !!input.imageGenerationEnabled;
++		mediaOptions = { ...mediaOptions, imageSize: input.imageSize ?? 'auto' };
+@@ -1027 +1050 @@
+-		videoGenerationEnabled = input.videoGenerationEnabled ?? false;
++		videoGenerationEnabled = false;
+@@ -1163 +1186 @@
 -			await goto('/');
 +			await goto('/chat/');
-@@ -1815 +1833 @@
+@@ -1815 +1838 @@
 -					if (!embedded) await goto('/');
 +					if (!embedded) await goto('/chat/');
-@@ -2954 +2972 @@
+@@ -2954 +2977 @@
 -		} else if ($page.params.folderId || $page.url.pathname === '/') {
 +		} else if ($page.params.folderId || ($page.url.pathname === '/chat' || $page.url.pathname === '/chat/')) {
-@@ -3134 +3152 @@
+@@ -3134 +3157 @@
 -		if (url?.pathname === '/') {
 +		if ((url?.pathname === '/chat' || url?.pathname === '/chat/')) {
-@@ -3278 +3296 @@
+@@ -3278 +3301 @@
 -			window.history.replaceState(window.history.state, '', `/`);
 +			window.history.replaceState(window.history.state, '', `${WEBUI_BASE_URL}/`);
-@@ -3694 +3712 @@
+@@ -3352 +3375 @@
+-		if (searchParams.get('image-generation') === 'true') {
++		if ($config?.features?.enable_image_generation && searchParams.get('image-generation') === 'true') {
+@@ -3356,3 +3379 @@
+-		if (searchParams.get('video-generation') === 'true') {
+-			videoGenerationEnabled = true;
+-		}
++		videoGenerationEnabled = false;
+@@ -3694 +3715 @@
 -		if (!embedded) await goto('/');
 +		if (!embedded) await goto('/chat/');
-@@ -4330 +4348,2 @@
+@@ -4330 +4351,2 @@
 -		bridgeRequest: { userMessageId: string; modelId: string } | null = null
 +		bridgeRequest: { userMessageId: string; modelId: string } | null = null,
 +		checked = false
-@@ -4332 +4351,5 @@
+@@ -4332 +4354,5 @@
 -		if (selectedModels.includes('')) throw new Error($i18n.t('Model not selected'));
 +		if (!checked && !(await canSubmit())) return { status: 'rejected' as const };
 +		if (!sub2Route.selected || sub2Route.selected.model !== selectedModels[0]) {
 +			toast.error($i18n.language.startsWith('zh') ? '请点击模型，选择本次使用的分组。' : 'Choose a model and group first.');
 +			return { status: 'rejected' as const };
 +		}
-@@ -4551 +4574 @@
+@@ -4551 +4577 @@
 -					await goto(`/c/${result.id}`);
 +					await goto(`/chat/c/${result.id}`);
-@@ -4784,0 +4808,2 @@
+@@ -4784,0 +4811,2 @@
 +		if (!(await canSubmit())) return { status: 'rejected' };
 +		const confirmedRoute = sub2Route.selected;
-@@ -4973,0 +4999,4 @@
+@@ -4793 +4821 @@
+-		if (processing === 'uploading') return { status: 'deferred' };
++		if (generatingMedia || processing === 'uploading') return { status: 'deferred' };
+@@ -4973,0 +5002,4 @@
 +		if (!navigator.onLine || !getWorkspace().current() || confirmedRoute !== sub2Route.selected) {
 +			if (!$temporaryChat) await saveDraft(getChatInputDraft(), getDraftChatId(), false);
 +			return { status: 'rejected' };
 +		}
-@@ -4982 +5011 @@
+@@ -4982 +5014 @@
 -			(await submitPrompt(userPrompt, _files, bridgeRequest)) ?? {
 +			(await submitPrompt(userPrompt, _files, bridgeRequest, true)) ?? {
-@@ -5037 +5066,2 @@
+@@ -5009,0 +5042 @@
++		if (generatingMedia) return { status: 'deferred' as const };
+@@ -5037 +5070,2 @@
 -		const selectedModelIds = modelId ? [modelId] : selectedModels;
 +		const selectedModelIds = modelId ? [modelId] :
 +			imageGenerationEnabled && !videoGenerationEnabled ? selectedModels.slice(0, 1) : selectedModels;
-@@ -5230,0 +5261,2 @@
+@@ -5124,0 +5159,75 @@
++		if (imageGenerationEnabled || videoGenerationEnabled) {
++			if (!primaryResponseMessageId || generatingMedia) return { status: 'deferred' as const };
++			const response = target.messages[primaryResponseMessageId];
++			const request = target.messages[parentId];
++			const model = selectedImageModelId;
++			const route = sub2Route.selected;
++			const current = () => _chatId === $chatId && history === target &&
++				target.currentId === primaryResponseMessageId && sub2Route.selected === route &&
++				target.messages[primaryResponseMessageId] === response && getWorkspace().current();
++			generatingMedia = true;
++			response.statusHistory = [{ description: '正在生成图像', done: false }];
++			try {
++				if (videoGenerationEnabled || !$config?.features?.enable_image_generation)
++					throw new Error('当前生成功能未开启');
++				if (!model || !model.startsWith('sub2api-webchat-image:')) throw new Error('请选择图片模型');
++				const prompt = regenerationPrompt?.trim() || String(request.content ?? '').trim();
++				if (!prompt) throw new Error('请输入生成提示词');
++				const refs = referenceImages(target, parentId, prompt, regenerationMessageId);
++				const size = mediaOptions.imageSize;
++				response.model = response.modelName = model.split(':').at(-1);
++				if (!current() || !route || route.model !== primaryModelId) throw new Error('会话或分组已切换');
++				const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.token}` };
++				let imageRoute;
++				if (refs.length) {
++					if ($temporaryChat || isShared || queued) throw new Error('参考图需要本人已保存的会话');
++					const editModel = $config.features.web_chat_edit_model || 'gpt-image-2';
++					if (model !== 'sub2api-webchat-image:' + editModel) throw new Error('参考图请选择 ' + editModel);
++					const check = await getWorkspace().send(`${IMAGES_API_BASE_URL}/chat-edit/preflight`, {
++						method: 'POST', headers, redirect: 'error', signal: AbortSignal.timeout(30000)
++					});
++					const access = await check.json().catch(() => null);
++					if (!check.ok || access?.ready !== true || !access.image_route)
++						throw new Error(access?.detail || '参考图授权失败');
++					imageRoute = access.image_route;
++					if (!current()) throw new Error('会话已切换，已取消绘图');
++					if (!_chatId) _chatId = await initChatHandler(target);
++					else await saveChatHandler(_chatId, target);
++					if (!_chatId || !current()) throw new Error('会话已切换，已取消绘图');
++				}
++				const result = await getWorkspace().send(`${IMAGES_API_BASE_URL}/${refs.length ? 'chat-edit' : 'generations'}`, {
++					method: 'POST', redirect: 'error', signal: AbortSignal.timeout(420000),
++					headers: { ...headers, Authorization: `Bearer ${localStorage.token}` },
++					body: JSON.stringify(refs.length ? {
++						model, prompt, size, refs, chat_id: _chatId, message_id: parentId,
++						response_id: primaryResponseMessageId, vision: primaryModelId,
++						image_route: imageRoute, sub2_route: { ...route }, retry_id: regenerationMessageId || null
++					} : { model, prompt, size: model.includes(':gpt-image-') ? size : 'auto', n: 1 })
++				});
++				const data = await result.json().catch(() => null);
++				if (!result.ok || !Array.isArray(data) || !data.length)
++					throw new Error(typeof data?.detail === 'string' ? data.detail : '绘图结果未确认，请先核对用量');
++				if (data[0].vision_model)
++					response.model = response.modelName = data[0].vision_model + '（识题） → ' + data[0].image_model + '（绘图）';
++				response.files = data.map((file) => ({ ...file, type: 'image' }));
++			} catch (error) {
++				response.error = { content: error instanceof Error ? error.message : String(error) };
++			} finally {
++				response.done = true;
++				response.statusHistory = [];
++				generatingMedia = false;
++				if (current()) {
++					history = history;
++					try {
++						if (!_chatId) _chatId = await initChatHandler(target);
++						else await saveChatHandler(_chatId, target);
++					} catch (error) { toast.error(String(error)); }
++					if (autoScroll && current()) scrollToBottom();
++				}
++			}
++			return {
++				status: 'submitted' as const, chatId: _chatId, userMessageId: parentId,
++				assistantMessageId: primaryResponseMessageId, taskIds: []
++			};
++		}
++
+@@ -5230,0 +5340,2 @@
 +		const route = sub2Route.selected;
 +		if (!route || route.model !== model.id) throw new Error($i18n.t('Model not selected'));
-@@ -5370,0 +5403 @@
+@@ -5370,0 +5482 @@
 +				sub2_route: { ...route },
-@@ -5545 +5578 @@
+@@ -5545 +5657 @@
 -							window.history.replaceState(window.history.state, '', `/c/${res.chat_id}`);
 +							window.history.replaceState(window.history.state, '', `${WEBUI_BASE_URL}/c/${res.chat_id}`);
-@@ -5838 +5871 @@
+@@ -5838 +5950 @@
 -				if (!initialPage) window.history.replaceState(window.history.state, '', `/c/${_chatId}`);
 +				if (!initialPage) window.history.replaceState(window.history.state, '', `${WEBUI_BASE_URL}/c/${_chatId}`);
-@@ -5904 +5937 @@
+@@ -5862 +5974 @@
+-				chat = await updateChatById(localStorage.token, _chatId, {
++				const saved = await updateChatById(localStorage.token, _chatId, {
+@@ -5867,0 +5980 @@
++				if ($chatId === _chatId) chat = saved;
+@@ -5904 +6017 @@
 -		if (chatId) return `chat-input-${chatId}`;
 +		const owner = getWorkspace().owner;
-@@ -5907 +5940 @@
+@@ -5907 +6020 @@
 -		return folderId ? `chat-input-folder-${folderId}` : 'chat-input';
 +		return draftKey(owner, chatId, folderId);
-@@ -6029 +6062 @@
+@@ -5926,0 +6040 @@
++		imageSize: mediaOptions.imageSize,
+@@ -5940,10 +6054,11 @@
+-		files: files
+-			.filter(
+-				(file) =>
+-					file.type !== 'image' && !(file.file instanceof File) && file.status !== 'uploading'
+-			)
+-			.map((file) => ({
+-				...file,
+-				user: undefined,
+-				access_grants: undefined
+-			})),
++		files: files.flatMap((file) => {
++			if (file.status === 'uploading' || file.status === 'pending' || file.error) return [];
++			const id = file.id || file.file?.id;
++			const mime = file.content_type || file.file?.meta?.content_type;
++			if (file.type === 'image' || mime?.startsWith('image/')) {
++				if (!id || (file.status && file.status !== 'uploaded')) return [];
++				return [{ id, file: { id, meta: { content_type: mime } }, name: file.name,
++					type: file.type || 'file', content_type: mime, status: 'uploaded', url: id }];
++			}
++			return file.file instanceof File ? [] : [{ ...file, user: undefined, access_grants: undefined }];
++		}),
+@@ -6029 +6144 @@
 -				await goto('/');
 +				await goto('/chat/');
-@@ -6069 +6102 @@
+@@ -6069 +6184 @@
 -					await goto('/');
 +					await goto('/chat/');
-@@ -6377 +6410 @@
+@@ -6377 +6492 @@
 -				{#if loading && (embedded || $page.url.pathname !== '/' || history.currentId)}
 +				{#if loading && (embedded || ($page.url.pathname !== '/chat' && $page.url.pathname !== '/chat/') || history.currentId)}
-@@ -6486 +6519 @@
+@@ -6486 +6601 @@
 -										await goto(`/c/${savedChat.id}`);
 +										await goto(`/chat/c/${savedChat.id}`);
-@@ -6608,0 +6642 @@
+@@ -6608,0 +6724 @@
 +										bind:mediaOptions
-@@ -6746,0 +6781 @@
+@@ -6746,0 +6863 @@
 +										bind:mediaOptions
-@@ -6834,0 +6870 @@
+@@ -6834,0 +6952 @@
 +									bind:mediaOptions
+diff --git a/src/lib/components/chat/referenceImages.ts b/src/lib/components/chat/referenceImages.ts
+new file mode 100644
+index 0000000..3353c69
+--- /dev/null
++++ b/src/lib/components/chat/referenceImages.ts
+@@ -0,0 +1,39 @@
++// Only a follow-up referring to the previous answer may inherit an image.
++export function referenceImages(history, id: string, prompt: string, retryId?: string | null) {
++	const images = (m) => (m.files ?? []).filter((f) => f.type === 'image' ||
++		(f.content_type ?? f.file?.meta?.content_type ?? '').startsWith('image/') ||
++		/\.(png|jpe?g|webp|gif|bmp|avif|heic)$/i.test(f.name ?? ''));
++	const current = history.messages[id];
++	const own = images(current);
++	const edit = /修正|更正|改掉|改成蓝色|修改|改成|改为|改一下|换成|调整|继续|再来|背景换|改小|改大|变成|改下|添上|不对|错了|重新绘制|补充|修复|重画|重绘|上图|上一张|刚才|这张|原图|按图|如图|参考图|图中|图片里|图片上|这道题|这题|再加|加上|把.{0,30}(改|换|去掉)|去掉|移除|放大|缩小|补上|标注|\b(edit|modify|previous|this image|change|remove|redraw|resize)\b/i.test(prompt);
++	if (retryId) {
++		const retry = history.messages[retryId];
++		if (retry?.role !== 'assistant' || retry.parentId !== id) throw new Error('原回复不属于本轮');
++	}
++	let refs = own;
++	if (!own.length && (edit || retryId)) {
++		let node = current;
++		if (!refs.length) for (let depth = 0; depth < 8; depth++) {
++			const prior = history.messages[node.parentId];
++			const source = prior && history.messages[prior.parentId];
++			if (prior?.role !== 'assistant' || source?.role !== 'user') break;
++			if (!refs.length) refs = images(prior);
++			const originals = images(source);
++			if (originals.length) {
++				refs = [...refs, ...originals];
++				break;
++			}
++			if (!prior.files?.[0]?.reference_edit) break;
++			node = source;
++		}
++		if (!refs.length && edit)
++			throw new Error('当前分支没有可用的参考图，请重新上传');
++	}
++	if (!refs.length && current.files?.length) throw new Error('未找到可编辑的图片，请上传 PNG、JPEG 或 WebP');
++	if (!refs.length) return [];
++	if (refs.length > 4) throw new Error('每次最多使用四张参考图');
++	if (refs.some(f => !f.id && !f.file?.id || !/^[a-zA-Z0-9_-]+$/.test(f.id || f.file.id) ||
++		(f.file?.id && f.id && f.file.id !== f.id) || f.error || (f.status && f.status !== 'uploaded')))
++		throw new Error('图片尚未上传成功，请重新上传');
++	return [...new Set(refs.map(f => f.id || f.file.id))];
++}
 diff --git a/src/lib/components/chat/ContinueFolders.svelte b/src/lib/components/chat/ContinueFolders.svelte
 index f848c88..ee72d3f 100644
 --- a/src/lib/components/chat/ContinueFolders.svelte

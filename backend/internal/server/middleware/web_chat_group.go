@@ -23,7 +23,10 @@ type chatGroupPinner interface {
 
 func pinWebChatGroup(c *gin.Context, keys chatGroupPinner, key *service.APIKey, target webChatGroup) (*service.APIKey, error) {
 	_, penalized := c.Get("security_penalty.original_group_id")
-	if !penalized && c.FullPath() == "/v1/chat/completions" && c.Request.Method == http.MethodPost && key.UserID == target.uid && key.ID == target.key && target.group > 0 {
+	path := c.FullPath()
+	allowed := path == "/v1/chat/completions" || path == "/v1/images/generations" || path == "/v1/images/edits" ||
+		(path == "/v1beta/models/*modelAction" && c.Request.URL.Path == "/v1beta/models/nano-banana-pro:generateContent")
+	if !penalized && allowed && c.Request.Method == http.MethodPost && key.UserID == target.uid && key.ID == target.key && target.group > 0 {
 		pinned, err := keys.PinAPIKeyGroup(c.Request.Context(), key, target.group)
 		if err == nil && pinned != nil && pinned.Group != nil && pinned.Group.ID == target.group && pinned.GroupID != nil && *pinned.GroupID == target.group {
 			// Keep all bindings for queue revalidation, but never fall back to a different group.

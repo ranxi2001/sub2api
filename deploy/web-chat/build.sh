@@ -8,6 +8,13 @@ work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 git -c core.autocrlf=false clone --depth 1 --branch v0.13.5 --single-branch https://github.com/open-webui/open-webui.git "$work/source"
 node "$here/integrate.mjs" "$work/source"
+# 静态包不携带 Python 代码或密钥。可选导出与前端同版的后端文件，部署到专用 0.13.5 实例。
+if [[ -n "${WEB_CHAT_BACKEND_OUT:-}" ]]; then
+  if [[ -e "$WEB_CHAT_BACKEND_OUT" ]]; then echo "后端输出目录已存在，停止构建" >&2; exit 1; fi
+  for file in main.py routers/images.py utils/images/connections.py; do
+    install -Dm644 "$work/source/backend/open_webui/$file" "$WEB_CHAT_BACKEND_OUT/open_webui/$file"
+  done
+fi
 (
   cd "$work/source"
   CYPRESS_INSTALL_BINARY=0 ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm ci --force --no-audit --no-fund

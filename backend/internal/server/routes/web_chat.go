@@ -146,7 +146,7 @@ func RegisterWebChat(v1 *gin.RouterGroup, gateway *gin.Engine, keys *service.API
 		choices := []chatChoice{}
 		if session.key != 0 {
 			k, err := keys.GetByID(ctx, session.key)
-			if err == nil && k != nil && k.ID == session.key {
+			if err == nil && k != nil && k.ID == session.key && (!b.ext.media || !isMediaKey(k)) {
 				choices = append(choices, policy.options(k, session.uid, b.models)...)
 			}
 		} else {
@@ -157,6 +157,9 @@ func RegisterWebChat(v1 *gin.RouterGroup, gateway *gin.Engine, keys *service.API
 					return nil, err
 				}
 				for i := range rows {
+					if b.ext.media && isMediaKey(&rows[i]) {
+						continue
+					}
 					if b.ext.mode == "auto" && (rows[i].GroupID == nil || !dedicated(&rows[i], *rows[i].GroupID)) {
 						continue
 					}
@@ -223,6 +226,7 @@ func RegisterWebChat(v1 *gin.RouterGroup, gateway *gin.Engine, keys *service.API
 	chat.POST("/session", auth[0], auth[1], limiter.Global(), limiter.Heavy(), b.start)
 	chat.POST("/v1/chat/completions", b.provider, b.forward)
 	chat.GET("/v1/models", b.provider, loadChoices)
+	b.registerMedia(chat, keys)
 	return b.revokeAccount
 }
 
@@ -478,6 +482,9 @@ func (b *chatBridge) forward(c *gin.Context) {
 		return
 	}
 	allowed := slices.ContainsFunc(policy.options(k, s.uid, b.models), route.matches)
+	if b.ext != nil && b.ext.media && isMediaKey(k) {
+		allowed = false
+	}
 	if b.ext != nil && b.ext.mode == "auto" && s.key == 0 && !dedicated(k, route.GroupID) {
 		allowed = false
 	}

@@ -30,6 +30,10 @@ type ChatStorage struct {
 type chatExtensions struct {
 	ChatStorage
 	mode                            string
+	media                           bool
+	editGroup                       int64
+	editModel                       string
+	mediaKeys                       func(context.Context, int64) ([]service.APIKey, error)
 	remember, userHistory, extended bool
 	flight                          singleflight.Group
 	create                          func(context.Context, int64, service.CreateAPIKeyRequest) (*service.APIKey, error)
@@ -38,9 +42,25 @@ type chatExtensions struct {
 func chatConfig(stores []ChatStorage) *chatExtensions {
 	e := &chatExtensions{
 		mode:        "manual",
+		media:       os.Getenv("WEB_CHAT_MEDIA_ENABLED") == "true",
 		remember:    os.Getenv("WEB_CHAT_REMEMBER_GROUP") == "true",
 		userHistory: os.Getenv("WEB_CHAT_HISTORY_SCOPE") == "user",
 		extended:    os.Getenv("WEB_CHAT_EXTENDED_SYNC") == "true",
+	}
+	e.editModel = os.Getenv("WEB_CHAT_IMAGE_EDIT_MODEL")
+	switch e.editModel {
+	case "":
+		e.editModel = editModel
+	case editModel, "gpt-image-1", "gpt-image-1.5":
+	default:
+		e.editModel = ""
+	}
+	if raw := os.Getenv("WEB_CHAT_IMAGE_EDIT_GROUP"); raw != "" {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id <= 0 {
+			id = -1
+		}
+		e.editGroup = id
 	}
 	if len(stores) > 0 {
 		e.ChatStorage = stores[0]
@@ -103,27 +123,7 @@ func (b *chatBridge) prepare(ctx context.Context, s chatSession, r chatSelection
 		return 0, service.ErrGroupNotAllowed
 	}
 	name := fmt.Sprintf("webchat:create:%d:%d", s.uid, r.GroupID)
-	v, err, _ := b.ext.flight.Do(name, func() (any, error) {
-		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		defer cancel()
-		if db := b.ext.Redis; db != nil {
-			token := rand.Text()
-			for {
-				ok, err := db.SetNX(ctx, name, token, 30*time.Second).Result()
-				if err != nil {
-					return nil, err
-				}
-				if ok {
-					break
-				}
-				select {
-				case <-ctx.Done():
-					return nil, ctx.Err()
-				case <-time.After(50 * time.Millisecond):
-				}
-			}
-			defer db.Eval(ctx, "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end", []string{name}, token)
-		}
+	return b.withCreationLock(ctx, name, func(ctx context.Context) (any, error) {
 		options, err := b.choices(ctx, s)
 		if err != nil {
 			return nil, err
@@ -145,6 +145,32 @@ func (b *chatBridge) prepare(ctx context.Context, s chatSession, r chatSelection
 			return k.ID, nil
 		}
 		return nil, service.ErrGroupNotAllowed
+	})
+}
+
+func (b *chatBridge) withCreationLock(ctx context.Context, name string, fn func(context.Context) (any, error)) (int64, error) {
+	v, err, _ := b.ext.flight.Do(name, func() (any, error) {
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		if db := b.ext.Redis; db != nil {
+			token := rand.Text()
+			for {
+				ok, err := db.SetNX(ctx, name, token, 30*time.Second).Result()
+				if err != nil {
+					return nil, err
+				}
+				if ok {
+					break
+				}
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-time.After(50 * time.Millisecond):
+				}
+			}
+			defer db.Eval(ctx, "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end", []string{name}, token)
+		}
+		return fn(ctx)
 	})
 	if err != nil {
 		return 0, err
