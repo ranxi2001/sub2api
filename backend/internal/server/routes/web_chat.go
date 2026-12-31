@@ -39,6 +39,7 @@ type chatKeyReader interface {
 
 type chatSession struct {
 	uid, key                     int64
+	family                       string
 	cookie, email, jwt, revision string
 	host                         string
 	token                        [32]byte
@@ -48,6 +49,7 @@ type chatSession struct {
 // Single-process, short-lived grants. Only one workspace grant per user.
 // A stale tab must never silently charge the newly selected key.
 type chatBridge struct {
+	ext        *chatExtensions
 	mu         sync.Mutex
 	grants     map[string]chatSession
 	pending    map[*chatHandoff]struct{}
@@ -71,8 +73,8 @@ func chatOrigin(value string) *url.URL {
 	return u
 }
 
-func RegisterWebChat(v1 *gin.RouterGroup, gateway *gin.Engine, keys *service.APIKeyService, jwt middleware.JWTAuthMiddleware, settings *service.SettingService, limiter *middleware.PanelRateLimiter, catalog chatCatalog) func(int64) {
-	b := &chatBridge{
+func RegisterWebChat(v1 *gin.RouterGroup, gateway *gin.Engine, keys *service.APIKeyService, jwt middleware.JWTAuthMiddleware, settings *service.SettingService, limiter *middleware.PanelRateLimiter, catalog chatCatalog, stores ...ChatStorage) func(int64) {
+	b := &chatBridge{ext: chatConfig(stores),
 		keys: keys, grants: make(map[string]chatSession),
 		webui:      chatOrigin(os.Getenv("WEB_CHAT_OPEN_WEBUI_ORIGIN")),
 		gateway:    gateway,
@@ -94,7 +96,7 @@ func RegisterWebChat(v1 *gin.RouterGroup, gateway *gin.Engine, keys *service.API
 			return chatPolicy{}, err
 		}
 		for i := range groups {
-			if rate, ok := rates[groups[i].ID]; ok {
+			if rate, ok := rates[groups[i].ID]; ok && rate >= 0 {
 				groups[i].RateMultiplier = rate
 			}
 		}
@@ -125,6 +127,13 @@ func RegisterWebChat(v1 *gin.RouterGroup, gateway *gin.Engine, keys *service.API
 	if !enabled {
 		return nil
 	}
+	b.ext.create = keys.Create
+	if b.ext.remember || b.ext.mode != "manual" {
+		chat.POST("/route", b.workspace, auth[0], auth[1], limiter.Global(), limiter.Heavy(), b.confirm)
+	}
+	if b.ext.extended {
+		chat.POST("/device-logout", limiter.Global(), b.conditionalLogout)
+	}
 	v1.Use(b.revokeOnLogout)
 	for _, prefix := range []string{"/chat/api/*path", "/chat/ws/*path"} {
 		gateway.Any(prefix, b.proxyAuth, auth[0], auth[1], b.serveWorkspace)
@@ -148,12 +157,18 @@ func RegisterWebChat(v1 *gin.RouterGroup, gateway *gin.Engine, keys *service.API
 					return nil, err
 				}
 				for i := range rows {
+					if b.ext.mode == "auto" && (rows[i].GroupID == nil || !dedicated(&rows[i], *rows[i].GroupID)) {
+						continue
+					}
 					choices = append(choices, policy.options(&rows[i], session.uid, b.models)...)
 				}
 				if len(rows) == 0 || int64(page*size) >= result.Total {
 					break
 				}
 			}
+		}
+		if session.key == 0 {
+			choices = b.ext.proposals(policy, session.uid, b.models, choices)
 		}
 		sortChatChoices(choices)
 		return choices, nil
@@ -184,7 +199,16 @@ func RegisterWebChat(v1 *gin.RouterGroup, gateway *gin.Engine, keys *service.API
 			c.JSON(200, gin.H{"object": "list", "data": data})
 			return
 		}
-		response.Success(c, gin.H{"choices": choices, "revision": session.revision})
+		data := gin.H{"choices": choices, "revision": session.revision}
+		if b.ext.remember {
+			groups, err := b.remembered(c.Request.Context(), session, choices)
+			if err != nil {
+				c.AbortWithStatus(503)
+				return
+			}
+			data["remembered_groups"] = groups
+		}
+		response.Success(c, data)
 	}
 	chat.GET("/options", b.workspace, auth[0], auth[1], limiter.Global(), func(c *gin.Context) {
 		subject, ok := middleware.GetAuthSubjectFromContext(c)
@@ -215,7 +239,7 @@ func (b *chatBridge) start(c *gin.Context) {
 		c.AbortWithStatus(400)
 		return
 	}
-	handoff := b.beginHandoff(subject.UserID)
+	handoff := b.beginHandoff(subject.UserID, c.GetString(middleware.ContextKeySessionID))
 	defer b.finishHandoff(handoff)
 	if len(req) == 1 {
 		if json.Unmarshal(req["key_id"], &keyID) != nil || keyID <= 0 {
@@ -229,14 +253,24 @@ func (b *chatBridge) start(c *gin.Context) {
 		}
 	}
 	s := chatSession{
-		uid: subject.UserID, key: keyID, host: c.Request.Host,
-		email: fmt.Sprintf("u%d-k%d@chat.example.com", subject.UserID, keyID),
+		uid: subject.UserID, key: keyID, host: c.Request.Host, family: handoff.family,
+		email: b.identity(subject.UserID, keyID),
 		jwt:   c.GetHeader("Authorization"), cookie: rand.Text(), revision: rand.Text(),
 	}
 	token, err := b.signIn(c.Request.Context(), s.email)
 	if err != nil {
 		c.AbortWithStatus(502)
 		return
+	}
+	result := gin.H{"token": token, "owner": s.uid, "key_id": s.key, "revision": s.revision}
+	maxAge := 1200
+	if b.ext != nil && b.ext.extended {
+		ref, valid := b.ext.issue(c, s)
+		if !valid {
+			return
+		}
+		result["logout_ref"] = ref
+		maxAge = 28 * 86400
 	}
 	s.token = sha256.Sum256([]byte(token))
 	s.expiry = time.Now().Add(20 * time.Minute)
@@ -256,12 +290,15 @@ func (b *chatBridge) start(c *gin.Context) {
 	id := s.cookie
 	time.AfterFunc(time.Until(s.expiry), func() { b.mu.Lock(); delete(b.grants, id); b.mu.Unlock() })
 	b.mu.Unlock()
-	http.SetCookie(c.Writer, &http.Cookie{Name: chatCookie, Value: s.cookie, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, Path: "/", MaxAge: 1200})
+	if previous != "" && b.ext != nil && b.ext.extended {
+		b.ext.Redis.Del(c.Request.Context(), deviceKey(previous))
+	}
+	http.SetCookie(c.Writer, &http.Cookie{Name: chatCookie, Value: s.cookie, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, Path: "/", MaxAge: maxAge})
 	// Image tags cannot attach an Authorization header. Scope their credential
 	// to workspace APIs and require its digest to match the current grant.
 	http.SetCookie(c.Writer, &http.Cookie{Name: chatAssetCookie, Value: token, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, Path: "/chat/api/v1/", MaxAge: 1200})
 	c.Header("Cache-Control", "no-store")
-	response.Success(c, gin.H{"token": token})
+	response.Success(c, result)
 }
 
 func (b *chatBridge) signIn(ctx context.Context, email string) (string, error) {
@@ -296,6 +333,17 @@ func (b *chatBridge) authorize(c *gin.Context, requireToken bool) {
 	if !ok || !s.expiry.After(time.Now()) || (requireToken && !strings.HasPrefix(header, "Bearer ")) || (header != "" && sha256.Sum256([]byte(strings.TrimPrefix(header, "Bearer "))) != s.token) {
 		c.AbortWithStatus(403)
 		return
+	}
+	if b.ext != nil && b.ext.extended {
+		active, err := b.ext.Families.WebChatSessionActive(c.Request.Context(), s.uid, s.family)
+		if err != nil {
+			c.AbortWithStatus(503)
+			return
+		}
+		if !active {
+			c.AbortWithStatus(401)
+			return
+		}
 	}
 	c.Set("web-chat", s)
 	c.Set("workspace-auth", header)
@@ -410,12 +458,7 @@ func (b *chatBridge) forward(c *gin.Context) {
 		return
 	}
 	var body map[string]json.RawMessage
-	var route struct {
-		KeyID    int64  `json:"key_id"`
-		GroupID  int64  `json:"group_id"`
-		Model    string `json:"model"`
-		Revision string `json:"revision"`
-	}
+	var route chatSelection
 	var model string
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<20)
 	if c.ShouldBindJSON(&body) != nil || json.Unmarshal(body["model"], &model) != nil ||
@@ -434,7 +477,10 @@ func (b *chatBridge) forward(c *gin.Context) {
 		c.AbortWithStatus(503)
 		return
 	}
-	allowed := slices.ContainsFunc(policy.options(k, s.uid, b.models), func(o chatChoice) bool { return o.GroupID == route.GroupID && slices.Contains(o.Models, model) })
+	allowed := slices.ContainsFunc(policy.options(k, s.uid, b.models), route.matches)
+	if b.ext != nil && b.ext.mode == "auto" && s.key == 0 && !dedicated(k, route.GroupID) {
+		allowed = false
+	}
 	if !allowed {
 		c.AbortWithStatus(403)
 		return

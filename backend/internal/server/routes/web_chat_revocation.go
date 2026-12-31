@@ -9,17 +9,18 @@ import (
 // Track only pending sign-ins. Do not hold the bridge lock across the HTTP call
 // or retain an unbounded account -> epoch map after the request completes.
 type chatHandoff struct {
+	family  string
 	uid     int64
 	revoked bool
 }
 
-func (b *chatBridge) beginHandoff(uid int64) *chatHandoff {
+func (b *chatBridge) beginHandoff(uid int64, family string) *chatHandoff {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.pending == nil {
 		b.pending = make(map[*chatHandoff]struct{})
 	}
-	h := &chatHandoff{uid: uid}
+	h := &chatHandoff{uid: uid, family: family}
 	b.pending[h] = struct{}{}
 	return h
 }
@@ -59,6 +60,9 @@ func (b *chatBridge) logout(c *gin.Context) {
 
 func (b *chatBridge) clearGrant(c *gin.Context) {
 	if id, err := c.Cookie(chatCookie); err == nil {
+		if b.ext != nil && b.ext.extended && b.ext.Redis != nil {
+			b.ext.Redis.Del(c.Request.Context(), deviceKey(id))
+		}
 		b.mu.Lock()
 		delete(b.grants, id)
 		b.mu.Unlock()

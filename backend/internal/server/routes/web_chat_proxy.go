@@ -2,6 +2,7 @@ package routes
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/gin-gonic/gin"
@@ -123,7 +125,42 @@ func (b *chatBridge) serveWorkspace(c *gin.Context) {
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { w.WriteHeader(502) },
 	}
-	proxy.ServeHTTP(c.Writer, c.Request)
+	req := c.Request
+	if strings.HasPrefix(req.URL.Path, "/chat/ws/socket.io") && strings.EqualFold(req.Header.Get("Upgrade"), "websocket") {
+		// An upgraded connection no longer traverses the HTTP authentication middleware.
+		ctx, cancel := context.WithDeadline(req.Context(), session.expiry)
+		defer cancel()
+		go b.watchWorkspaceSocket(ctx, cancel, session, 5*time.Second)
+		req = req.WithContext(ctx)
+	}
+	proxy.ServeHTTP(c.Writer, req)
+}
+
+func (b *chatBridge) watchWorkspaceSocket(ctx context.Context, cancel context.CancelFunc, session chatSession, interval time.Duration) {
+	defer cancel()
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			b.mu.Lock()
+			current, ok := b.grants[session.cookie]
+			b.mu.Unlock()
+			if !ok || current.revision != session.revision || current.uid != session.uid {
+				return
+			}
+			if b.ext != nil && b.ext.extended {
+				check, stop := context.WithTimeout(ctx, 2*time.Second)
+				active, err := b.ext.Families.WebChatSessionActive(check, session.uid, session.family)
+				stop()
+				if err != nil || !active {
+					return
+				}
+			}
+		}
+	}
 }
 
 // Dynamic model IDs belong to Sub2. Open WebUI must not accept a second
