@@ -21,6 +21,7 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 	type configJSON Config
 	decoded := configJSON(*c)
 	decoded.WebSearchDailyLimit = 100
+	decoded.Tickets = defaultTicketConfig()
 	decoded.ArchiveRetentionDays = 30
 	decoded.Moderation = DefaultModerationConfig()
 	decoded.Autonomous = DefaultAutonomousConfig()
@@ -178,6 +179,9 @@ func validateURL(raw string) error {
 	return nil
 }
 func validateConfig(c Config) error {
+	if c.Tickets.Recall && !c.Tickets.Sensitive {
+		return errors.New("代撤回需要开启敏感拦截")
+	}
 	if c.ArchiveRetentionDays < 0 {
 		return errors.New("归档保留天数不能为负数")
 	}
@@ -316,6 +320,7 @@ func (s *Service) SaveBasicConfig(ctx context.Context, c Config) (Config, error)
 		// Knowledge has its own independently versioned module. Legacy clients
 		// saving the full basic configuration must not erase or overwrite it.
 		c.SiteKnowledge = old.SiteKnowledge
+		c.Tickets = old.Tickets
 		c.RewardBudgetDaily = old.RewardBudgetDaily
 		c.AIConnection, c.SiteAPIKeyID, c.SiteGroupID, c.SiteOwnerID = old.AIConnection, old.SiteAPIKeyID, old.SiteGroupID, old.SiteOwnerID
 		preserveImageConnectionMetadata(&c, old)

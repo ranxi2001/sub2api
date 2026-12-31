@@ -70,7 +70,7 @@ func TestNaturalBalanceRequestsReadSenderWithoutChatQuotaOrModels(t *testing.T) 
 				c.DailyChatLimit, c.TotalDailyChatLimit = 0, 0
 				c.Enabled, c.AllowedGroups = true, []string{"group"}
 				expectRepairDeliverySnapshot(t, mock, c, 1)
-				mock.ExpectExec("INSERT INTO qq_bot_message_references").WithArgs("app", "group", "sent", "", sqlmock.AnyArg(), false, false, "", "").WillReturnResult(sqlmock.NewResult(0, 1))
+				mock.ExpectExec("INSERT INTO qq_bot_message_references").WithArgs("app", "group", "sent", "", sqlmock.AnyArg(), false, false, "", "", int64(0)).WillReturnResult(sqlmock.NewResult(0, 1))
 				e := Event{GroupID: "group", Content: "<@this-bot> 帮我看一下我的余额"}
 				e.Author.MemberID = "sender"
 				j := Job{AppID: c.AppID, EventType: eventType, GroupID: "group", MemberID: "sender", MessageID: "question", CreatedAt: time.Now()}

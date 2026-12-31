@@ -1,4 +1,24 @@
 export default { qqbot: {
+  tickets: {
+    "title": "关联工单",
+    "enabled": "启用群工单",
+    "create": "建单",
+    "reply": "回复",
+    "list": "查单",
+    "recall_created": "建单成功后撤回用户原消息",
+    "guide": "复杂问题引导至网页",
+    "sensitive": "拦截敏感内容并遮盖手机号",
+    "recall": "尝试撤回含强敏感信息的原消息",
+    "hint": "本版优先归入“其他”，没有该分类时使用第一项。代撤回需要群管理权限。",
+    "rules": "本站建单资格（只读）",
+    "reload": "刷新",
+    "min_total_recharge": "最低累计充值（元）",
+    "min_account_age_days": "最低注册天数",
+    "max_open_per_user": "未关闭上限",
+    "daily": "每日新建上限",
+    "loading": "读取中…",
+    "error": "无法读取本站工单配置，请重试。"
+  },
   rewardEditor: {
     "rechargeRules": "充值与次数计算规则",
     "items": "奖品",

@@ -8,6 +8,7 @@ export const NEW_FEATURE_NOTICES = {
   giftCredits: 'balance-gifts-v1',
   gatewayRetryMode: 'gateway-retry-mode-v1',
   profitReconciliation: 'profit-reconciliation-v1',
+  qqTickets: "qq-tickets-v1",
   qqbotSitePublicURL: 'qqbot-site-public-url-v1',
   qqbotWebSearch: 'qqbot-web-search-v1',
   webChat: 'web-chat-workbench-v1',

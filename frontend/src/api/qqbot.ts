@@ -64,6 +64,7 @@ export interface QQGroupPolicy {
   disable_activities: boolean; disable_notifications: boolean; disable_help?: boolean; chat_daily_limit: number | null; image_daily_limit: number | null
 }
 export interface QQBotConfig {
+  tickets: Record<"enabled" | "create" | "reply" | "list" | "recall_created" | "sensitive" | "recall" | "guide", boolean>
   setup_warning?: string
   _version?: string
   notification_quiet_hours?: { enabled: boolean; start_hour: number; end_hour: number }

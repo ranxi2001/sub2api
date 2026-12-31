@@ -1,4 +1,24 @@
 export default { qqbot: {
+  tickets: {
+    "title": "Linked tickets",
+    "enabled": "Enable group tickets",
+    "create": "Create",
+    "reply": "Reply",
+    "list": "List",
+    "recall_created": "Recall the original message after ticket creation",
+    "guide": "Direct complex issues to the website",
+    "sensitive": "Block secrets and mask phone numbers",
+    "recall": "Try to recall messages containing secrets",
+    "hint": "Tickets use the Other category when available, otherwise the first category. Recall requires group moderation permissions.",
+    "rules": "Site creation limits (read-only)",
+    "reload": "Refresh",
+    "min_total_recharge": "Minimum total recharge (CNY)",
+    "min_account_age_days": "Minimum account age (days)",
+    "max_open_per_user": "Open tickets",
+    "daily": "New tickets per day",
+    "loading": "Loading…",
+    "error": "Unable to load ticket settings. Please retry."
+  },
   rewardEditor: {
     "rechargeRules": "Recharge and chance calculation rules",
     "items": "Prizes",

@@ -31,7 +31,7 @@
             v-if="isActive(item) && item.children?.length"
             class="ml-5 mt-1 space-y-0.5 border-l border-gray-200 pl-2 dark:border-dark-700"
           >
-            <li v-for="child in item.children" :key="child.key">
+            <li v-for="child in item.children" :key="child.key" class="flex items-center">
               <button
                 :id="`qqbot-subtab-${child.key}`"
                 type="button"
@@ -40,6 +40,7 @@
                 :aria-current="child.key === selectedChild ? 'page' : undefined"
                 @click="$emit('select', child.key)"
               >{{ t(child.label) }}</button>
+              <NewFeatureBadge v-if="child.key === 'tickets'" :notice-id="NEW_FEATURE_NOTICES.qqTickets" :user-id="auth.user?.id" />
             </li>
           </ul>
         </div>
@@ -87,6 +88,7 @@ const items: WorkspaceNavItem[] = [
       { key: 'connection', label: 'qqbot.connection' },
       { key: 'groups', label: 'qqbot.workspace.groups' },
       { key: 'notifications', label: 'qqbot.priceNotifications.title' },
+      { key: "tickets", label: "qqbot.tickets.title" },
       { key: 'commands', label: 'qqbot.customCommands' },
       { key: 'chat', label: 'qqbot.ai' },
       { key: 'autonomous', label: 'qqbot.autonomous.workspaceTitle' },
