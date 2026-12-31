@@ -296,8 +296,8 @@ func TestPrepareUsageLogInsert_PersistsNativeCompactionV2WithoutChangingRequestT
 	prepared := prepareUsageLogInsert(log)
 
 	require.Len(t, prepared.args, len(usageLogInsertArgTypes))
-	require.Equal(t, "boolean", usageLogInsertArgTypes[len(usageLogInsertArgTypes)-9])
-	require.Equal(t, true, prepared.args[len(prepared.args)-9])
+	require.Equal(t, "boolean", usageLogInsertArgTypes[len(usageLogInsertArgTypes)-11])
+	require.Equal(t, true, prepared.args[len(prepared.args)-11])
 	require.Equal(t, int16(service.RequestTypeStream), prepared.args[31])
 	require.Equal(t, service.RequestTypeStream, log.RequestType)
 	require.True(t, log.Stream)
@@ -1008,6 +1008,8 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			sql.NullString{}, // customer_cost_details
 			sql.NullString{}, // procurement_cost_snapshot
 			false,            // sla_excluded
+			sql.NullString{}, // inbound_host
+			sql.NullString{}, // transport_timing
 		}})
 		require.NoError(t, err)
 		require.Equal(t, 2, log.ImageCount)
@@ -1097,6 +1099,8 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			sql.NullString{}, // customer_cost_details
 			sql.NullString{}, // procurement_cost_snapshot
 			false,            // sla_excluded
+			sql.NullString{}, // inbound_host
+			sql.NullString{}, // transport_timing
 		}})
 		require.NoError(t, err)
 		require.NotNil(t, log.ServiceTier)
@@ -1169,6 +1173,8 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			sql.NullString{}, // customer_cost_details
 			sql.NullString{}, // procurement_cost_snapshot
 			false,            // sla_excluded
+			sql.NullString{}, // inbound_host
+			sql.NullString{}, // transport_timing
 		}})
 		require.NoError(t, err)
 		require.NotNil(t, log.ServiceTier)
@@ -1242,6 +1248,8 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			sql.NullString{}, // customer_cost_details
 			sql.NullString{}, // procurement_cost_snapshot
 			false,            // sla_excluded
+			sql.NullString{}, // inbound_host
+			sql.NullString{}, // transport_timing
 		}})
 		require.NoError(t, err)
 		require.NotNil(t, log.ServiceTier)

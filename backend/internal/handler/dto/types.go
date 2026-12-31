@@ -665,6 +665,8 @@ type UsageLog struct {
 	ReasoningEffort *string `json:"reasoning_effort,omitempty"`
 	// InboundEndpoint is the client-facing API endpoint path, e.g. /v1/chat/completions.
 	InboundEndpoint *string `json:"inbound_endpoint,omitempty"`
+	// InboundHost is the normalized client-facing request domain/host, e.g. hk.example.com.
+	InboundHost *string `json:"inbound_host,omitempty"`
 	// UpstreamEndpoint is the normalized upstream endpoint path, e.g. /v1/responses.
 	UpstreamEndpoint *string `json:"upstream_endpoint,omitempty"`
 
@@ -778,6 +780,9 @@ type AdminUsageLog struct {
 
 	// IPAddress 用户请求 IP
 	IPAddress *string `json:"ip_address,omitempty"`
+
+	// TransportTiming captures bounded client<->site and site<->upstream transfer timings (admin-only).
+	TransportTiming *service.UsageTransportTiming `json:"transport_timing,omitempty"`
 
 	// Account 最小账号信息（避免泄露敏感字段）
 	Account *AccountSummary `json:"account,omitempty"`

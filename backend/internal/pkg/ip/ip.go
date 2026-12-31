@@ -50,6 +50,12 @@ func requestUsesLegacyForwardedIPTrust(c *gin.Context) bool {
 	return !ok || settings.trustForwarded
 }
 
+// TrustForwardedHeaders reports whether raw reverse-proxy forwarding headers
+// (such as X-Forwarded-Host and proxy timing headers) are trusted for this request.
+func TrustForwardedHeaders(c *gin.Context) bool {
+	return requestUsesLegacyForwardedIPTrust(c)
+}
+
 // GetClientIP resolves the client address using the legacy forwarding-header
 // precedence used before the trusted-proxy hardening. It remains the
 // compatibility path for request metadata and usage/error logs; security-

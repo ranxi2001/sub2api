@@ -2187,6 +2187,28 @@ export interface CustomerCostDetails {
   multiplier: number
 }
 
+export interface UsageTransportTiming {
+  version: number
+  edge_to_origin_ms?: number | null
+  client_rtt_ms?: number | null
+  client_body_read_ms?: number | null
+  site_dispatch_ms?: number | null
+  site_to_client_ms?: number | null
+  request_bytes?: number | null
+  response_bytes?: number | null
+  upstream_host?: string | null
+  upstream_transport?: 'http' | 'websocket' | string | null
+  upstream_attempts?: number | null
+  upstream_reused?: boolean | null
+  upstream_connect_ms?: number | null
+  upstream_dns_ms?: number | null
+  upstream_tcp_ms?: number | null
+  upstream_tls_ms?: number | null
+  upstream_write_ms?: number | null
+  upstream_ttfb_ms?: number | null
+  upstream_duration_ms?: number | null
+}
+
 export interface UsageLog {
   /** Verified matching terminal error; absent means unknown, not success. */
   image_failure_reason?: 'safety_rejected' | 'request_failed'
@@ -2204,6 +2226,7 @@ export interface UsageLog {
   price_rules?: string
   reasoning_effort?: string | null
   inbound_endpoint?: string | null
+  inbound_host?: string | null
   upstream_endpoint?: string | null
 
   group_id: number | null
@@ -2297,6 +2320,8 @@ export interface AdminUsageLog extends UsageLog {
   account_rate_multiplier?: number | null
   // 自定义定价规则计算的账号统计费用（nil 时使用 total_cost * multiplier）
   account_stats_cost?: number | null
+  // 客户端↔站点↔上游分段传输耗时与上游主机（仅管理员可见）
+  transport_timing?: UsageTransportTiming | null
 
   // 渠道 ID 和计费等级（仅管理员可见）
   channel_id?: number | null

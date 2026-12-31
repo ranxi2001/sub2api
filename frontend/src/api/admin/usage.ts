@@ -83,6 +83,7 @@ export interface CreateUsageCleanupTaskRequest {
 export interface AdminUsageQueryParams extends UsageQueryParams {
   platform?: string
   request_id?: string
+  inbound_host?: string
   user_id?: number
   exact_total?: boolean
   billing_mode?: string

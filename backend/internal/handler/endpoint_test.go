@@ -1,10 +1,15 @@
 package handler
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/transporttrace"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -465,4 +470,39 @@ func TestGetUpstreamEndpoint_FullFlow(t *testing.T) {
 
 	got := GetUpstreamEndpoint(c, service.PlatformOpenAI)
 	require.Equal(t, "/v1/responses/compact", got)
+}
+
+func TestInboundEndpointMiddleware_CapturesInboundHostAndTransportTrace(t *testing.T) {
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		ip.SetLegacyForwardedIPTrust(c, true)
+		c.Next()
+	})
+	router.Use(InboundEndpointMiddleware())
+
+	var capturedHost string
+	var capturedSummary *transporttrace.Summary
+	router.POST("/v1/responses", func(c *gin.Context) {
+		_, err := io.ReadAll(c.Request.Body)
+		require.NoError(t, err)
+		c.String(http.StatusOK, `{"ok":true}`)
+		capturedHost, capturedSummary = transporttrace.Snapshot(c.Request.Context(), time.Now())
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "https://api.example.com/v1/responses", strings.NewReader(`{"model":"gpt-5.4"}`))
+	req.Host = "api.example.com"
+	req.Header.Set("X-Forwarded-Host", "hk.example.com")
+	req.Header.Set("X-Client-RTT-Ms", "26")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "hk.example.com", capturedHost)
+	require.NotNil(t, capturedSummary)
+	require.NotNil(t, capturedSummary.ClientRTTMs)
+	require.Equal(t, 26, *capturedSummary.ClientRTTMs)
+	require.NotNil(t, capturedSummary.RequestBytes)
+	require.Greater(t, *capturedSummary.RequestBytes, int64(0))
+	require.NotNil(t, capturedSummary.ResponseBytes)
+	require.Greater(t, *capturedSummary.ResponseBytes, int64(0))
 }

@@ -147,6 +147,7 @@
           <UsageTable
             :notice-user-id="props.observerMode ? undefined : authStore.user?.id"
             flat
+            :clickable-rows="!props.observerMode"
             :data="usageLogs"
             :loading="loading"
             :columns="visibleColumns"
@@ -156,6 +157,7 @@
             :cache-rate-audience="props.observerMode ? 'user' : 'admin'"
             @sort="handleSort"
             @userClick="handleUserClick"
+            @rowClick="openUsageDetail"
             @ipGeoBatchFailed="handleIpGeoBatchFailed"
           />
           <Pagination
@@ -219,6 +221,14 @@
     :hide-actions="true"
     @close="showBalanceHistoryModal = false; balanceHistoryUser = null"
   />
+  <!-- Usage detail modal triggered by clicking a usage log row -->
+  <UsageDetailModal
+    v-if="!props.observerMode"
+    :show="usageDetailVisible"
+    :record="selectedUsageLog"
+    :show-account-billing="true"
+    @close="closeUsageDetail"
+  />
 </template>
 
 <script setup lang="ts">
@@ -241,6 +251,7 @@ import { resolveUsageStatsWindow, type UsageRateWindow, type UsageTrendRateConte
 import AppLayout from '@/components/layout/AppLayout.vue'; import Pagination from '@/components/common/Pagination.vue'; import Select from '@/components/common/Select.vue'; import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import UsageStatsCards from '@/components/admin/usage/UsageStatsCards.vue'; import UsageFilters from '@/components/admin/usage/UsageFilters.vue'
 import UsageTable from '@/components/admin/usage/UsageTable.vue'; import UsageExportProgress from '@/components/admin/usage/UsageExportProgress.vue'
+import UsageDetailModal from '@/components/admin/usage/UsageDetailModal.vue'
 import UserTokenRanking from '@/components/admin/usage/UserTokenRanking.vue'
 import UsageCleanupDialog from '@/components/admin/usage/UsageCleanupDialog.vue'
 import UserBalanceHistoryModal from '@/components/admin/user/UserBalanceHistoryModal.vue'
@@ -728,7 +739,8 @@ const exportToExcel = async () => {
       t('admin.usage.cacheReadCost'), t('admin.usage.cacheCreationCost'),
       t('usage.rate'), t('usage.accountMultiplier'), t('usage.original'), t('usage.userBilled'), t('usage.accountBilled'),
       t('usage.firstToken'), t('usage.duration'),
-      t('admin.usage.requestId'), t('admin.usage.upstreamRequestId'), t('usage.userAgent'), t('admin.usage.ipAddress')
+      t('admin.usage.requestId'), t('admin.usage.upstreamRequestId'), t('usage.userAgent'), t('admin.usage.ipAddress'),
+      t('usage.inboundHost'), t('usage.detail.clientToSiteExport'), t('usage.detail.siteToUpstreamExport')
     ]
     const ws = XLSX.utils.aoa_to_sheet([headers])
     while (true) {
@@ -749,7 +761,12 @@ const exportToExcel = async () => {
         log.rate_multiplier?.toPrecision(4) || '1.00', (log.account_rate_multiplier ?? 1).toPrecision(4),
         log.total_cost?.toFixed(6) || '0.000000', log.actual_cost?.toFixed(6) || '0.000000',
         ((log.account_stats_cost ?? log.total_cost) * (log.account_rate_multiplier ?? 1)).toFixed(6), log.first_token_ms ?? '', log.duration_ms,
-        log.request_id || '', log.upstream_request_id || '', log.user_agent || '', log.ip_address || ''
+        log.request_id || '', log.upstream_request_id || '', log.user_agent || '', log.ip_address || '',
+        log.inbound_host || '',
+        log.transport_timing && (log.transport_timing.edge_to_origin_ms != null || log.transport_timing.client_body_read_ms != null)
+          ? (log.transport_timing.edge_to_origin_ms ?? 0) + (log.transport_timing.client_body_read_ms ?? 0)
+          : '',
+        log.transport_timing?.upstream_duration_ms ?? ''
       ])
       if (rows.length) {
         XLSX.utils.sheet_add_aoa(ws, rows, { origin: -1 })
@@ -797,6 +814,7 @@ const allColumns = computed(() => [
   { key: 'account', label: t('admin.usage.account'), sortable: false },
   { key: 'model', label: t('usage.model'), sortable: true },
   { key: 'reasoning_effort', label: t('usage.reasoningEffort'), sortable: false },
+  { key: 'inbound_host', label: t('usage.inboundHost'), sortable: false },
   { key: 'endpoint', label: t('usage.endpoint'), sortable: false },
   { key: 'group', label: t('admin.usage.group'), sortable: false },
   { key: 'stream', label: t('usage.type'), sortable: false },
@@ -1043,6 +1061,17 @@ const onErrSort = (sortBy: string, sortOrder: 'asc' | 'desc') => {
 const onErrPage = (p: number) => { errPage.value = p; loadAdminErrors() }
 const onErrPageSize = (s: number) => { errPageSize.value = s; errPage.value = 1; loadAdminErrors() }
 const openError = (id: number) => { selectedErrorId.value = id; showErrorModal.value = true }
+const usageDetailVisible = ref(false)
+const selectedUsageLog = ref<AdminUsageLog | null>(null)
+const openUsageDetail = (row: AdminUsageLog) => {
+  if (props.observerMode) return
+  selectedUsageLog.value = row
+  usageDetailVisible.value = true
+}
+const closeUsageDetail = () => {
+  usageDetailVisible.value = false
+  selectedUsageLog.value = null
+}
 
 const showColumnDropdown = ref(false)
 const columnDropdownRef = ref<HTMLElement | null>(null)

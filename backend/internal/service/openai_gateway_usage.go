@@ -619,6 +619,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	if result.QueueWaitMeasured {
 		usageLog.QueueWaitMs = &queueWaitMs
 	}
+	applyUsageTransportTrace(ctx, usageLog, result.OpenAIWSMode, account, result.FirstTokenMs, durationMs)
 	usageLog.CreatedAt = time.Now()
 	// 设置渠道信息
 	usageLog.ChannelID = optionalInt64Ptr(input.ChannelID)

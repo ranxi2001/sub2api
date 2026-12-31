@@ -12,6 +12,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/transporttrace"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -116,6 +117,12 @@ func (h *UsageHandler) List(c *gin.Context) {
 	}
 	model := c.Query("model")
 	requestID := strings.TrimSpace(c.Query("request_id"))
+	inboundHost := strings.TrimSpace(c.Query("inbound_host"))
+	if normalizedHost := transporttrace.NormalizeHost(inboundHost); normalizedHost != "" {
+		inboundHost = normalizedHost
+	} else {
+		inboundHost = strings.ToLower(inboundHost)
+	}
 	billingMode := strings.TrimSpace(c.Query("billing_mode"))
 
 	var requestType *int16
@@ -203,6 +210,7 @@ func (h *UsageHandler) List(c *gin.Context) {
 		AccountID:             accountID,
 		GroupID:               groupID,
 		RequestID:             requestID,
+		InboundHost:           inboundHost,
 		Model:                 model,
 		ModelFilterSource:     usagestats.ModelSourceRequested,
 		RequestType:           requestType,
