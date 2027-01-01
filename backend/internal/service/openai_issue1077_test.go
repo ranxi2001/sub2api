@@ -64,6 +64,67 @@ func TestIssue1077HandshakeAccountRejection(t *testing.T) {
 	}
 }
 
+func TestHandshakeReplayAfterClientRewrite(t *testing.T) {
+	const image = `{"input":[{"role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,AAAA"}]}]}`
+	const assistant = `{"input":[{"role":"assistant","content":"previous"}]}`
+	const environment = `{"input":"hello","metadata":{"environment":"fixture"}}`
+	const tools = `{"input":[{"type":"function_call","name":"f","arguments":"{}","call_id":"c"},{"type":"function_call_output","call_id":"c","output":"done"}]}`
+	const safe = `{"model":"gpt-5.1","stream":true,"instructions":"test","input":"hello","metadata":{"user_id":"fixture"}}`
+	owned := strings.Replace(safe, "user_id", "file_id", 1)
+	for _, tc := range []struct {
+		name, original, current string
+		strict, legacy          bool
+	}{
+		{"no_source", "", wsSSETestRequest, true, true},
+		{"no_source_owned", "", owned, false, false},
+		{"strict_marker_only", "", wsSSETestRequest, true, false},
+		{"text", wsSSETestRequest, wsSSETestRequest, true, true},
+		{"removed_image", image, wsSSETestRequest, false, false},
+		{"assistant_history", assistant, wsSSETestRequest, false, true},
+		{"paired_tools", tools, wsSSETestRequest, false, true},
+		{"legacy_owned", environment, wsSSETestRequest, true, false},
+		{"removed_pointer", `{"input":"hello","previous_response_id":"resp_fixture"}`, wsSSETestRequest, false, false},
+		{"duplicate", `{"input":"hello","input":"world"}`, wsSSETestRequest, false, false},
+		{"truncated", `{"input":"hello"`, wsSSETestRequest, false, false},
+		{"same_length_add_file", safe, owned, false, false},
+		{"same_length_drop_file", owned, safe, false, false},
+	} {
+		for _, legacy := range []bool{false, true} {
+			mode, want := "strict", tc.strict
+			if legacy {
+				mode, want = "legacy", tc.legacy
+			}
+			t.Run(mode+"/"+tc.name, func(t *testing.T) {
+				c, _ := gin.CreateTestContext(httptest.NewRecorder())
+				c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+				SetOpenAIClientTransport(c, OpenAIClientTransportHTTP)
+				body := []byte(tc.original)
+				if tc.original != "" {
+					PreserveOpenAIWSHandshakeClientSource(c, body)
+				}
+				if tc.name == "strict_marker_only" {
+					c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), openAIWSHandshakeClientSourceKey{}, true))
+				}
+				// Reuse the original backing array for same-length rewrites.
+				body = append(body[:0], tc.current...)
+				d := &wsSSETestDialer{status: 401, err: &openAIWSHandshakeError{
+					Body: []byte(`{"error":{"code":"invalid_api_key"}}`), Err: errors.New("fixture refusal"),
+				}}
+				s := wsSSETestService(t, d, wsSSEGuardHTTPUpstream())
+				s.cfg.Gateway.OpenAILegacyCompatibilityMode = legacy
+				_, err := s.Forward(c.Request.Context(), c, wsSSETestAccount(), body)
+				require.EqualValues(t, 1, d.calls.Load(), "must reach the handshake")
+				var failover *UpstreamFailoverError
+				require.Equal(t, want, errors.As(err, &failover), "unexpected retry decision: %v", err)
+				if want {
+					require.Equal(t, http.StatusUnauthorized, failover.StatusCode)
+					require.False(t, c.Writer.Written())
+				}
+			})
+		}
+	}
+}
+
 func TestIssue1077HandshakeOriginalPayloadSafety(t *testing.T) {
 	for _, extra := range []string{
 		`,"tools":[{"type":"file_search","vector_store_ids":["vs_private"]}]`,
