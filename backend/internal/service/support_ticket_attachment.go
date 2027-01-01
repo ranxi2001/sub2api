@@ -15,7 +15,7 @@ import (
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
-// Support ticket image attachments (#1418). Files are stored on local disk
+// Support ticket attachments (#1418). Files are stored on local disk
 // under a configured root; the database keeps metadata and the binding to a
 // message. Uploads are validated by sniffing the real file header, never by
 // trusting the client-provided name or Content-Type.
@@ -38,16 +38,16 @@ const (
 
 var (
 	ErrSupportTicketAttachmentNotFound    = infraerrors.NotFound("SUPPORT_TICKET_ATTACHMENT_NOT_FOUND", "attachment not found")
-	ErrSupportTicketAttachmentType        = infraerrors.BadRequest("SUPPORT_TICKET_ATTACHMENT_TYPE_INVALID", "only PNG, JPEG, GIF or WebP images are allowed")
-	ErrSupportTicketAttachmentTooLarge    = infraerrors.BadRequest("SUPPORT_TICKET_ATTACHMENT_TOO_LARGE", "the image is too large")
-	ErrSupportTicketAttachmentTooMany     = infraerrors.BadRequest("SUPPORT_TICKET_ATTACHMENT_TOO_MANY", "too many images on one message")
+	ErrSupportTicketAttachmentType        = infraerrors.BadRequest("SUPPORT_TICKET_ATTACHMENT_TYPE_INVALID", "only PNG, JPEG, GIF, WebP or PDF files are allowed")
+	ErrSupportTicketAttachmentTooLarge    = infraerrors.BadRequest("SUPPORT_TICKET_ATTACHMENT_TOO_LARGE", "the file is too large")
+	ErrSupportTicketAttachmentTooMany     = infraerrors.BadRequest("SUPPORT_TICKET_ATTACHMENT_TOO_MANY", "too many attachments on one message")
 	ErrSupportTicketAttachmentInvalid     = infraerrors.BadRequest("SUPPORT_TICKET_ATTACHMENT_INVALID", "an attachment is missing, already used or belongs to someone else")
 	ErrSupportTicketAttachmentBound       = infraerrors.Conflict("SUPPORT_TICKET_ATTACHMENT_BOUND", "a sent attachment cannot be removed")
 	ErrSupportTicketAttachmentQuota       = infraerrors.TooManyRequests("SUPPORT_TICKET_ATTACHMENT_QUOTA", "attachment upload limit reached")
 	ErrSupportTicketAttachmentUnavailable = infraerrors.ServiceUnavailable("SUPPORT_TICKET_ATTACHMENT_UNAVAILABLE", "attachments are unavailable on this server")
 )
 
-// SupportTicketAttachment is one uploaded image. TicketID and MessageID are 0
+// SupportTicketAttachment is one uploaded file. TicketID and MessageID are 0
 // while the upload is still unbound (uploaded, not yet sent with a message).
 // URL is the authenticated content address for the viewing side; it is filled
 // by the service when a detail or upload response is built.
@@ -66,6 +66,15 @@ type SupportTicketAttachment struct {
 	UploaderUserID int64  `json:"-"`
 	TicketOwnerID  int64  `json:"-"`
 	StoragePath    string `json:"-"`
+}
+
+func detectSupportTicketAttachmentType(data []byte) (contentType, extension string, ok bool) {
+	// Require a version at byte five, without skipping any leading data.
+	if len(data) >= 8 && bytes.HasPrefix(data, []byte("%PDF-")) &&
+		data[5] >= '0' && data[5] <= '9' && data[6] == '.' && data[7] >= '0' && data[7] <= '9' {
+		return "application/pdf", ".pdf", true
+	}
+	return DetectSupportTicketImageType(data)
 }
 
 // DetectSupportTicketImageType sniffs the magic bytes of the common web image
@@ -196,7 +205,7 @@ func supportTicketAttachmentLimits(cfg SupportTicketConfig) (maxBytes int64, max
 	return int64(cfg.AttachmentMaxSizeMB) << 20, cfg.AttachmentMaxPerMessage
 }
 
-// UploadAttachment validates and stores one image for a later message. The
+// UploadAttachment validates and stores one file for a later message. The
 // returned attachment is unbound; it becomes visible in a ticket once a
 // create/reply call binds it.
 func (s *SupportTicketService) UploadAttachment(ctx context.Context, uploaderID int64, fileName string, data []byte) (*SupportTicketAttachment, error) {
@@ -216,7 +225,7 @@ func (s *SupportTicketService) UploadAttachment(ctx context.Context, uploaderID 
 			"max_mb": fmt.Sprintf("%d", cfg.AttachmentMaxSizeMB),
 		})
 	}
-	contentType, extension, ok := DetectSupportTicketImageType(data)
+	contentType, extension, ok := detectSupportTicketAttachmentType(data)
 	if !ok {
 		return nil, ErrSupportTicketAttachmentType
 	}

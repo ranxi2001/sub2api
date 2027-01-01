@@ -20,6 +20,7 @@
           <Icon name="upload" size="xs" class="mr-1 inline h-4 w-4" />
           {{ t('supportTickets.attachments.add') }}
         </button>
+        <NewFeatureBadge v-if="admin" :notice-id="NEW_FEATURE_NOTICES.supportTicketPDF" :user-id="adminId" />
         <span class="text-xs text-gray-400">
           {{ t('supportTickets.attachments.hint', { max: maxPerMessage, size: maxSizeLabel }) }}
         </span>
@@ -37,11 +38,19 @@
         <li
           v-for="item in items"
           :key="item.key"
-          class="relative h-16 w-16 overflow-hidden rounded-lg ring-1 ring-gray-200 dark:ring-dark-600"
+          class="relative h-16 max-w-full overflow-hidden rounded-lg ring-1 ring-gray-200 dark:ring-dark-600"
           data-testid="ticket-attachment-item"
           :data-status="item.status"
         >
-          <img :src="item.previewUrl" :alt="item.file.name" class="h-full w-full object-cover" />
+          <img v-if="item.previewUrl" :src="item.previewUrl" :alt="item.file.name" class="h-full w-16 object-cover" />
+          <TicketAttachmentFile
+            v-else
+            class="pr-7"
+            :name="item.attachment?.file_name ?? item.file.name"
+            :size="item.attachment?.size_bytes ?? item.file.size"
+            :attachment="item.attachment"
+            :admin="admin"
+          />
           <span
             v-if="item.status === 'uploading'"
             class="absolute inset-0 flex items-center justify-center bg-black/40 text-[10px] text-white"
@@ -69,6 +78,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import TicketAttachmentFile from './TicketAttachmentFile.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useAuthStore } from '@/stores/auth'
 import Icon from '@/components/icons/Icon.vue'
 import {
   SUPPORT_TICKET_ATTACHMENT_ACCEPT,
@@ -108,6 +121,8 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ (e: 'change', state: TicketAttachmentPickerState): void }>()
 
 const { t } = useI18n()
+const auth = props.admin ? useAuthStore() : undefined
+const adminId = computed(() => auth?.user?.id)
 const fileInput = ref<HTMLInputElement | null>(null)
 const items = ref<PickerItem[]>([])
 const errorText = ref('')
@@ -137,7 +152,8 @@ function isAcceptedImage(file: File): boolean {
 function addFiles(files: Iterable<File>) {
   errorText.value = ''
   for (const file of files) {
-    if (!isAcceptedImage(file)) {
+    const pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
+    if (!pdf && !isAcceptedImage(file)) {
       errorText.value = t('supportTickets.attachments.typeOnly')
       continue
     }
@@ -149,7 +165,7 @@ function addFiles(files: Iterable<File>) {
       errorText.value = t('supportTickets.attachments.tooMany', { max: maxPerMessage.value })
       break
     }
-    const item: PickerItem = { key: nextKey++, file, previewUrl: URL.createObjectURL(file), status: 'uploading' }
+    const item: PickerItem = { key: nextKey++, file, previewUrl: pdf ? '' : URL.createObjectURL(file), status: 'uploading' }
     items.value.push(item)
     publish()
     void upload(item)
@@ -162,6 +178,13 @@ async function upload(item: PickerItem) {
   const target = items.value.find((candidate) => candidate.key === item.key) ?? item
   try {
     target.attachment = await uploadTicketAttachment(item.file, props.admin)
+    const image = target.attachment.content_type.startsWith('image/')
+    if (!image && target.previewUrl) {
+      URL.revokeObjectURL(target.previewUrl)
+      target.previewUrl = ''
+    } else if (image && !target.previewUrl && items.value.includes(target)) {
+      target.previewUrl = URL.createObjectURL(item.file)
+    }
     target.status = 'ready'
   } catch (err) {
     target.status = 'error'
@@ -172,7 +195,7 @@ async function upload(item: PickerItem) {
 
 async function removeItem(item: PickerItem) {
   items.value = items.value.filter((candidate) => candidate.key !== item.key)
-  URL.revokeObjectURL(item.previewUrl)
+  if (item.previewUrl) URL.revokeObjectURL(item.previewUrl)
   publish()
   if (item.attachment) {
     // Best effort: an unbound upload the user dropped should not linger.
@@ -206,7 +229,7 @@ function onDrop(event: DragEvent) {
 
 /** Clears the strip locally (after a successful send the uploads are bound). */
 function clear() {
-  for (const item of items.value) URL.revokeObjectURL(item.previewUrl)
+  for (const item of items.value) if (item.previewUrl) URL.revokeObjectURL(item.previewUrl)
   items.value = []
   errorText.value = ''
   publish()
@@ -220,7 +243,7 @@ async function discard() {
 }
 
 onBeforeUnmount(() => {
-  for (const item of items.value) URL.revokeObjectURL(item.previewUrl)
+  for (const item of items.value) if (item.previewUrl) URL.revokeObjectURL(item.previewUrl)
 })
 
 defineExpose({ addFiles, handlePaste, handleDrop: onDrop, clear, discard })

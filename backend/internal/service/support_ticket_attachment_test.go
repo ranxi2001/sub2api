@@ -100,6 +100,38 @@ func TestSupportTicketUploadAttachment(t *testing.T) {
 	}
 }
 
+func TestSupportTicketPDFAttachment(t *testing.T) {
+	ctx := context.Background()
+	svc, repo, _ := newSupportTicketAttachmentService(t, SupportTicketConfig{AttachmentMaxSizeMB: 1, AttachmentMaxPerMessage: 1})
+	pdf, err := svc.UploadAttachment(ctx, 42, "report.png", []byte("%PDF-1.7\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row := repo.attachments[pdf.ID]; row == nil || row.ContentType != "application/pdf" || filepath.Ext(row.StoragePath) != ".pdf" {
+		t.Fatalf("unexpected PDF metadata: %+v", row)
+	}
+	image, err := svc.UploadAttachment(ctx, 42, "shot.png", supportTicketTestPNG)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = svc.Create(ctx, 42, SupportTicketCreateRequest{
+		Category: "其他", Title: "help", Body: "mixed", AttachmentIDs: []int64{pdf.ID, image.ID},
+	})
+	if !errors.Is(err, ErrSupportTicketAttachmentTooMany) {
+		t.Fatalf("mixed attachments: %v", err)
+	}
+	large := make([]byte, (1<<20)+1)
+	copy(large, "%PDF-2.0")
+	if _, err := svc.UploadAttachment(ctx, 42, "large.pdf", large); !errors.Is(err, ErrSupportTicketAttachmentTooLarge) {
+		t.Fatalf("oversize PDF: %v", err)
+	}
+	for _, body := range []string{"<html>fake</html>", "plain text", " %PDF-1.7", "%PDF-", "%PDF-x.y"} {
+		if _, err := svc.UploadAttachment(ctx, 42, "fake.pdf", []byte(body)); !errors.Is(err, ErrSupportTicketAttachmentType) {
+			t.Errorf("upload %q: %v", body, err)
+		}
+	}
+}
+
 func TestSupportTicketUploadAttachmentRejections(t *testing.T) {
 	ctx := context.Background()
 

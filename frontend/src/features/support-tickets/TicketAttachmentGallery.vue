@@ -1,25 +1,33 @@
 <template>
   <div v-if="attachments.length" class="mt-2 flex flex-wrap gap-2" data-testid="ticket-attachment-gallery">
-    <button
-      v-for="attachment in attachments"
-      :key="attachment.id"
-      type="button"
-      class="h-20 w-20 overflow-hidden rounded-lg ring-1 ring-gray-200 transition hover:opacity-90 dark:ring-dark-600"
-      :aria-label="attachment.file_name"
-      data-testid="ticket-attachment-thumb"
-      @click="selected = attachment"
-    >
-      <img
-        v-if="urls[attachment.id]"
-        :src="urls[attachment.id]"
-        :alt="attachment.file_name"
-        class="h-full w-full object-cover"
-        loading="lazy"
+    <template v-for="attachment in attachments" :key="attachment.id">
+      <TicketAttachmentFile
+        v-if="!attachment.content_type.startsWith('image/')"
+        :name="attachment.file_name"
+        :size="attachment.size_bytes"
+        :attachment="attachment"
+        :admin="admin"
       />
-      <span v-else class="flex h-full w-full items-center justify-center bg-gray-100 text-[10px] text-gray-400 dark:bg-dark-700">
-        {{ t('supportTickets.attachments.loading') }}
-      </span>
-    </button>
+      <button
+        v-else
+        type="button"
+        class="h-20 w-20 overflow-hidden rounded-lg ring-1 ring-gray-200 transition hover:opacity-90 dark:ring-dark-600"
+        :aria-label="attachment.file_name"
+        data-testid="ticket-attachment-thumb"
+        @click="selected = attachment"
+      >
+        <img
+          v-if="urls[attachment.id]"
+          :src="urls[attachment.id]"
+          :alt="attachment.file_name"
+          class="h-full w-full object-cover"
+          loading="lazy"
+        />
+        <span v-else class="flex h-full w-full items-center justify-center bg-gray-100 text-[10px] text-gray-400 dark:bg-dark-700">
+          {{ t('supportTickets.attachments.loading') }}
+        </span>
+      </button>
+    </template>
     <BaseDialog
       :show="!!selected"
       :title="selected?.file_name ?? ''"
@@ -40,6 +48,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import TicketAttachmentFile from './TicketAttachmentFile.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import { fetchTicketAttachmentBlob, type SupportTicketAttachment } from '@/api/supportTickets'
 
@@ -55,7 +64,7 @@ let generation = 0
 async function load() {
   const current = ++generation
   for (const attachment of props.attachments) {
-    if (urls.value[attachment.id]) continue
+    if (!attachment.content_type.startsWith('image/') || urls.value[attachment.id]) continue
     try {
       const blob = await fetchTicketAttachmentBlob(attachment.id, props.admin ?? false)
       if (current !== generation) return
