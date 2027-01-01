@@ -200,7 +200,6 @@ func TestUsageBillingRecoveryPassesLockedPrefixAndRevisitsReceipts(t *testing.T)
 	selected = waitAdmissionRecoveryValue(t, observer.selected)
 	require.Equal(t, []service.UsageBillingEventKey{b}, selected, "BILLING_RECOVERY_LOCKED_PREFIX: B must be reached in at most two bounded cycles while A stays locked")
 	require.Equal(t, b, waitAdmissionRecoveryValue(t, observer.acked))
-	worker.Stop()
 	require.True(t, blocked(), "B must settle before releasing A's live batch")
 	// With B complete and A still pending at its original position, reaching
 	// the end must wrap to the skipped rows without changing their retry data.
@@ -214,6 +213,9 @@ func TestUsageBillingRecoveryPassesLockedPrefixAndRevisitsReceipts(t *testing.T)
 
 	_, err = barrier.ExecContext(ctx, `SELECT pg_advisory_unlock(hashtext($1))`, name)
 	require.NoError(t, err)
+	// Stop drains the quota ledger, which needs A's key lock. Release the
+	// barrier first, after proving that B settled while A was still blocked.
+	worker.Stop()
 	settled := make(map[service.UsageBillingEventKey]*service.UsageBillingRecovery)
 	for range keysA[1:] {
 		out := waitAdmissionRecoveryValue(t, results)

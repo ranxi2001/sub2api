@@ -72,7 +72,7 @@ func lockRegionalFunding(ctx context.Context, tx *sql.Tx, user, key int64) (int6
 	var group, subscription, locked int64
 	var kind string
 	err := tx.QueryRowContext(ctx, `SELECT g.id,g.subscription_type FROM api_keys k JOIN groups g ON g.id=k.group_id
- WHERE k.id=$1 AND k.user_id=$2 AND k.deleted_at IS NULL AND g.deleted_at IS NULL FOR SHARE OF k,g`, key, user).Scan(&group, &kind)
+ WHERE k.id=$1 AND k.user_id=$2 AND k.deleted_at IS NULL AND g.deleted_at IS NULL FOR SHARE OF g`, key, user).Scan(&group, &kind)
 	if err != nil {
 		return 0, 0, err
 	}

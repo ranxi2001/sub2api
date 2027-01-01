@@ -52,14 +52,18 @@ func TestRegionalFundsReserveAndCanonicalSettlementAvoidFKDeadlock(t *testing.T)
 	require.NoError(t, err)
 	event := regionalLedgerEvent(request, charge)
 	require.NoError(t, local.Complete(ctx, event))
-	locked := make(chan struct{})
+	locked := make(chan int, 1)
 	allowInsert := make(chan struct{})
 	scope := RegionalBudgetScope{}
 	verifier := ledger.PricingVerifier(func(ctx context.Context, tx *sql.Tx, e ledger.Event) error {
 		if err := scope.Charge(ctx, tx, "grant:"+lease.LeaseID, e); err != nil {
 			return err
 		}
-		close(locked)
+		var pid int
+		if err := tx.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
+			return err
+		}
+		locked <- pid
 		select {
 		case <-allowInsert:
 			return nil
@@ -69,8 +73,9 @@ func TestRegionalFundsReserveAndCanonicalSettlementAvoidFKDeadlock(t *testing.T)
 	})
 	settled := make(chan error, 1)
 	go func() { _, err := primary.Settle(ctx, lease.RegionID, event, verifier); settled <- err }()
+	var settlementPID int
 	select {
-	case <-locked:
+	case settlementPID = <-locked:
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
@@ -89,7 +94,7 @@ func TestRegionalFundsReserveAndCanonicalSettlementAvoidFKDeadlock(t *testing.T)
 	go func() { _, err := holds.Reserve(ctx, next); reserved <- err }()
 	blocked := false
 	for i := 0; i < 100; i++ {
-		require.NoError(t, integrationDB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock' AND query LIKE '%FOR SHARE OF k,g%')", app).Scan(&blocked))
+		require.NoError(t, integrationDB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock' AND $2=ANY(pg_blocking_pids(pid)))", app, settlementPID).Scan(&blocked))
 		if blocked {
 			break
 		}
