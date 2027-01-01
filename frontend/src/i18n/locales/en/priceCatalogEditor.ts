@@ -50,4 +50,7 @@ export default {
   estimateDetails: 'Cache, media and request options',
   settlementTotal: 'Estimated charge',
   sourceTotal: 'Original currency amount',
+  timePricing: 'Time-of-day multiplier',
+  timePricingHint: 'Apply the same reusable schedule to token, per-request, tier and expression tariffs. The multiplier changes the final charge.',
+  invalidTimePricing: 'Check the time zone, time ranges and positive multiplier values.',
 }

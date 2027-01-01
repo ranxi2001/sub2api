@@ -94,6 +94,16 @@
       <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.priceRules" :user-id="auth.user?.id" />
     </div>
 
+    <fieldset class="rounded-xl border border-gray-200 p-4 dark:border-dark-700" data-testid="catalog-time-pricing">
+      <label class="flex items-center gap-2 text-sm font-medium">
+        <input v-model="timePricingEnabled" type="checkbox" @change="enableTimePricing" />
+        {{ e('timePricing') }}
+        <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.catalogTimePricing" :user-id="auth.user?.id" />
+      </label>
+      <p class="hint mt-1">{{ e('timePricingHint') }}</p>
+      <TimePricingSection v-if="timePricingEnabled" v-model="timePricing" />
+    </fieldset>
+
     <template v-if="tariffEnabled && !fixed">
       <div class="divide-y rounded-xl border border-gray-200 dark:divide-dark-700 dark:border-dark-700">
         <details v-for="group in rateGroups" :key="group.label" class="px-4 py-2.5" :open="group.fields.some(key => amounts[key] !== '')">
@@ -131,6 +141,7 @@ import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAuthStore } from '@/stores/auth'
 import CatalogOverrideField from '../CatalogOverrideField.vue'
+import TimePricingSection from '../channel/TimePricingSection.vue'
 import { units } from '../customUpstream/customApiDraft'
 import PriceExpressionField from '../priceRules/PriceExpressionField.vue'
 import PriceQuoteTable from '../priceRules/PriceQuoteTable.vue'
@@ -148,8 +159,12 @@ const auth = useAuthStore()
 const commonZones = ['Asia/Shanghai', 'Asia/Tokyo', 'Asia/Singapore', 'Europe/London', 'Europe/Berlin', 'America/New_York', 'America/Los_Angeles', 'UTC']
 const { form, currency, currencyChanged, settlingInCny, fxRate, convertedRate, initialTariff, tariffEnabled, mode,
   selectedMode, fixed, timezone, expression, rules, usesClock, ruleSources, ruleIssue, expressionIssue, amounts,
-  priceUnit, inheritedPrices } = props.draft
+  priceUnit, inheritedPrices, timePricing, timePricingEnabled } = props.draft
 const { preview, previewNote, quoteAt, converting, convertToExpression } = props.quote
+
+function enableTimePricing() {
+  if (timePricingEnabled.value) tariffEnabled.value = true
+}
 </script>
 
 <style scoped>

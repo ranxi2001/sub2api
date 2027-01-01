@@ -83,6 +83,76 @@ func TestCatalogTariffQuoteAndPeakTime(t *testing.T) {
 	}
 }
 
+func TestCatalogTariffTimePricingIsGenericAcrossModes(t *testing.T) {
+	timePricing := &ChannelTimePricing{
+		Timezone:     "UTC",
+		WeekdaysOnly: true,
+		Periods:      []ChannelTimePricingPeriod{{StartTime: "01:00", EndTime: "04:00", Multiplier: 2}},
+	}
+	peak := time.Date(2026, time.January, 5, 2, 0, 0, 0, time.UTC)
+	offPeak := time.Date(2026, time.January, 5, 5, 0, 0, 0, time.UTC)
+
+	for _, tc := range []struct {
+		name   string
+		tariff *CatalogTariff
+		usage  map[string]int64
+		want   float64
+	}{
+		{name: "token", tariff: &CatalogTariff{Mode: "token", TimePricing: timePricing}, usage: map[string]int64{"p": 1_000_000}, want: 1},
+		{name: "per request", tariff: &CatalogTariff{Mode: "per_request", PerRequest: catalogUSD(1), TimePricing: timePricing}, usage: map[string]int64{"requests": 1}, want: 1},
+		{name: "expression", tariff: &CatalogTariff{Mode: "expression", Timezone: "UTC", Expression: "base", TimePricing: timePricing}, usage: map[string]int64{"p": 1_000_000}, want: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			edit := testCatalogEdit(tc.tariff)
+			peakQuote, err := QuoteCatalogPrice(CatalogQuoteInput{CatalogEdit: edit, Usage: tc.usage, At: peak})
+			require.NoError(t, err)
+			offPeakQuote, err := QuoteCatalogPrice(CatalogQuoteInput{CatalogEdit: edit, Usage: tc.usage, At: offPeak})
+			require.NoError(t, err)
+			require.InDelta(t, tc.want*2, peakQuote.Amount, 1e-12)
+			require.InDelta(t, tc.want, offPeakQuote.Amount, 1e-12)
+
+			_, billing := catalogBilling(t, edit)
+			resolver := NewModelPricingResolver(nil, billing)
+			baseInput := CostInput{Model: edit.Model, Resolver: resolver, RequestCount: 1, Tokens: UsageTokens{InputTokens: 1_000_000}}
+			peakInput := baseInput
+			peakInput.PricingAt = peak
+			peakCost, err := billing.CalculateCostUnified(peakInput)
+			require.NoError(t, err)
+			offPeakInput := baseInput
+			offPeakInput.PricingAt = offPeak
+			offPeakCost, err := billing.CalculateCostUnified(offPeakInput)
+			require.NoError(t, err)
+			require.InDelta(t, peakCost.TotalCost, offPeakCost.TotalCost*2, 1e-12)
+		})
+	}
+
+	// A weekend stays at the base price when the same schedule is restricted to
+	// weekdays, matching the channel pricing semantics.
+	weekend := time.Date(2026, time.January, 10, 2, 0, 0, 0, time.UTC)
+	quote, err := QuoteCatalogPrice(CatalogQuoteInput{CatalogEdit: testCatalogEdit(&CatalogTariff{
+		Mode: "per_request", PerRequest: catalogUSD(1), TimePricing: timePricing,
+	}), Usage: map[string]int64{"requests": 1}, At: weekend})
+	require.NoError(t, err)
+	require.Equal(t, 1.0, quote.Amount)
+}
+
+func TestCatalogTariffTimePricingAppearsInPlaza(t *testing.T) {
+	edit := testCatalogEdit(&CatalogTariff{
+		Mode:        "per_request",
+		PerRequest:  catalogUSD(2),
+		TimePricing: &ChannelTimePricing{Timezone: "UTC", Periods: []ChannelTimePricingPeriod{{StartTime: "01:00", EndTime: "03:00", Multiplier: 0.5}}},
+	})
+	prices, billing := catalogBilling(t, edit)
+	plaza := NewModelPlazaService(nil, nil, prices, billing, NewModelPricingResolver(nil, billing), nil)
+	group := &Group{ID: 27, Platform: PlatformOpenAI}
+	key := plazaModelKey{platform: group.Platform, name: edit.Model}
+	model, ok := plaza.plazaQuote(context.Background(), group, nil, key, key, plazaDefaultPrices{})
+	require.True(t, ok)
+	require.NotNil(t, model.TimePricing)
+	require.Equal(t, "UTC", model.TimePricing.Timezone)
+	require.Equal(t, 0.5, model.TimePricing.Periods[0].Multiplier)
+}
+
 func TestCatalogTariffFixedAndOverrides(t *testing.T) {
 	edit := testCatalogEdit(&CatalogTariff{Mode: "per_request", PerRequest: catalogUSD(2.5)})
 	edit.Input, edit.Output = catalogUSD(0), catalogUSD(0)

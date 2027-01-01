@@ -110,6 +110,10 @@ type CatalogTariff struct {
 	Unit       string `json:"unit,omitempty"`
 	Timezone   string `json:"timezone,omitempty"`
 	Expression string `json:"expression,omitempty"`
+	// TimePricing is an optional, reusable time-of-day multiplier. It applies
+	// to every tariff mode, including token and per-request prices, and is kept
+	// separate from Timezone used by expressions and visual rules.
+	TimePricing *ChannelTimePricing `json:"time_pricing,omitempty"`
 	// Rules belong to the "rules" mode.
 	Rules *CatalogRules `json:"rules,omitempty"`
 }
@@ -171,6 +175,10 @@ func (t *CatalogTariff) compile() *catalogRule {
 			r.err = invalidCatalog("Invalid extended price. Enter a non-negative amount up to 1000000000.")
 			return r
 		}
+	}
+	if err := validateCatalogTariffTimePricing(t); err != nil {
+		r.err = invalidCatalog(err.Error())
+		return r
 	}
 	switch t.Mode {
 	case "per_request":
@@ -415,6 +423,7 @@ func (r *catalogRule) cost(pricing *ModelPricing, s *catalogScope, at time.Time)
 		}
 		bd.TotalCost = amount
 	}
+	applyCatalogTariffTimePricing(t, bd, at)
 	if !validCatalogAmount(bd.TotalCost) {
 		return nil, invalidCatalog("Price exceeds the supported range.")
 	}

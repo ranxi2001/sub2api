@@ -44,11 +44,16 @@ func (s *ModelPlazaService) fillPlazaCatalogTariff(ctx context.Context, m *Plaza
 	case "expression":
 		m.ExpressionPricing = rule.publicExpression(card.basePricing(), at)
 	}
+	var timePricing *ChannelTimePricing
 	if groupOverride != nil {
 		previous = groupOverride
-	} else if previous != nil {
-		m.TimePricing = resolvedTimePricingSchedule(&ResolvedPricing{channelPricing: previous, Source: PricingSourceChannel})
+		timePricing = groupOverride.TimePricing
+	} else if previous != nil && previous.TimePricing != nil {
+		timePricing = previous.TimePricing
+	} else {
+		timePricing = rule.tariff.TimePricing
 	}
+	m.TimePricing = timePricingSchedule(timePricing)
 	if m.Pricing != nil {
 		m.Pricing.ReasoningEffortMultipliers = reasoningEffortMultipliersFromPricing(previous)
 	}

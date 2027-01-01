@@ -148,7 +148,16 @@ func resolvedTimePricingSchedule(resolved *ResolvedPricing) *TimePricingSchedule
 	if resolved == nil || resolved.channelPricing == nil || resolved.channelPricing.TimePricing == nil {
 		return nil
 	}
-	cfg := resolved.channelPricing.TimePricing
+	return timePricingSchedule(resolved.channelPricing.TimePricing)
+}
+
+// timePricingSchedule projects any validated time-pricing configuration into
+// the public plaza shape. Catalog tariffs and channel prices use the same
+// projection so the UI cannot silently omit a configured schedule.
+func timePricingSchedule(cfg *ChannelTimePricing) *TimePricingSchedule {
+	if cfg == nil {
+		return nil
+	}
 	location, err := loadChannelTimePricingLocation(cfg.Timezone)
 	if err != nil {
 		return nil
@@ -167,7 +176,7 @@ func resolvedTimePricingSchedule(resolved *ResolvedPricing) *TimePricingSchedule
 		// 锚点日必须是工作日（2026-01-05 为周一）：weekdays_only 配置在周末恒为 1，
 		// 锚点落在周末会把时段整组剔除。
 		at := time.Date(2026, time.January, 5, 0, 0, start+1, 0, location)
-		multiplier := resolvedChannelTimeMultiplier(resolved, at)
+		multiplier := cfg.MultiplierAt(at)
 		if multiplier == 1 {
 			continue
 		}
