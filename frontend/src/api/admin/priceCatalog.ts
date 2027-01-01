@@ -1,5 +1,6 @@
 import { apiClient } from '../client'
 import type { ModelFacts } from '../modelPlaza'
+import type { ChannelTimePricing } from './channels'
 import type { PriceRules } from '@/utils/priceRules'
 import type { CustomApiUnit } from './customUpstream'
 import type { BillingCurrency } from './settlementSettings'
@@ -38,6 +39,8 @@ export interface PriceTariff {
   storage_per_hour?: number
   timezone?: string
   expression?: string
+  /** Optional time-of-day multiplier shared by every tariff mode. */
+  time_pricing?: ChannelTimePricing
   rules?: PriceRules
 }
 export interface PriceCard {
@@ -54,7 +57,7 @@ export interface PriceCard {
   cache_read_input_token_cost: number
   cache_creation_input_token_cost: number
   image_only?: boolean
-  [field: string]: string | number | boolean | PriceProfile | PriceTariff | ModelFacts | undefined
+  [field: string]: string | number | boolean | PriceProfile | PriceTariff | ChannelTimePricing | ModelFacts | undefined
 }
 export interface PriceRow extends PriceCard {
   model: string

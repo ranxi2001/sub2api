@@ -107,6 +107,25 @@ describe('single model price editor', () => {
     editor.unmount()
   })
 
+  it('saves a reusable time-of-day multiplier with the catalog tariff', async () => {
+    const editor = render()
+    await editor.get('[data-testid="catalog-time-pricing"] input[type="checkbox"]').setValue(true)
+    await editor.get('[data-testid="add-time-period"]').trigger('click')
+    const clockInputs = editor.findAll<HTMLInputElement>('input[placeholder="HH:mm:ss"]')
+    await clockInputs[0].setValue('01:00:00')
+    await clockInputs[1].setValue('04:00:00')
+    const multiplier = editor.get<HTMLInputElement>('[data-testid="catalog-time-pricing"] input[type="number"]')
+    await multiplier.setValue('2')
+    await editor.get('#global-price-edit').trigger('submit')
+    expect(editor.emitted('save')?.[0][0]).toMatchObject({
+      tariff: { mode: 'token', time_pricing: {
+        timezone: 'Asia/Shanghai', weekdays_only: false,
+        periods: [{ start_time: '01:00:00', end_time: '04:00:00', multiplier: 2 }],
+      } },
+    })
+    editor.unmount()
+  })
+
   it('requires CNY formula confirmation only for a CNY original price', async () => {
     const editor = render({ row: { ...row, tariff: { mode: 'expression', timezone: 'UTC', expression: 'base' } } })
     await editor.get(field('import-new-api')).trigger('click')

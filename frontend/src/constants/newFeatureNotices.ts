@@ -254,6 +254,7 @@ export const NEW_FEATURE_NOTICES = {
   benchmarkSync: 'model-benchmarks-sync-v1',
   catalogProfiles: 'catalog-model-profiles-tariffs-v1',
   priceRules: 'catalog-price-rules-v1',
+  catalogTimePricing: 'catalog-time-pricing-v1',
   pricingModelEditor: 'pricing-model-editor-v1',
   pricingDraftRecovery: 'pricing-draft-recovery-v1',
   newApiExpressionImport: 'catalog-new-api-expression-import-v1',

@@ -50,4 +50,7 @@ export default {
   estimateDetails: '缓存、多模态和请求选项',
   settlementTotal: '预计结算金额',
   sourceTotal: '原币金额',
+  timePricing: '分时倍率',
+  timePricingHint: '同一套时段规则可用于按量、按次、阶梯和表达式计费，倍率会作用于最终应收金额。',
+  invalidTimePricing: '请检查时区、时间范围和大于 0 的倍率。',
 }

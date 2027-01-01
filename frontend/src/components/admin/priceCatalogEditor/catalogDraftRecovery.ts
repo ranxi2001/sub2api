@@ -23,7 +23,9 @@ export function snapshot(price: CatalogPriceDraft, info: CatalogProfileDraft) {
     prices: {
       form: { ...price.form }, currency: price.currency.value, tariffEnabled: price.tariffEnabled.value,
       mode: price.mode.value, timezone: price.timezone.value, expression: price.expression.value,
-      amounts: { ...price.amounts }, priceUnit: price.priceUnit.value, rules: cloneRules(price.rules.value),
+      amounts: { ...price.amounts }, priceUnit: price.priceUnit.value,
+      timePricingEnabled: price.timePricingEnabled.value, timePricing: cloneTimePricing(price.timePricing.value),
+      rules: cloneRules(price.rules.value),
     },
     profile: {
       enabled: info.profileEnabled.value, fields: { ...info.profile }, tags: info.profileTags.value,
@@ -35,6 +37,10 @@ export function snapshot(price: CatalogPriceDraft, info: CatalogProfileDraft) {
 
 function cloneRules(rules: CatalogPriceDraft['rules']['value']) {
   return JSON.parse(JSON.stringify(rules)) as typeof rules
+}
+
+function cloneTimePricing(value: CatalogPriceDraft['timePricing']['value']) {
+  return JSON.parse(JSON.stringify(value)) as typeof value
 }
 
 // A newly mounted editor owns the latest baseline. Only restore the chosen
@@ -50,6 +56,8 @@ export function restore(price: CatalogPriceDraft, info: CatalogProfileDraft, car
     price.timezone.value = saved.timezone
     price.expression.value = saved.expression
     price.priceUnit.value = saved.priceUnit
+    if (typeof saved.timePricingEnabled === 'boolean') price.timePricingEnabled.value = saved.timePricingEnabled
+    if (saved.timePricing) price.timePricing.value = saved.timePricing
     price.rules.value = saved.rules
   }
   if (carry?.profile) {
@@ -81,6 +89,7 @@ function priceFields(s: Snapshot['prices'], p: Translate) {
   if (s.mode === 'per_request' || s.mode === 'rules') fields.priceUnit = s.priceUnit || p('requestUnit')
   if (s.mode === 'expression' || s.mode === 'rules') fields.timeZone = s.timezone
   if (s.mode === 'expression') fields.expression = s.expression
+  if (s.timePricingEnabled) fields.timePricing = JSON.stringify(s.timePricing)
   // IDs are transient Vue keys, allocated afresh even for identical rules.
   if (s.mode === 'rules') fields.rulesMode = JSON.stringify(s.rules, (key, value) => key === 'id' ? undefined : value, 2)
   return fields

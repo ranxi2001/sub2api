@@ -1,5 +1,6 @@
 import { computed, reactive, ref, watch } from 'vue'
 import type { PriceEdit, PriceRow, PriceTariff } from '@/api/admin/priceCatalog'
+import { apiTimePricingToForm, formTimePricingToAPI, validateTimePricing, type TimePricingFormEntry } from '../channel/types'
 import type { BillingCurrency, SettlementSettings } from '@/api/admin/settlementSettings'
 import { modelCurrency, perMillion, rates, settlementPrice } from '../priceCatalogWorkbench/catalogWorkspace'
 import type { ExpressionProblem } from '../priceRules/priceErrors'
@@ -62,13 +63,16 @@ export function useCatalogPriceDraft(
   const amounts = reactive<Partial<Record<OptionalRate, number | string>>>({})
   for (const key of allRates) amounts[key] = initialTariff?.[key] ?? ''
   const priceUnit = ref<PriceTariff['unit'] | ''>(initialTariff?.unit ?? '')
+  const timePricing = ref<TimePricingFormEntry>(apiTimePricingToForm(initialTariff?.time_pricing))
+  const timePricingEnabled = ref((initialTariff?.time_pricing?.periods?.length ?? 0) > 0)
   const inheritedPrices = computed(() => {
     const { input, output, read, write } = form
     return { ...amounts, input, output, read, write }
   })
   const storageEnabled = computed(() => tariffEnabled.value && !fixed.value && amounts.storage_per_hour !== '')
   const pricingState = computed(() => JSON.stringify([form, currency.value, tariffEnabled.value,
-    tariffEnabled.value && [mode.value, amounts, priceUnit.value, timezone.value, expression.value, mode.value === 'rules' && rules.value]]))
+    tariffEnabled.value && [mode.value, amounts, priceUnit.value, timezone.value, expression.value,
+      timePricingEnabled.value, timePricing.value, mode.value === 'rules' && rules.value]]))
   const initialState = pricingState.value
   const pricingChanged = computed(() => pricingState.value !== initialState)
 
@@ -96,6 +100,12 @@ export function useCatalogPriceDraft(
       else tariff.rules = fromDraft(rules.value)
       tariff.timezone = timezone.value.trim()
     }
+    if (timePricingEnabled.value) {
+      const issue = validateTimePricing(timePricing.value, () => '')
+      if (issue) throw new Error(p('invalidTimePricing'))
+      const configured = formTimePricingToAPI(timePricing.value)
+      if (configured) tariff.time_pricing = configured
+    }
     return tariff
   }
 
@@ -113,6 +123,7 @@ export function useCatalogPriceDraft(
   return {
     form, currency, currencyChanged, settlingInCny, fxRate, convertedRate, initialTariff, tariffEnabled, mode, selectedMode,
     fixed, timezone, expression, rules, usesClock, ruleSources, ruleIssue, expressionIssue, amounts, priceUnit, inheritedPrices,
+    timePricing, timePricingEnabled,
     storageEnabled, pricingState, pricingChanged, buildPriceEdit,
   }
 }
