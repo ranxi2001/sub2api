@@ -191,6 +191,7 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 	profitVetoCount := 0
 	failedAccountIDs := make(map[int64]struct{})
 	sameAccountRetryCount := make(map[int64]int)
+	var recovery openAIGroupRecovery
 	var lastFailoverErr *service.UpstreamFailoverError
 	var lastAdmissionErr error
 	var rpmAdmission openAIRPMAdmission
@@ -265,7 +266,9 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 				if lastAdmissionErr != nil && lastFailoverErr == nil {
 					h.handleTurnAdmissionError(c, lastAdmissionErr, streamStarted)
 				} else if lastFailoverErr != nil {
-					h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
+					if !recovery.exhausted(c, err) {
+						h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
+					}
 				} else if lastPolicyFailure.denied() {
 					respondCompositePoolAttemptPolicyFailure(c, lastPolicyFailure, func(cc *gin.Context, status int, code, message string) {
 						h.handleStreamingAwareError(cc, status, code, message, streamStarted)
@@ -277,6 +280,7 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 			}
 		}
 		if selection == nil || selection.Account == nil {
+			groupAccountCapacityMiss(c, streamStarted, &recovery)
 			cls := classifyOpenAICompatibleNoAccountErrorFromGin(c, h.gatewayService, apiKey, reqModel, reqModel)
 			cls = customizeCompositeNoAccountResponse(c, apiKey, nil, cls)
 			if !cls.ModelNotFound {
@@ -358,7 +362,7 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 			failedAccountIDs[account.ID] = struct{}{}
 			continue
 		}
-		accountReleaseFunc, slotResult := h.acquireResponsesAccountSlot(c, apiKey.GroupID, sessionHash, selection, reqStream, &streamStarted, reqLog)
+		accountReleaseFunc, slotResult := h.acquireOpenAIAccountSlot(c, apiKey.GroupID, sessionHash, selection, reqStream, &streamStarted, reqLog, nil, &recovery)
 		if slotResult == openAISlotAcquireProfitVetoed {
 			// 利润终检否决：排除该账号重新选号；否决次数达上限则按无可用账号终止。
 			if !recordOpenAIProfitVeto(failedAccountIDs, account.ID, &profitVetoCount) {
@@ -411,9 +415,7 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 			forwardCtx = service.WithUpstreamEffectiveEffort(forwardCtx, poolPolicyBody)
 			return stage.forward(rpmAdmission.forwardContext(forwardCtx, account), c, account, forwardBody, promptCacheKey, "")
 		}()
-		if h.replayChatGroupNext(c, stage, account, reqModel, result, err, streamStarted) {
-			return
-		}
+		err = recovery.classifyChat(c, stage, result, err)
 		if service.IsUpstreamModerationDenied(err) {
 			return
 		}
@@ -539,7 +541,7 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 						return
 					}
 					// Pool mode: retry on the same account
-					if failoverErr.RetryableOnSameAccount {
+					if failoverErr.RetryableOnSameAccount && recovery.pending == nil {
 						retryLimit := effectiveSameAccountRetryLimit(failoverErr, account)
 						if requestSameAccountRetryAllowed(c.Request.Context(), failoverErr, sameAccountRetryCount[account.ID], retryLimit) {
 							c.Request = c.Request.WithContext(service.WithOpenAISameAccountRetry(c.Request.Context(), account.ID, failoverErr))
@@ -573,7 +575,9 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 					failedAccountIDs[account.ID] = struct{}{}
 					lastFailoverErr = failoverErr
 					if switchCount >= maxAccountSwitches {
-						h.handleFailoverExhausted(c, failoverErr, streamStarted)
+						if !recovery.exhausted(c, nil) {
+							h.handleFailoverExhausted(c, failoverErr, streamStarted)
+						}
 						return
 					}
 					switchCount++

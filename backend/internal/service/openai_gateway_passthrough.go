@@ -559,7 +559,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			result, handleErr := s.handleStreamingResponsePassthroughWithImage(ctx, resp, c, account, startTime, reqModel, actualModel, imageBillingModel, effort)
 			if phaseErr := openAIHTTPPhaseError(resp); phaseErr != nil {
 				handleErr = handleOpenAIHTTPPhaseError(c, account, phaseErr)
-				if !APIKeyGroupFailoverFromContext(ctx).hasResponseWindow() {
+				if !APIKeyGroupFailoverFromContext(ctx).groupStream() {
 					return nil, handleErr
 				}
 			}
@@ -580,7 +580,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 					return nil, s.handleErrorResponsePassthrough(ctx, compactResp, c, account, body, compactBody)
 				}
 				_ = resp.Body.Close()
-				groupStream := APIKeyGroupFailoverFromContext(ctx).hasResponseWindow()
+				groupStream := APIKeyGroupFailoverFromContext(ctx).groupStream()
 				if (errors.Is(handleErr, errOpenAISSEIdle) || errors.Is(handleErr, errOpenAISSEFirstOutput) || groupStream) &&
 					result != nil && result.usage != nil &&
 					(mediaStreamHasUsage(result.usage) || result.imageCount > 0) {

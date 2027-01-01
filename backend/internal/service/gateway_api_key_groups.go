@@ -35,7 +35,7 @@ func (r GatewayGroupRouter) ProbeAPIKeyGroup(ctx context.Context, group *Group, 
 	if kind == "token" && group != nil && group.Platform == PlatformOpenAI && APIKeyGroupFailoverFromContext(ctx).Active() {
 		cooldown = r.OpenAI
 	}
-	return r.GatewayService.probeAPIKeyGroup(ctx, group, model, kind, cooldown)
+	return r.probeAPIKeyGroup(ctx, group, model, kind, cooldown)
 }
 
 // ProbeAPIKeyGroup checks scheduler eligibility without reserving slots,

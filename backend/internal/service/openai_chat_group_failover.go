@@ -208,7 +208,7 @@ func (e chatGroupRawStreamEnd) classify(c *gin.Context, settle func(error) (*Ope
 	if failure := groupFailoverSilentStreamError(c, *e.scanErr, e.usage, e.semantic); failure != nil {
 		return nil, failure, true
 	}
-	var timeout *apiKeyGroupAttemptTimeout
+	var timeout *firstOutputTimeoutError
 	if errors.As(*e.scanErr, &timeout) {
 		out, err := settle(newOpenAIUpstreamStreamReadError(*e.scanErr))
 		return out, err, true
@@ -348,8 +348,7 @@ func (p *chatGroupProgress) replayTruncated(usage *OpenAIUsage, committed bool) 
 	return p != nil && p.group != nil && !p.blocked && !mediaStreamHasUsage(usage) && !committed && !p.c.Writer.Written() && p.group.HasAlternative()
 }
 
-// beginHeartbeat suppresses keepalive comments while the group window can
-// still replay; the first beat commits this group.
+// Only postpone a heartbeat while another group can still serve the request.
 func (p *chatGroupProgress) beginHeartbeat() bool {
 	return p == nil || p.group == nil || p.group.BeginHeartbeat()
 }

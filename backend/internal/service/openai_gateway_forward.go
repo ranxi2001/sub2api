@@ -2002,7 +2002,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			streamResult, err := s.handleStreamingResponseWithReasoning(streamCtx, resp, c, account, startTime, originalModel, upstreamModel, reasoningEffortValue)
 			if phaseErr := openAIHTTPPhaseError(resp); phaseErr != nil {
 				err = handleOpenAIHTTPPhaseError(c, account, phaseErr)
-				if !APIKeyGroupFailoverFromContext(ctx).hasResponseWindow() {
+				if !APIKeyGroupFailoverFromContext(ctx).groupStream() {
 					return nil, err
 				}
 			}
@@ -2014,7 +2014,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				err = nil
 			}
 			if err != nil {
-				if APIKeyGroupFailoverFromContext(ctx).hasResponseWindow() && streamResult != nil && mediaStreamHasUsage(streamResult.usage) {
+				if APIKeyGroupFailoverFromContext(ctx).groupStream() && streamResult != nil && mediaStreamHasUsage(streamResult.usage) {
 					return &OpenAIForwardResult{
 						RequestID: resp.Header.Get("x-request-id"), ResponseID: streamResult.responseID,
 						Usage: *streamResult.usage, Model: originalModel, BillingModel: billingModel,

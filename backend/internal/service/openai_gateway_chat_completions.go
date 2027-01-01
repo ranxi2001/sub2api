@@ -1218,10 +1218,10 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 	}
 
 	defer progress.stageFailure(&result, &resultErr, func() *OpenAIForwardResult {
-		if !(progress.blocked || mediaStreamHasUsage(&usage) || imageCounter.Count() > 0) {
-			return nil
+		if progress.blocked || mediaStreamHasUsage(&usage) || imageCounter.Count() > 0 {
+			return resultWithUsage()
 		}
-		return resultWithUsage()
+		return nil
 	})
 
 	processDataLine := func(payload string) bool {

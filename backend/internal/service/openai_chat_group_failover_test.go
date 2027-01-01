@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+	"testing/synctest"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -30,7 +31,6 @@ func chatGroupFixture(t *testing.T, stream bool) (*APIKeyGroupFailover, *gin.Con
 	state.Select(key)
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)).WithContext(WithAPIKeyGroupFailover(context.Background(), state))
-	state.StartResponseWindow(c.Request.Context(), time.Minute)
 	state.beginUpstreamAttempt()
 	state.observeUpstreamResult(c.Request.Context(), &http.Response{StatusCode: http.StatusOK}, nil)
 	return state, c, &Account{ID: 11, Type: AccountTypeAPIKey, Platform: PlatformOpenAI}
@@ -59,8 +59,9 @@ func TestChatGroupFailoverStreamBoundaries(t *testing.T) {
 						case "error":
 							data += `data: {"type":"error","error":{"type":"server_error","message":"temporary failure, try again"}` + usage + `,"model":"echo","service_tier":"priority"` + "}\n\n"
 						case "truncated", "timeout":
+							// The site's own configured idle timeout, never a group timer.
 							if mode == "timeout" {
-								cause = &apiKeyGroupAttemptTimeout{submitted: true}
+								cause = errOpenAISSEIdle
 							}
 							if metered {
 								// A full, metered JSON object followed by a reset before
@@ -216,4 +217,104 @@ func TestChatGroupFailoverMeteredErrorKeepsBillingMeta(t *testing.T) {
 	require.True(t, partial.SLAExcluded)
 	require.True(t, c.Writer.Written(), "the Chat Completions error envelope is the final response")
 	require.False(t, state.ForwardFailure(c.Request.Context()), "a metered error never replays")
+}
+
+// Even after SSE headers, progressive usage stops both the request's
+// first-output timer and replay without canceling the ongoing stream.
+func TestChatGroupFailoverSiteTimeoutRespectsProgress(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		state, c, account := chatGroupFixture(t, true)
+		pool := &failoverPool{accounts: []Account{*relayTestAccount(account.ID, "https://a.example")}}
+		flow := enabledTestFailover()
+		selection, _, err := flow.choose(c.Request.Context(), pool.choice(nil))
+		require.NoError(t, err)
+		ctx := WithRequestFailover(c.Request.Context(), flow)
+		req := generationRequest(t, ctx, "/v1/chat/completions", `{"model":"gpt-5.4","stream":true}`, nil)
+		const usageFrame = "data: {\"usage\":{\"prompt_tokens\":7}}\n\n"
+		const done = "data: [DONE]\n\n"
+		resp, err := sendWithFailover(req, selection.Account, func(req *http.Request) (*http.Response, error) {
+			return scriptedStream(req, io.EOF, scriptedChunk{time.Second, usageFrame}, scriptedChunk{time.Minute, done}), nil
+		})
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		buf := make([]byte, len(usageFrame))
+		_, err = io.ReadFull(resp.Body, buf)
+		require.NoError(t, err)
+		observed, ok := extractOpenAIUsageFromJSONBytes(bytes.TrimSpace(bytes.TrimPrefix(buf, []byte("data:"))))
+		require.True(t, ok)
+		require.Equal(t, 7, observed.InputTokens)
+		state.observeProgress(&observed, false)
+		tail, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		require.Equal(t, done, string(tail))
+		require.False(t, state.ForwardFailure(ctx))
+	})
+}
+
+// The site's own RequestFailover first-output limit is the only silence timer:
+// the group logic never cuts a slow attempt on its own. With group failover
+// active, the normal 30 s (high effort 120 s) limit still fires as a
+// firstOutputTimeoutError, both while waiting for headers and after an SSE
+// stream opened without output; it is never a 15 s group cutover, and the
+// extra group attempts add no header-timeout surcharge. Usage observed on the
+// stream still forbids replay (see the lifecycle tests).
+func TestChatGroupFailoverSiteFirstOutputTimeoutUnchanged(t *testing.T) {
+	const (
+		opening = "event: response.created\ndata: {\"type\":\"response.created\"}\n\n"
+		silent  = `{"model":"gpt-5.4","stream":true}`
+		high    = `{"model":"gpt-5.4","stream":true,"reasoning":{"effort":"high"}}`
+	)
+	for _, tc := range []struct {
+		name   string
+		body   string
+		answer func(*http.Request) (*http.Response, error)
+		want   time.Duration
+	}{
+		{"no response headers", silent, func(req *http.Request) (*http.Response, error) {
+			<-req.Context().Done()
+			return nil, req.Context().Err()
+		}, 30 * time.Second},
+		{"stream open, no output", silent, func(req *http.Request) (*http.Response, error) {
+			return scriptedStream(req, nil, scriptedChunk{time.Second, opening}, scriptedChunk{time.Second, ": ping\n\n"}), nil
+		}, 30 * time.Second},
+		{"high effort waits longer", high, func(req *http.Request) (*http.Response, error) {
+			return scriptedStream(req, nil, scriptedChunk{time.Second, opening}, scriptedChunk{time.Second, ": ping\n\n"}), nil
+		}, 120 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				state, c, account := chatGroupFixture(t, true)
+				pool := &failoverPool{accounts: []Account{*relayTestAccount(account.ID, "https://a.example")}}
+				flow := enabledTestFailover()
+				selection, _, err := flow.choose(c.Request.Context(), pool.choice(nil))
+				require.NoError(t, err)
+				ctx := WithRequestFailover(c.Request.Context(), flow)
+				req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://a.example/v1/chat/completions", strings.NewReader(tc.body))
+				require.NoError(t, err)
+				req, guard := guardGroupFailoverAttempt(req)
+				require.NotNil(t, guard)
+				defer guard.close()
+				begin := time.Now()
+				resp, err := sendWithFailover(req, selection.Account, tc.answer)
+				if tc.name == "no response headers" {
+					require.Nil(t, resp)
+				} else {
+					require.NoError(t, err)
+					require.NotNil(t, resp)
+					defer resp.Body.Close()
+					require.Zero(t, time.Since(begin), "do not hide the body in transport read-ahead")
+					var data []byte
+					data, err = io.ReadAll(resp.Body)
+					require.Equal(t, opening+": ping\n\n", string(data))
+				}
+				elapsed := time.Since(begin)
+				var timeout *firstOutputTimeoutError
+				require.ErrorAs(t, err, &timeout)
+				require.Equal(t, tc.want, timeout.limit)
+				require.Equal(t, tc.want, elapsed, "the site's configured limit fires, not a group timer")
+				require.NotErrorIs(t, err, context.Canceled)
+				require.Zero(t, state.HeaderTimeoutRetries(), "no group cutover surcharge")
+			})
+		})
+	}
 }

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"strings"
 	"testing"
 	"time"
@@ -68,10 +69,20 @@ func (u *chatGroupTransport) Do(req *http.Request, _ string, id int64, _ int) (*
 		body = `data: {"choices":[{"index":0,"delta":{"content":"answer"},"finish_reason":"stop"}],"usage":{"prompt_tokens":7,"completion_tokens":3}}` + "\n\ndata: [DONE]\n\n"
 	}
 	switch {
+	case u.mode == "two_header_timeouts" && id < 20, u.mode == "one_header_timeout" && id == 11:
+		// The request left the gateway, but no response headers arrived.
+		if trace := httptrace.ContextClientTrace(req.Context()); trace != nil && trace.WroteRequest != nil {
+			trace.WroteRequest(httptrace.WroteRequestInfo{})
+		}
+		return nil, context.DeadlineExceeded
 	case u.mode == "fourth" && id < 40, u.mode == "last_group" && id != 22:
 		status, body = 503, `{"error":{"message":"temporary upstream failure"}}`
-	case (u.mode == "stream_first_502_large" || u.mode == "off_in_group") && id == 11:
+	case (u.mode == "stream_first_502_large" || u.mode == "same_group_before_pool_retry" || u.mode == "single_pool_account_switches" || u.mode == "off_in_group") && id == 11:
 		status, body = 502, `{"error":{"message":"temporary upstream failure"}}`
+	case (u.mode == "same_group_exhausted" || u.mode == "stream_above_former_limit") && id < 20:
+		status, body = 502, `{"error":{"message":"temporary upstream failure"}}` // the whole first group fails
+	case u.mode == "same_group_budget_exhausted" && id < 20:
+		status, body = 502, `{"error":{"message":"temporary upstream failure"}}` // five accounts, switch budget three
 	case u.mode == "metered", u.mode == "metered_priority":
 		status, body = 503, `{"error":{"message":"temporary failure"},"usage":{"input_tokens":7,"output_tokens":3}}`
 	case u.mode == "buffered_metered":
@@ -90,7 +101,7 @@ func (u *chatGroupTransport) Do(req *http.Request, _ string, id int64, _ int) (*
 	case id < 20 && u.mode == "bridge_context_metered":
 		// A context rejection keeps its own result (not the staged builder).
 		body = `data: {"type":"response.failed","response":{"status":"failed","model":"gpt-5.1-echo","service_tier":"priority","error":{"code":"context_length_exceeded","message":"Your input exceeds the context window of this model."},"usage":{"input_tokens":7,"output_tokens":3}}}` + "\n\n"
-	case id < 20 && strings.HasPrefix(u.mode, "stream"):
+	case id < 20 && (u.mode == "stream" || u.mode == "stream_bridge" || u.mode == "stream_alias"):
 		body = ": upstream heartbeat\n\n" + `data: {"type":"error","error":{"type":"server_error","message":"temporary failure, try again"}}` + "\n\n"
 	}
 	return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {contentType}}, Body: io.NopCloser(strings.NewReader(body))}, nil
@@ -103,21 +114,31 @@ func (chatGroupDisabledPolicy) APIKeyGroupFailoverEnabled(context.Context) bool 
 
 func TestChatGroupFailoverRealHandler(t *testing.T) {
 	for _, tc := range []struct {
-		mode     string
-		ids      []int64
-		attempts int
-		charged  int64
-		success  bool
-		path     string // empty: /v1/chat/completions
-		off      bool   // cross-group switch disabled
-		large    bool   // raw 1,000,000-token body (o200k_base: 7,000,000 bytes)
+		mode      string
+		ids       []int64
+		attempts  int
+		charged   int64
+		success   bool
+		path      string // empty: /v1/chat/completions
+		off       bool   // cross-group switch disabled
+		large     bool   // fund the large-input fixtures
+		group1    int    // schedulable accounts in the first group (0: two)
+		poolRetry bool   // account 11 is pool mode with a same-account retry allowed on 502
 	}{
 		{mode: "first_empty", ids: []int64{21}, attempts: 2, charged: 2, success: true},
 		{mode: "all_empty", attempts: 2},
-		{mode: "fourth", ids: []int64{11, 21, 31, 41}, attempts: 4, charged: 4, success: true},
-		{mode: "last_group", ids: []int64{11, 21, 22}, attempts: 2, charged: 2, success: true},
-		{mode: "stream", ids: []int64{11, 21}, attempts: 2, charged: 2, success: true},
-		{mode: "stream_bridge", ids: []int64{11, 21}, attempts: 2, charged: 2, success: true},
+		// Group-first recovery: the other account of the same group is tried before another group,
+		// even when the failed account is pool mode and would allow a same-account retry.
+		{mode: "same_group_before_pool_retry", ids: []int64{11, 12}, attempts: 1, charged: 1, success: true, poolRetry: true},
+		{mode: "same_group_exhausted", ids: []int64{11, 12, 21}, attempts: 2, charged: 2, success: true},
+		{mode: "one_header_timeout", ids: []int64{11, 12}, attempts: 1, charged: 1, success: true},
+		{mode: "two_header_timeouts", ids: []int64{11, 12, 21}, attempts: 2, charged: 2, success: true},
+		{mode: "single_pool_account_switches", ids: []int64{11, 21}, attempts: 2, charged: 2, success: true, group1: 1, poolRetry: true}, // never re-send to the only account
+		{mode: "same_group_budget_exhausted", ids: []int64{11, 12, 13, 14, 21}, attempts: 2, charged: 2, success: true, group1: 5},       // five accounts, switch budget three: the fifth is never tried
+		{mode: "fourth", ids: []int64{11, 12, 21, 22, 31, 32, 41}, attempts: 4, charged: 4, success: true},
+		{mode: "last_group", ids: []int64{11, 12, 21, 22}, attempts: 2, charged: 2, success: true}, // the last group keeps its in-group fallback
+		{mode: "stream", ids: []int64{11, 12, 21}, attempts: 2, charged: 2, success: true},
+		{mode: "stream_bridge", ids: []int64{11, 12, 21}, attempts: 2, charged: 2, success: true},
 		{mode: "metered", ids: []int64{11}, attempts: 1, charged: 1},
 		{mode: "metered_priority", ids: []int64{11}, attempts: 1, charged: 1},       // billed with the outbound tier/effort
 		{mode: "bridge_metered", ids: []int64{11}, attempts: 1, charged: 1},         // buffered partial: outbound priority/high, response downgrade billed
@@ -127,9 +148,10 @@ func TestChatGroupFailoverRealHandler(t *testing.T) {
 		{mode: "buffered_metered", ids: []int64{11}, attempts: 1, charged: 1},       // raw 200 error body with usage: response kept, settled as failure
 		{mode: "client_error", ids: []int64{11}, attempts: 1},
 		{mode: "panic", ids: []int64{11}, attempts: 1},
-		{mode: "stream_alias", ids: []int64{11, 21}, attempts: 2, charged: 2, success: true, path: "/chat/completions"},
+		{mode: "stream_alias", ids: []int64{11, 12, 21}, attempts: 2, charged: 2, success: true, path: "/chat/completions"},
 		{mode: "off_in_group", ids: []int64{11, 12}, attempts: 1, charged: 1, success: true, off: true},
-		{mode: "stream_first_502_large", ids: []int64{11, 21}, attempts: 2, charged: 2, success: true, large: true},
+		{mode: "stream_first_502_large", ids: []int64{11, 12}, attempts: 1, charged: 1, success: true, large: true},
+		{mode: "stream_above_former_limit", ids: []int64{11, 12, 21}, attempts: 2, charged: 2, success: true, large: true},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			cfg := &config.Config{}
@@ -154,12 +176,26 @@ func TestChatGroupFailoverRealHandler(t *testing.T) {
 				groupIDs = append(groupIDs, 3, 4)
 			}
 			bridge := strings.Contains(tc.mode, "bridge")
+			firstGroupAccounts := tc.group1
+			if firstGroupAccounts == 0 {
+				firstGroupAccounts = 2
+			}
 			for _, group := range groupIDs {
 				groups.groups[group] = &service.Group{ID: group, Platform: service.PlatformOpenAI, Status: service.StatusActive, RateMultiplier: float64(group), RPMLimit: 100}
-				for _, priority := range []int{1, 2} {
+				count := 2
+				if group == groupIDs[0] {
+					count = firstGroupAccounts
+				}
+				for priority := 1; priority <= count; priority++ {
 					a := service.Account{ID: 10*group + int64(priority), Priority: priority, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Status: service.StatusActive, Schedulable: true, GroupIDs: []int64{group}, Credentials: map[string]any{"api_key": "fixture", "base_url": "https://api.example.test"}, Extra: map[string]any{"openai_responses_supported": bridge}}
 					if tc.mode == "stream_bridge_metered" || tc.mode == "stream_metered" || tc.mode == "bridge_context_metered" {
 						a.Extra[service.OpenAIResponseTierBillingEnabledKey] = true // bill the tier the upstream reports
+					}
+					if tc.poolRetry && a.ID == 11 {
+						// Pool mode would retry the same account on 502; the request must still move on.
+						a.Credentials["pool_mode"] = true
+						a.Credentials["pool_mode_retry_status_codes"] = []any{502}
+						a.Credentials["pool_mode_retry_count"] = 1
 					}
 					accounts.groupAccounts[group] = append(accounts.groupAccounts[group], a)
 				}
@@ -199,8 +235,11 @@ func TestChatGroupFailoverRealHandler(t *testing.T) {
 			router.POST("/chat/completions", h.ChatCompletions) // same handler, bare alias
 			srv := ProvideHTTPServer(cfg, router, NewLifecycle())
 			content := "hello"
-			if tc.large {
+			switch tc.mode {
+			case "stream_first_502_large":
 				content = strings.Repeat(" 世界", 1_000_000)
+			case "stream_above_former_limit":
+				content = strings.Repeat("x", 33<<20)
 			}
 			encoded, err := json.Marshal(content)
 			require.NoError(t, err)
@@ -274,6 +313,16 @@ func TestChatGroupFailoverRealHandler(t *testing.T) {
 					require.Equal(t, tc.ids[len(tc.ids)-1], log.AccountID)
 					require.EqualValues(t, 7, log.InputTokens)
 					require.EqualValues(t, 3, log.OutputTokens)
+					if tc.success {
+						factor := 1
+						if tc.mode == "one_header_timeout" || tc.mode == "two_header_timeouts" {
+							factor = len(tc.ids)
+						}
+						require.Positive(t, log.InputCost+log.OutputCost)
+						require.Equal(t, float64(tc.charged), log.RateMultiplier)
+						require.InDelta(t, (log.InputCost+log.OutputCost)*float64(factor), log.TotalCost, 1e-10)
+						require.InDelta(t, log.TotalCost*log.RateMultiplier, log.ActualCost, 1e-10)
+					}
 					require.Equal(t, !tc.success, log.SLAExcluded, "a metered error is never a successful SLA sample")
 					echo := "gpt-5.1-echo"
 					switch tc.mode {

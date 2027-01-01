@@ -24,7 +24,7 @@ func TestGroupFailoverBodyEligibility(t *testing.T) {
 		require.True(t, SafeGroupFailoverBody([]byte(body)), body)
 	}
 	for _, body := range []string{
-		`{}`, `null`, `[]`, `{"model":"fixture","input":"hi"} {}`,
+		``, `{}`, `null`, `[]`, `{"model":"fixture","input":"hi"} {}`,
 		`{"model":"fixture","input":"hi","previous_response_id":"resp_a"}`,
 		`{"model":"fixture","input":"hi","conversation":"c"}`,
 		`{"model":"fixture","input":"hi","tools":[{"type":"web_search"}]}`,
@@ -40,7 +40,6 @@ func TestGroupFailoverBodyEligibility(t *testing.T) {
 		`{"model":"fixture","input":[{"role":"user","content":"hi","content":"duplicate"}]}`,
 		`{"model":"fixture","input":[{"role":"tool","content":"hi"}]}`,
 		`{"model":"fixture","input":[{"role":"user","content":"hi","id":"msg_a"}]}`,
-		`{"model":"fixture","input":"` + strings.Repeat("x", APIKeyGroupFailoverBodyLimit) + `"}`,
 	} {
 		require.False(t, SafeGroupFailoverBody([]byte(body)), body[:min(len(body), 180)])
 	}
@@ -62,6 +61,12 @@ func TestGroupFailoverReplayMemoryLifetime(t *testing.T) {
 	pkghttputil.ReleaseRequestBodyMemory(ctx, 1)
 	require.True(t, state.ActivateForPath(ctx, key, body, true, path))
 	state.Select(key)
+	changed := []byte(`{"model":"fixture","input":"world"}`)
+	require.True(t, state.SafeResponsesBody(ctx, changed))
+	require.False(t, state.SafeResponsesBody(ctx, []byte(`{"model":"m","input":1}`)))
+	require.NoError(t, pkghttputil.ReserveRequestBodyMemory(ctx, 1))
+	require.False(t, state.SafeResponsesBody(ctx, changed), "a changed body must have decoder headroom")
+	require.True(t, state.SafeResponsesBody(ctx, body), "the unmodified input was already checked")
 	body[0] = '!'
 	require.True(t, state.CapacityMiss(ctx))
 	endAttempt()
@@ -110,25 +115,64 @@ func TestGroupFailoverNoArtificialAttemptLimit(t *testing.T) {
 	key := &APIKey{ID: 7, UserID: 8, User: &User{ID: 8}, GroupIDs: ids}
 	state := NewAPIKeyGroupFailover()
 	body := []byte(`{"model":"fixture","input":"hello","stream":true}`)
-	start := time.Now()
 	for i, id := range ids {
 		key.GroupID, key.Group = &id, &Group{ID: id, Platform: PlatformOpenAI}
 		require.True(t, state.Activate(key, body, true))
 		state.Select(key)
-		state.StartResponseWindow(ctx, 30*time.Second)
-		if i == 0 {
-			require.GreaterOrEqual(t, state.window.groupDeadline.Sub(start), 14*time.Second)
-		}
 		require.Equal(t, i+1 < len(ids), state.HasAlternative())
+		require.Equal(t, i+1 < len(ids), state.SuppressHeartbeat(), "only a real alternative postpones the heartbeat")
 		state.observeUpstreamResult(ctx, &http.Response{StatusCode: 502}, nil)
 		require.True(t, state.ForwardFailure(ctx))
 		if i+1 < len(ids) {
 			require.Equal(t, body, state.Next(ctx))
 		} else {
 			require.Nil(t, state.Next(ctx))
-			require.True(t, state.window.groupDeadline.IsZero())
+			require.False(t, state.SuppressHeartbeat(), "the last group keeps its normal heartbeat")
 		}
 	}
+}
+
+// A group with an authorized alternative must not send the failed account its
+// request again under a renewed session: the handler replays the whole request
+// in another group instead. On the last group the ordinary last-chance retry
+// of the only account is kept.
+func TestGroupFailoverChooseDoesNotRetryFailedAccountWithAlternative(t *testing.T) {
+	newFlow := func(ctx context.Context) (*RequestFailover, *failoverPool) {
+		pool := &failoverPool{accounts: []Account{*relayTestAccount(1, "https://a.example")}}
+		flow := enabledTestFailover()
+		selection, _, err := flow.choose(ctx, pool.choice(nil))
+		require.NoError(t, err)
+		require.EqualValues(t, 1, selection.Account.ID)
+		flow.RecordFailure(1, upstreamFailure(502), false)
+		return flow, pool
+	}
+	t.Run("alternative group: the failed account is not replayed", func(t *testing.T) {
+		state := NewAPIKeyGroupFailover()
+		id := int64(1)
+		key := &APIKey{ID: 7, UserID: 8, User: &User{ID: 8}, GroupID: &id, GroupIDs: []int64{1, 2}, Group: &Group{ID: 1, Platform: PlatformOpenAI}}
+		require.True(t, state.Activate(key, []byte(`{"model":"fixture","input":"hello"}`), true))
+		state.Select(key)
+		ctx := WithAPIKeyGroupFailover(context.Background(), state)
+		flow, pool := newFlow(ctx)
+		_, _, err := flow.choose(ctx, pool.choice(map[int64]struct{}{1: {}}))
+		require.ErrorIs(t, err, ErrNoAvailableAccounts, "nothing is left in this group: move to the next one")
+		require.Empty(t, pool.acquired, "the failed account must not be sent the request again")
+	})
+	t.Run("last group: the only account is retried once as before", func(t *testing.T) {
+		state := NewAPIKeyGroupFailover()
+		id := int64(2)
+		key := &APIKey{ID: 7, UserID: 8, User: &User{ID: 8}, GroupID: &id, GroupIDs: []int64{1, 2}, Group: &Group{ID: 2, Platform: PlatformOpenAI}}
+		require.True(t, state.Activate(key, []byte(`{"model":"fixture","input":"hello"}`), true))
+		state.visited[1] = true
+		state.Select(key)
+		require.False(t, state.HasAlternative())
+		ctx := WithAPIKeyGroupFailover(context.Background(), state)
+		flow, pool := newFlow(ctx)
+		selection, _, err := flow.choose(ctx, pool.choice(map[int64]struct{}{1: {}}))
+		require.NoError(t, err)
+		require.EqualValues(t, 1, selection.Account.ID)
+		require.Equal(t, []int64{1}, pool.acquired)
+	})
 }
 
 func TestGroupFailoverBufferedProgressAndReauthorization(t *testing.T) {

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
@@ -236,7 +238,7 @@ func TestOpenAIGroupFailoverUpstreamErrors(t *testing.T) {
 	}
 }
 
-func TestOpenAIGroupFailoverPrioritizesOtherGroups(t *testing.T) {
+func TestOpenAIGroupFailoverPrefersOtherAccountsInGroup(t *testing.T) {
 	for _, tc := range []struct {
 		name                                      string
 		maxSwitches                               int
@@ -244,10 +246,14 @@ func TestOpenAIGroupFailoverPrioritizesOtherGroups(t *testing.T) {
 		want                                      []int64
 		cross                                     bool
 	}{
-		{"other_group_before_healthy_second_account", 3, true, false, false, true, []int64{9911}, true},
-		{"switch_cap", 1, false, false, false, true, []int64{9911}, true},
+		{"same_group_recovers", 3, true, false, false, true, []int64{9911, 9912}, false},
+		{"candidate_exhausted", 3, false, false, false, true, []int64{9911, 9912}, true},
+		{"switch_cap", 1, false, false, false, true, []int64{9911, 9912}, true},
 		{"no_account_switch_budget", 0, false, false, false, true, []int64{9911}, true},
-		{"other_group_before_pool_retry", 3, true, true, false, true, []int64{9911}, true},
+		{"other_account_before_pool_retry", 3, true, true, false, true, []int64{9911, 9912}, false},
+		{"only_available_pool_account", 3, false, true, false, true, []int64{9911}, true},
+		{"held_error_recovers", 3, true, false, false, true, []int64{9911, 9912}, false},
+		{"held_error_exhausted", 3, false, false, false, true, []int64{9911, 9912}, true},
 		{"last_group_recovers", 3, true, false, false, true, []int64{9911, 9912}, false},
 		{"same_account_recovers", 3, false, true, false, true, []int64{9911, 9911}, false},
 		{"later_local_error_not_certified", 3, false, false, false, true, []int64{9911, 9912}, false},
@@ -256,6 +262,9 @@ func TestOpenAIGroupFailoverPrioritizesOtherGroups(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			u := &groupFailoverUpstream{status: 503, statuses: map[int64]int{9921: 200}}
+			if strings.HasPrefix(tc.name, "held_error_") {
+				u.status = http.StatusBadRequest // unclassified upstream rejection, not an invalid client request
+			}
 			if tc.recoverSecond {
 				u.statuses[9912] = 200
 			}
@@ -276,6 +285,9 @@ func TestOpenAIGroupFailoverPrioritizesOtherGroups(t *testing.T) {
 					a.GroupIDs = []int64{3132}
 				}
 				a.Credentials = map[string]any{"api_key": "fixture", "base_url": "https://api.example.test"}
+				if id == 9912 && tc.name == "only_available_pool_account" {
+					a.Schedulable = false // two configured accounts, just one eligible
+				}
 				if id == 9911 && tc.poolRetry {
 					a.Credentials["pool_mode"] = true
 					a.Credentials["pool_mode_retry_count"] = float64(1)
@@ -291,7 +303,7 @@ func TestOpenAIGroupFailoverPrioritizesOtherGroups(t *testing.T) {
 			}
 			state := service.NewAPIKeyGroupFailover()
 			body := `{"model":"gpt-5.1","input":"hello","stream":false}`
-			if tc.name == "last_group_recovers" || tc.name == "same_account_recovers" || tc.name == "later_local_error_not_certified" {
+			if tc.name == "last_group_recovers" || tc.name == "same_account_recovers" {
 				groupFailoverContext(t, state, 3132, body, true)
 				require.True(t, state.CapacityMiss(context.Background()))
 				require.NotNil(t, state.Next(context.Background()))
@@ -333,6 +345,79 @@ func TestOpenAIGroupFailoverPrioritizesOtherGroups(t *testing.T) {
 			require.Equal(t, append(tc.want, int64(9921)), u.calls)
 			require.EqualValues(t, len(u.calls), atomic.LoadInt32(&cache.releaseAccountCalled))
 			require.EqualValues(t, 2, atomic.LoadInt32(&cache.releaseUserCalled))
+		})
+	}
+}
+
+// A full queue can expire inside the last cache poll, not just in the timer select.
+type groupQueuePollCache struct {
+	helperConcurrencyCacheStub
+	poll func(context.Context) error
+}
+
+func (s *groupQueuePollCache) AcquireAccountSlot(ctx context.Context, _ int64, _ int, _ string) (bool, error) {
+	s.accountAcquireCalls++
+	return false, s.poll(ctx)
+}
+
+func TestOpenAIGroupFailoverAccountQueuePollDeadline(t *testing.T) {
+	for _, mode := range []string{"poll", "immediate", "parent", "client_deadline", "dependency", "cache_error", "disabled", "last_group"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				state := service.NewAPIKeyGroupFailover()
+				defer state.Close()
+				body := `{"model":"gpt-5.1","input":"hello","stream":true}`
+				if mode == "last_group" {
+					groupFailoverContext(t, state, 3132, body, true)
+					require.True(t, state.CapacityMiss(t.Context()))
+					require.NotNil(t, state.Next(t.Context()))
+				}
+				c, _ := groupFailoverContext(t, state, 3131, body, mode != "disabled")
+				parent, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+				defer cancel()
+				c.Request = c.Request.WithContext(parent)
+				wait := time.Second
+				if mode == "client_deadline" {
+					wait = 3 * time.Second
+				}
+				cacheErr := errors.New("cache unavailable")
+				cache := &groupQueuePollCache{}
+				cache.poll = func(ctx context.Context) error {
+					if cache.accountAcquireCalls == 1 && mode != "immediate" {
+						return nil // full; wait for the first backoff
+					}
+					switch mode {
+					case "dependency":
+						return context.DeadlineExceeded // cache's own deadline, queue still live
+					case "parent":
+						cancel()
+					}
+					<-ctx.Done()
+					if mode == "cache_error" {
+						return cacheErr
+					}
+					return ctx.Err()
+				}
+				helper := NewConcurrencyHelper(service.NewConcurrencyService(cache), SSEPingFormatNone, 0)
+				started := false
+				release, err := helper.AcquireAccountSlotWithWaitTimeout(c, 12, 1, wait, true, &started)
+				require.Nil(t, release)
+				require.False(t, started)
+				switch mode {
+				case "parent":
+					require.ErrorIs(t, err, context.Canceled)
+				case "cache_error":
+					require.ErrorIs(t, err, cacheErr)
+				case "dependency", "client_deadline", "disabled", "last_group":
+					require.ErrorIs(t, err, context.DeadlineExceeded)
+				default:
+					var capacity *ConcurrencyError
+					require.ErrorAs(t, err, &capacity)
+					require.True(t, capacity.IsTimeout)
+					require.Equal(t, "account", capacity.SlotType)
+					require.True(t, groupAccountCapacityMiss(c, started))
+				}
+			})
 		})
 	}
 }

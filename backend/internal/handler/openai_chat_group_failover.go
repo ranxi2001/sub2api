@@ -14,8 +14,8 @@ import (
 // hooks mirroring the /v1/responses handler.
 
 // prepareChatGroupFailover admits only OpenAI text groups on the stateless
-// Chat path and bounds streaming silence across all groups. Composite pools,
-// other platforms and stateful shapes keep their original single-group flow.
+// Chat path. Composite pools, other platforms and stateful shapes keep their
+// original single-group flow.
 func prepareChatGroupFailover(c *gin.Context, apiKey *service.APIKey, requestPlatform string) *service.APIKeyGroupFailover {
 	groupFailover := service.APIKeyGroupFailoverFromContext(c.Request.Context())
 	if !groupFailover.Active() {
@@ -25,7 +25,6 @@ func prepareChatGroupFailover(c *gin.Context, apiKey *service.APIKey, requestPla
 		groupFailover.Close()
 		return groupFailover
 	}
-	groupFailover.StartResponseWindow(c.Request.Context(), service.APIKeyGroupFailoverResponseWindow)
 	return groupFailover
 }
 
@@ -70,49 +69,21 @@ func (s *chatGroupForwardStage) finish(c *gin.Context) {
 		return
 	}
 	c.Writer = s.original
-	if !s.returned {
-		s.writer.state.Close()
-		s.writer.commit()
-	}
-	s.writer.copyHeaders()
+	s.writer.finish(s.returned)
 }
 
-// replayChatGroupNext runs right after Forward. Header-timeout surcharges of
-// earlier attempts accrue on the result; then the attempt is certified before
-// any same-account delay or reselection. The next group runs only without
-// output, usage or a policy verdict (shared check). Otherwise the within-group
-// account loop keeps its held error and its retries. Returns true when the
-// handler must stop because the held error is the final response of this attempt.
-func (h *OpenAIGatewayHandler) replayChatGroupNext(c *gin.Context, s *chatGroupForwardStage, account *service.Account, reqModel string, result *service.OpenAIForwardResult, err error, streamStarted bool) bool {
-	state := service.APIKeyGroupFailoverFromContext(c.Request.Context())
+// A submitted timeout can be followed by either another account in this
+// group or a new group. Count it once, only for an eligible replay.
+func (r *openAIGroupRecovery) classifyChat(c *gin.Context, s *chatGroupForwardStage, result *service.OpenAIForwardResult, err error) error {
 	if result != nil {
-		result.HeaderTimeoutRetries += state.HeaderTimeoutRetries()
+		result.HeaderTimeoutRetries += r.headerTimeouts + service.APIKeyGroupFailoverFromContext(c.Request.Context()).HeaderTimeoutRetries()
 	}
-	if s.writer == nil {
-		return false
-	}
-	state = s.writer.state
-	immediate := !streamStarted && !c.Writer.Written() && state.HasAlternative() &&
-		canOpenAIGroupForwardFailover(c, result, err, s.writer) && state.ForwardFailure(c.Request.Context())
-	s.writer.commit()
-	if !immediate {
-		return false
-	}
+	err = r.classify(c, s.writer, result, err)
 	var failure *service.UpstreamFailoverError
-	if errors.As(err, &failure) {
-		if failure.HeaderTimeoutSubmitted {
-			state.AddHeaderTimeoutRetries(1)
-		}
-		if failure.ShouldReportAccountScheduleFailure() {
-			h.gatewayService.ReportOpenAIAccountScheduleResult(account, openAIAccountScheduleModel(c, account, reqModel, false, nil), false, nil, err)
-		}
-		if !c.Writer.Written() {
-			h.handleFailoverExhausted(c, failure, false)
-		}
-	} else if !c.Writer.Written() {
-		h.ensureForwardErrorResponse(c, false)
+	if r.pending != nil && errors.As(err, &failure) && failure.HeaderTimeoutSubmitted {
+		r.headerTimeouts++
 	}
-	return true
+	return err
 }
 
 // settleStagedChatUsage ends the attempt when Forward returned staged output or

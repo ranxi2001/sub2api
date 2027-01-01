@@ -178,7 +178,7 @@ func TestGroupFailoverSessionAffinityLiveHTTP(t *testing.T) {
 						t.Error("ownership request was replayed")
 					}
 					p := phase.Load()
-					if (p == 0 && id != 21) || (p == 2 && (id == 21 || id == 22)) || (p == 5 && id == 21) || p == 3 {
+					if (p == 0 && id != 22) || (p == 2 && (id == 21 || id == 22)) || (p == 5 && id == 22) || p == 3 {
 						w.Header().Set("Content-Type", "application/json")
 						w.WriteHeader(503)
 						_, _ = io.WriteString(w, `{"error":{"type":"server_error","message":"controlled failure"}}`)
@@ -275,7 +275,7 @@ func TestGroupFailoverSessionAffinityLiveHTTP(t *testing.T) {
 					require.Zero(t, n)
 					require.Zero(t, logs.FilterMessageSnippet("panic").Len(), "no recovered fixture panic")
 				}
-				do("session-a", "gpt-5.1", "", 200, []int64{11, 21})
+				do("session-a", "gpt-5.1", "", 200, []int64{11, 12, 21, 22})
 				bindingKeys := func() []string {
 					out := []string{}
 					for _, k := range mr.Keys() {
@@ -296,22 +296,22 @@ func TestGroupFailoverSessionAffinityLiveHTTP(t *testing.T) {
 				}
 				require.NoError(t, json.Unmarshal([]byte(original), &bound))
 				require.EqualValues(t, 2, bound.Group)
-				require.EqualValues(t, 21, bound.Account)
+				require.EqualValues(t, 22, bound.Account)
 				require.NotEmpty(t, bound.Revision)
 				phase.Store(1)
 				mr.FastForward(10 * time.Minute)
-				do("session-a", "gpt-5.1", "", 200, []int64{21}) // A recovers; do not bounce
+				do("session-a", "gpt-5.1", "", 200, []int64{22}) // A and B1 recover; do not bounce
 				require.Equal(t, time.Hour, mr.TTL(bindingKey))
 				phase.Store(0)
-				do("session-account-recovery", "gpt-5.1", "", 200, []int64{11, 21})
+				do("session-account-recovery", "gpt-5.1", "", 200, []int64{11, 12, 21, 22})
 				phase.Store(5)
-				do("session-account-recovery", "gpt-5.1", "", 200, []int64{21, 11})
+				do("session-account-recovery", "gpt-5.1", "", 200, []int64{22, 21})
 				phase.Store(1)
-				do("session-account-recovery", "gpt-5.1", "", 200, []int64{11})
+				do("session-account-recovery", "gpt-5.1", "", 200, []int64{21})
 				phase.Store(0)
-				do("session-group-recovery", "gpt-5.1", "", 200, []int64{11, 21})
+				do("session-group-recovery", "gpt-5.1", "", 200, []int64{11, 12, 21, 22})
 				phase.Store(2)
-				do("session-group-recovery", "gpt-5.1", "", 200, []int64{21, 11})
+				do("session-group-recovery", "gpt-5.1", "", 200, []int64{22, 21, 11})
 				phase.Store(1)
 				do("session-group-recovery", "gpt-5.1", "", 200, []int64{11})
 				do("session-b", "gpt-5.1", "", 200, []int64{11})
@@ -325,18 +325,18 @@ func TestGroupFailoverSessionAffinityLiveHTTP(t *testing.T) {
 				require.NoError(t, err)
 				phase.Store(3)
 				mr.FastForward(10 * time.Minute)
-				do("session-a", "gpt-5.1", "", 502, []int64{21, 11, 31})
+				do("session-a", "gpt-5.1", "", 502, []int64{22, 21, 11, 12, 31})
 				current, err := mr.Get(bindingKey)
 				require.NoError(t, err)
 				require.Equal(t, original, current)
 				require.Equal(t, 50*time.Minute, mr.TTL(bindingKey), "failed retries do not extend affinity")
 				phase.Store(4)
-				do("session-a", "gpt-5.1", "", 200, []int64{21})
+				do("session-a", "gpt-5.1", "", 200, []int64{22})
 				require.Equal(t, 50*time.Minute, mr.TTL(bindingKey), "incomplete 200 is not success")
 				if stream {
 					for _, phaseID := range []int32{6, 7} {
 						phase.Store(phaseID)
-						do("session-a", "gpt-5.1", "", 200, []int64{21})
+						do("session-a", "gpt-5.1", "", 200, []int64{22})
 						require.Equal(t, 50*time.Minute, mr.TTL(bindingKey), "bare DONE or incomplete+DONE is not success")
 					}
 				}
@@ -365,7 +365,7 @@ func TestGroupFailoverSessionAffinityLiveHTTP(t *testing.T) {
 				do("session-a", "gpt-5.1", "", 200, []int64{11})
 				// Reestablish B with a fresh label, then let the binding expire.
 				phase.Store(0)
-				do("session-expiry", "gpt-5.1", "", 200, []int64{11, 21})
+				do("session-expiry", "gpt-5.1", "", 200, []int64{11, 12, 21, 22})
 				mr.FastForward(61 * time.Minute)
 				phase.Store(1)
 				do("session-expiry", "gpt-5.1", "", 200, []int64{11})
@@ -575,7 +575,7 @@ func TestGroupFailoverProvideHTTPServerRealAuthAndHandler(t *testing.T) {
 			if upstreamFailure {
 				require.GreaterOrEqual(t, rec.Code, 400, rec.Body.String())
 				require.Equal(t, 2, attempts)
-				require.Equal(t, []int64{1, 2, 2}, accounts.selected, "only the last group should exhaust its legacy account selection")
+				require.Equal(t, []int64{1, 1, 2, 2}, accounts.selected, "each group reselects once with its failed account excluded")
 				require.Equal(t, 2, upstream.calls)
 				require.Empty(t, usage.logs)
 				require.Zero(t, settlement.calls.Load())
@@ -657,6 +657,8 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 		onlyFirstRoutable  bool
 		inputTokens        int
 		requestBytes       int
+		ingressLimit       int64
+		memoryBudget       int64
 		path               string
 		allUnavailable     bool
 		allFailing         bool
@@ -680,11 +682,13 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 		{name: "upstream_429_cross_group", enabled: true, upstreamStatus: 429, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
 		{name: "connection_closed_cross_group", enabled: true, transportFailure: "eof", wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
 		{name: "header_timeout_cross_group", enabled: true, transportFailure: "timeout", wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
-		{name: "other_group_before_healthy_second_account", enabled: true, upstreamStatus: 503, twoAccounts: true, recoverWithinGroup: true, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
+		{name: "same_group_second_account_recovers", enabled: true, upstreamStatus: 503, twoAccounts: true, recoverWithinGroup: true, wantStatus: 200, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
+		{name: "held_error_second_account_recovers", enabled: true, upstreamStatus: 400, twoAccounts: true, recoverWithinGroup: true, wantStatus: 200, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
+		{name: "only_eligible_account_then_next_group", enabled: true, upstreamStatus: 502, twoAccounts: true, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
 		{name: "no_routable_alternative_second_account_recovers", enabled: true, onlyFirstRoutable: true, upstreamStatus: 503, twoAccounts: true, recoverWithinGroup: true, wantStatus: 200, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
 		{name: "off_second_account_recovers", upstreamStatus: 503, twoAccounts: true, recoverWithinGroup: true, wantStatus: 200, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
-		{name: "first_account_error_immediately_changes_group", enabled: true, upstreamStatus: 503, twoAccounts: true, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
-		{name: "first_header_timeout_changes_group", enabled: true, transportFailure: "timeout", twoAccounts: true, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
+		{name: "two_accounts_exhausted_before_next_group", enabled: true, upstreamStatus: 503, twoAccounts: true, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
+		{name: "two_header_timeouts_before_next_group", enabled: true, transportFailure: "timeout", twoAccounts: true, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
 		{name: "all_upstreams_503", enabled: true, upstreamStatus: 503, allFailing: true, wantStatus: 502, wantAttempts: 3, wantGroups: []int64{1, 2, 3}, wantUserRPM: 1},
 		{name: "three_groups_exhausted", enabled: true, allUnavailable: true, wantStatus: 503, wantAttempts: 3, wantGroups: []int64{1, 2, 3}},
 		{name: "hosted_tools_ineligible", enabled: true, stateful: "tools", wantStatus: 503, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
@@ -707,8 +711,10 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 		{name: "one_million_502", inputTokens: 1_000_000, enabled: true, upstreamStatus: 502, stream: true, twoAccounts: true, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
 		{name: "one_million_empty_pool", inputTokens: 1_000_000, enabled: true, stream: true, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
 		{name: "one_million_binary_native_429", inputTokens: 1 << 20, enabled: true, native: true, upstreamStatus: 429, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
-		{name: "at_replay_limit", enabled: true, requestBytes: 32 << 20, upstreamStatus: 502, twoAccounts: true, recoverWithinGroup: true, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
-		{name: "above_replay_limit", enabled: true, requestBytes: (32 << 20) + 1, upstreamStatus: 502, twoAccounts: true, recoverWithinGroup: true, wantStatus: 200, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
+		{name: "at_former_replay_limit", enabled: true, requestBytes: 32 << 20, upstreamStatus: 502, twoAccounts: true, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
+		{name: "above_former_replay_limit", enabled: true, requestBytes: (32 << 20) + 1, upstreamStatus: 502, twoAccounts: true, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
+		{name: "above_ingress_limit", enabled: true, requestBytes: 1025, ingressLimit: 1024, wantStatus: http.StatusRequestEntityTooLarge, wantAttempts: 1},
+		{name: "insufficient_replay_memory", enabled: true, requestBytes: 1 << 20, memoryBudget: 4 << 20, upstreamStatus: 502, twoAccounts: true, recoverWithinGroup: true, wantStatus: 200, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
 		{name: "unowned_continuation_rejected", enabled: true, stateful: "previous_response_id", wantStatus: 400, wantAttempts: 1},
 		{name: "owned_continuation_unavailable", enabled: true, stateful: "owned_previous_response_id", wantStatus: 409, wantAttempts: 1, wantUserRPM: 1},
 	} {
@@ -808,6 +814,9 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 						return
 					}
 					w.Header().Set("Content-Type", "application/json")
+					if tc.name == "held_error_second_account_recovers" {
+						w.Header().Set("Retry-After", "15")
+					}
 					w.WriteHeader(tc.upstreamStatus)
 					failure := tc.errorPayload
 					if tc.metered {
@@ -891,6 +900,9 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 				for i, id := range []int64{9911, 9912, 9921} {
 					a := accounts.account
 					a.ID, a.Priority = id, i+1
+					if tc.name == "only_eligible_account_then_next_group" && id == 9912 {
+						a.Schedulable = false
+					}
 					group := int64(1)
 					if id == 9921 {
 						group = 2
@@ -936,8 +948,13 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 				c.Next()
 			})
 			router.Use(middleware.Recovery())
-			// /v1/responses uses gateway.max_body_size, not the replay limit.
-			router.Use(middleware.RequestBodyLimit(256<<20, pkghttputil.NewBodyMemoryBudget(256<<20)))
+			if tc.ingressLimit == 0 {
+				tc.ingressLimit = 256 << 20
+			}
+			if tc.memoryBudget == 0 {
+				tc.memoryBudget = 256 << 20
+			}
+			router.Use(middleware.RequestBodyLimit(tc.ingressLimit, pkghttputil.NewBodyMemoryBudget(tc.memoryBudget)))
 			router.Use(func(c *gin.Context) {
 				attempts.Add(1)
 				observe("attempt_start", 0)
@@ -1058,9 +1075,13 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 			}
 			require.EqualValues(t, tc.wantAttempts, attempts.Load())
 			if checkHolds {
-				// An empty pool is detected before billing. Each actual attempt
-				// must release its own hold exactly once before the next one.
-				for range upstreamCalls.Load() {
+				// Reservations belong to admitted groups, not individual accounts.
+				// An empty pool is detected before billing.
+				wantHolds := tc.wantAttempts
+				if tc.upstreamStatus == 0 {
+					wantHolds = int(upstreamCalls.Load())
+				}
+				for range wantHolds {
 					require.Eventually(t, func() bool { return len(holds.events) >= 2 }, 2*time.Second, time.Millisecond)
 					start, end := <-holds.events, <-holds.events
 					require.True(t, strings.HasPrefix(start, "+"))
@@ -1120,9 +1141,13 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 					wantCalls, wantGroup1RPM = 2, 1
 				}
 				wantGroup, wantGroup2RPM := int64(2), 1
-				if tc.recoverWithinGroup && tc.wantAttempts == 1 {
+				if tc.twoAccounts && tc.name != "only_eligible_account_then_next_group" {
+					wantCalls++
+				}
+				if tc.recoverWithinGroup {
 					wantGroup, wantGroup2RPM, wantCalls = 1, 0, 2
 				}
+				require.Empty(t, res.Header.Get("Retry-After"), "do not leak a failed account's header on success")
 				require.EqualValues(t, wantCalls, upstreamCalls.Load())
 				require.Equal(t, wantGroup1RPM, group1RPM)
 				require.Equal(t, wantGroup2RPM, group2RPM)
@@ -1131,11 +1156,13 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 					for len(accountOrder) > 0 {
 						actual = append(actual, <-accountOrder)
 					}
-					want := []int64{9911, 9921}
-					if tc.wantAttempts == 1 {
-						want = []int64{9911, 9912}
+					want := []int64{9911, 9912}
+					if tc.name == "only_eligible_account_then_next_group" {
+						want = []int64{9911, 9921}
+					} else if !tc.recoverWithinGroup {
+						want = append(want, 9921)
 					}
-					require.Equal(t, want, actual, "when enabled switch groups before rotating accounts")
+					require.Equal(t, want, actual, "all in-group attempts must precede the next group")
 				}
 				if tc.stream {
 					require.Contains(t, res.Header.Get("Content-Type"), "text/event-stream")
@@ -1152,6 +1179,9 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 				require.InDelta(t, log.TotalCost*rate, actualCost, 1e-8)
 				if tc.transportFailure == "timeout" {
 					wantCost := 0.0004
+					if tc.twoAccounts {
+						wantCost = 0.0006
+					}
 					require.InDelta(t, wantCost, actualCost, 1e-8, "preserve every submitted header-timeout surcharge across fresh attempts")
 				}
 				require.Len(t, settlement.commands, 1)

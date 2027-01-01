@@ -87,56 +87,78 @@ func TestGroupFailoverProbeSkipsModelCooldown(t *testing.T) {
 	}
 }
 
-func TestGroupFailoverShortTailStillSwitchesOnErrors(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		state := NewAPIKeyGroupFailover()
-		defer state.Close()
-		ctx := WithAPIKeyGroupFailover(context.Background(), state)
-		body := []byte(`{"model":"fixture","input":"hello","stream":true}`)
-		key := &APIKey{ID: 7, UserID: 8, User: &User{ID: 8}, GroupIDs: []int64{1, 2, 3, 4, 5}}
-		deadline := time.Now().Add(APIKeyGroupFailoverResponseWindow)
-		for i, id := range key.GroupIDs {
-			key.GroupID, key.Group = &id, &Group{ID: id, Platform: PlatformOpenAI}
-			require.True(t, state.Activate(key, body, true))
-			state.Select(key)
-			state.StartResponseWindow(ctx, APIKeyGroupFailoverResponseWindow)
-			require.Equal(t, deadline, state.window.deadline)
-			cutover, ok := state.GroupQueueDeadline()
-			if i < 2 {
-				require.True(t, ok)
-				require.GreaterOrEqual(t, time.Until(cutover), 5*time.Second)
-				time.Sleep(time.Until(cutover))
-				require.True(t, state.GroupRetryDue())
-				state.observeUpstreamResult(ctx, nil, &apiKeyGroupAttemptTimeout{submitted: true})
-			} else {
-				require.False(t, ok, "short tail must not create more timed cutovers")
-				require.True(t, state.SuppressHeartbeat())
-				state.observeUpstreamResult(ctx, &http.Response{StatusCode: 502}, nil)
-			}
-			require.True(t, state.ForwardFailure(ctx))
-			if i < len(key.GroupIDs)-1 {
-				require.Equal(t, body, state.Next(ctx))
-			} else {
-				require.Nil(t, state.Next(ctx))
-			}
-		}
-	})
+// Slow failures are never cut by the group logic itself. Every group may stay
+// silent past a minute; only a real upstream failure moves the request on, and
+// no extra header-timeout surcharge is recorded on the way.
+func TestGroupFailoverSlowFailuresSwitchWithoutGroupTimer(t *testing.T) {
+	for _, groups := range []int{5, 20} {
+		t.Run(map[int]string{5: "five_groups", 20: "twenty_groups"}[groups], func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				state := NewAPIKeyGroupFailover()
+				defer state.Close()
+				parent, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				ctx := WithAPIKeyGroupFailover(parent, state)
+				body := []byte(`{"model":"fixture","input":"hello","stream":true}`)
+				ids := make([]int64, groups)
+				for i := range ids {
+					ids[i] = int64(i + 1)
+				}
+				key := &APIKey{ID: 7, UserID: 8, User: &User{ID: 8}, GroupIDs: ids}
+				start := time.Now()
+				for i, id := range ids {
+					key.GroupID, key.Group = &id, &Group{ID: id, Platform: PlatformOpenAI}
+					require.True(t, state.Activate(key, body, true))
+					state.Select(key)
+					require.Equal(t, i+1 < len(ids), state.HasAlternative(), "every remaining group is a real alternative")
+					require.Equal(t, i+1 < len(ids), state.SuppressHeartbeat(), "heartbeat waits only while another group could serve")
+					// The attempt outlives a minute of silence untouched.
+					req := httptest.NewRequest(http.MethodPost, "https://example.test/v1/responses", nil).WithContext(ctx)
+					req, guard := guardGroupFailoverAttempt(req)
+					if i+1 < len(ids) {
+						require.NotNil(t, guard, "group %d: an alternative keeps the attempt guarded", id)
+					} else {
+						require.Nil(t, guard, "the last group has nothing to guard")
+					}
+					require.NoError(t, req.Context().Err())
+					time.Sleep(65 * time.Second)
+					require.NoError(t, req.Context().Err(), "group %d: silence alone must not cancel the attempt", id)
+					require.Equal(t, i+1 < len(ids), state.SuppressHeartbeat())
+					guard.close()
+					state.beginUpstreamAttempt()
+					state.observeUpstreamResult(ctx, &http.Response{StatusCode: 502}, nil)
+					require.True(t, state.ForwardFailure(ctx), "group %d: an explicit upstream failure certifies the move", id)
+					if i+1 < len(ids) {
+						require.Equal(t, body, state.Next(ctx))
+					} else {
+						require.Nil(t, state.Next(ctx), "the last group keeps its ordinary account retries")
+						require.False(t, state.SuppressHeartbeat(), "the last group keeps its normal heartbeat")
+					}
+				}
+				require.Equal(t, time.Duration(groups)*65*time.Second, time.Since(start))
+				require.Zero(t, state.HeaderTimeoutRetries(), "no synthetic timeout surcharge was added")
+				require.NoError(t, parent.Err(), "the inbound request is never canceled by the group logic")
+			})
+		})
+	}
 }
 
 func TestGroupFailoverWindowSurvivesAttemptOwnerCleanup(t *testing.T) {
-	state, c := failoverWindowFixture(t, time.Minute)
+	state, c, _ := failoverWindowFixture(t)
 	ctx, cancel := context.WithCancel(c.Request.Context())
 	state.observeUpstreamResult(ctx, nil, io.EOF)
 	require.True(t, state.ForwardFailure(ctx))
 	cancel()
 	// Next receives the logical inbound request, not the canceled attempt owner.
-	require.NotNil(t, state.Next(state.parent))
+	require.NotNil(t, state.Next(c.Request.Context()))
 }
 
-func TestGroupFailoverProgressDisarmsAlreadyRunningTimer(t *testing.T) {
+// Usage or output observed on the stream ends replay eligibility, but keeps a
+// healthy upstream alive: the group logic never cancels on progress.
+func TestGroupFailoverProgressEndsReplayNotTheAttempt(t *testing.T) {
 	for _, reason := range []string{"usage", "output"} {
 		t.Run(reason, func(t *testing.T) {
-			state, c := failoverWindowFixture(t, 120*time.Millisecond)
+			state, c, _ := failoverWindowFixture(t)
 			req := httptest.NewRequest(http.MethodPost, "https://example.test/v1/responses", nil).WithContext(c.Request.Context())
 			req, guard := guardGroupFailoverAttempt(req)
 			require.NotNil(t, guard)
@@ -152,19 +174,22 @@ func TestGroupFailoverProgressDisarmsAlreadyRunningTimer(t *testing.T) {
 			case <-time.After(150 * time.Millisecond):
 			}
 			require.False(t, state.SuppressHeartbeat())
-			require.False(t, state.ForwardFailure(c.Request.Context()))
+			require.False(t, state.HasAlternative())
+			require.False(t, state.ForwardFailure(c.Request.Context()), "observed usage must never be replayed")
 		})
 	}
 }
 
 func TestGroupFailoverClientCancelReachesDetachedAttempt(t *testing.T) {
 	root, cancel := context.WithCancel(context.Background())
-	state, c := failoverWindowFixture(t, time.Minute)
-	state.mu.Lock()
-	state.parent, state.window.parent = root, root
-	state.mu.Unlock()
+	state := NewAPIKeyGroupFailover()
+	id := int64(1)
+	key := &APIKey{ID: 7, UserID: 8, User: &User{ID: 8}, GroupID: &id, GroupIDs: []int64{1, 2}, Group: &Group{ID: 1, Platform: PlatformOpenAI}}
+	require.True(t, state.Activate(key, []byte(`{"model":"fixture","input":"hello","stream":true}`), true))
+	state.Select(key)
+	ctx := WithAPIKeyGroupFailover(root, state)
 	// Model egress detachment: cancellation must be relayed by the group guard.
-	req := httptest.NewRequest(http.MethodPost, "https://example.test/v1/responses", nil).WithContext(context.WithoutCancel(c.Request.Context()))
+	req := httptest.NewRequest(http.MethodPost, "https://example.test/v1/responses", nil).WithContext(context.WithoutCancel(ctx))
 	req, guard := guardGroupFailoverAttempt(req)
 	require.NotNil(t, guard)
 	defer guard.close()
@@ -178,14 +203,26 @@ func TestGroupFailoverClientCancelReachesDetachedAttempt(t *testing.T) {
 	require.False(t, state.SuppressHeartbeat())
 }
 
-func TestGroupFailoverKeepaliveFrameAcrossWindowExpiry(t *testing.T) {
-	state, seeded := failoverWindowFixture(t, 160*time.Millisecond)
+func TestGroupFailoverNonStreamingHasNoGuard(t *testing.T) {
+	state := NewAPIKeyGroupFailover()
+	id := int64(1)
+	key := &APIKey{ID: 7, UserID: 8, User: &User{ID: 8}, GroupID: &id, GroupIDs: []int64{1, 2}, Group: &Group{ID: 1, Platform: PlatformOpenAI}}
+	require.True(t, state.Activate(key, []byte(`{"model":"fixture","input":"hello","stream":false}`), true))
+	state.Select(key)
+	ctx := WithAPIKeyGroupFailover(context.Background(), state)
+	req := httptest.NewRequest(http.MethodPost, "https://example.test/v1/responses", nil).WithContext(ctx)
+	_, guard := guardGroupFailoverAttempt(req)
+	require.Nil(t, guard, "buffered unary output has no streaming guard")
+	require.False(t, state.SuppressHeartbeat())
+}
+
+// Upstream keepalive frames are forwarded whole, in order, both while a
+// replay is still possible and once it is not; suppression is decided per
+// frame and never splits a frame.
+func TestGroupFailoverKeepaliveFrameStaysWhole(t *testing.T) {
+	state, seeded, _ := failoverWindowFixture(t)
 	c, rec := newKeepaliveForwardContext()
 	c.Request = seeded.Request
-	// Last group has no cutover; only the global silence deadline remains.
-	state.mu.Lock()
-	state.window.groupDeadline = time.Time{}
-	state.mu.Unlock()
 	pr, pw := io.Pipe()
 	defer pw.Close()
 	resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: pr}
@@ -198,9 +235,13 @@ func TestGroupFailoverKeepaliveFrameAcrossWindowExpiry(t *testing.T) {
 	}()
 	_, err := io.WriteString(pw, "event: keepalive\n"+upstreamKeepaliveData+"\n")
 	require.NoError(t, err)
-	// Deliver the rest of the same event after silence expires. Its prefix and
-	// suffix must remain suppressed as one frame; the next frame must be intact.
+	// Let the rest of the same event arrive after a pause. Its prefix and suffix
+	// stay suppressed as one frame; the next frame must be intact.
 	time.Sleep(210 * time.Millisecond)
+	// Semantic output on the stream ends replay eligibility, so the frames
+	// that follow are forwarded whole instead of suppressed.
+	state.observeProgress(nil, true)
+	require.False(t, state.SuppressHeartbeat())
 	_, err = io.WriteString(pw, "\n"+upstreamKeepaliveEvent+"event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}\n\n")
 	require.NoError(t, err)
 	_ = pw.Close()
@@ -216,41 +257,27 @@ func TestGroupFailoverKeepaliveFrameAcrossWindowExpiry(t *testing.T) {
 	require.Contains(t, body, `"delta":"ok"`)
 }
 
-func TestGroupFailoverNonStreamingHasNoResponseWindow(t *testing.T) {
-	state := NewAPIKeyGroupFailover()
-	id := int64(1)
-	key := &APIKey{ID: 7, UserID: 8, User: &User{ID: 8}, GroupID: &id, GroupIDs: []int64{1, 2}, Group: &Group{ID: 1, Platform: PlatformOpenAI}}
-	require.True(t, state.Activate(key, []byte(`{"model":"fixture","input":"hello","stream":false}`), true))
-	state.Select(key)
-	ctx := WithAPIKeyGroupFailover(context.Background(), state)
-	state.StartResponseWindow(ctx, time.Second)
-	req := httptest.NewRequest(http.MethodPost, "https://example.test/v1/responses", nil).WithContext(ctx)
-	_, guard := guardGroupFailoverAttempt(req)
-	require.Nil(t, guard, "buffered unary output cannot safely use the streaming cutoff")
-	require.False(t, state.SuppressHeartbeat())
-}
-
-func TestGroupFailoverExpiredGroupNeverSubmits(t *testing.T) {
-	state, c := failoverWindowFixture(t, time.Minute)
-	state.mu.Lock()
-	state.window.groupDeadline = time.Now().Add(-time.Second)
-	state.mu.Unlock()
+// A parent that already left forbids any new upstream submission; nothing is
+// sent and no timeout is billed.
+func TestGroupFailoverCanceledParentNeverSubmits(t *testing.T) {
+	state, c, cancel := failoverWindowFixture(t)
+	cancel()
 	transport := &recordingOKUpstream{}
 	svc := &OpenAIGatewayService{httpUpstream: transport}
 	req := httptest.NewRequest(http.MethodPost, "https://example.test/v1/responses", nil).WithContext(c.Request.Context())
 	account := &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey}
 	resp, err := svc.doOpenAIProxyAttempt(req, account, runtimeProxyEgress{proxyID: 0})
 	require.Nil(t, resp)
-	var timeout *apiKeyGroupAttemptTimeout
-	require.ErrorAs(t, err, &timeout)
-	require.False(t, timeout.submitted)
-	require.Zero(t, transport.calls, "an elapsed group budget cannot submit another POST")
+	require.ErrorIs(t, err, context.Canceled)
+	require.Zero(t, transport.calls, "a departed client cannot cause another POST")
+	require.False(t, state.ForwardFailure(c.Request.Context()))
 }
 
 func TestGroupFailoverProgressiveUsageBypassesTransportReadAhead(t *testing.T) {
 	for _, passthrough := range []bool{false, true} {
 		t.Run(map[bool]string{false: "native", true: "passthrough"}[passthrough], func(t *testing.T) {
-			_, c := failoverWindowFixture(t, time.Second)
+			state, c, cancel := failoverWindowFixture(t)
+			defer cancel()
 			account := relayTestAccount(1, "https://example.test")
 			settings := DefaultRequestFailoverSettings()
 			settings.Enabled = true
@@ -301,9 +328,10 @@ func TestGroupFailoverProgressiveUsageBypassesTransportReadAhead(t *testing.T) {
 			require.NoError(t, err)
 			select {
 			case <-req.Context().Done():
-				t.Fatal("progressive usage must disarm the group timer")
+				t.Fatal("progressive usage must keep the attempt alive")
 			case <-time.After(650 * time.Millisecond):
 			}
+			require.False(t, state.HasAlternative(), "observed progressive usage ends replay eligibility")
 			_, err = io.WriteString(writer, "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_usage\",\"status\":\"completed\",\"output\":[],\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}\n\n")
 			require.NoError(t, err)
 			_ = writer.Close()

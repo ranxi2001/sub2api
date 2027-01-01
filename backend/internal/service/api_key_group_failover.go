@@ -14,12 +14,9 @@ import (
 
 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/tidwall/gjson"
 	"go.uber.org/zap"
 )
-
-// Bound replay by bytes, not tokens. A million tokens can span many MiB.
-// This never raises an endpoint's configured request size or memory budget.
-const APIKeyGroupFailoverBodyLimit = 32 << 20
 
 type apiKeyGroupFailoverContextKey struct{}
 
@@ -40,8 +37,9 @@ type APIKeyGroupFailover struct {
 	userRPMCounted               bool
 	upstreamObserved             bool
 	headerTimeoutRetries         int
+	firstOutputTimeouts          int // site silence switches, not billable header retries
 	affinity                     *groupFailoverAffinity
-	window                       *apiKeyGroupResponseWindow
+	streaming                    bool
 	parent                       context.Context
 	httpBudget                   *openAIHTTPBudget
 }
@@ -88,7 +86,9 @@ func (s *APIKeyGroupFailover) ActivateForPath(ctx context.Context, key *APIKey, 
 		return false
 	}
 	if s.body == nil {
-		if len(body) == 0 || len(body) > APIKeyGroupFailoverBodyLimit || ctx.Err() != nil {
+		// Ingress already enforces the route's size limit. Replay shares its
+		// memory budget instead of imposing a second byte limit.
+		if len(body) == 0 || ctx.Err() != nil {
 			return false
 		}
 		// A Gin attempt releases its own ingress reservation on return. Charge
@@ -106,6 +106,7 @@ func (s *APIKeyGroupFailover) ActivateForPath(ctx context.Context, key *APIKey, 
 			return false
 		}
 		pkghttputil.ReleaseRequestBodyMemory(memory, 3*n)
+		s.streaming = gjson.GetBytes(body, "stream").Bool()
 		s.body, s.releaseBody = bytes.Clone(body), release
 		s.keyID, s.userID, s.path = key.ID, key.UserID, path
 		s.configured = make(map[int64]bool, len(ids))
@@ -183,8 +184,12 @@ func (s *APIKeyGroupFailover) HasAlternative() bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.replayableLocked() && s.hasAlternativeLocked()
+}
+
+func (s *APIKeyGroupFailover) replayableLocked() bool {
 	return s.active && !s.closed && !s.output && !s.progress && s.groupID != 0 && !s.visited[s.groupID] &&
-		s.hasAlternativeLocked() && (s.window == nil || s.windowOpenLocked())
+		(s.parent == nil || s.parent.Err() == nil)
 }
 
 func (s *APIKeyGroupFailover) hasAlternativeLocked() bool {
@@ -213,7 +218,6 @@ func (s *APIKeyGroupFailover) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true
-	s.window.close()
 	if s.releaseBody != nil {
 		s.releaseBody()
 		s.body, s.releaseBody = nil, nil
@@ -228,13 +232,23 @@ func (s *APIKeyGroupFailover) OutputStarted() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.output = true
-	s.window.close()
 }
 
 // CapacityMiss certifies a real local account-selection capacity failure.
 // Forward errors use ForwardFailure after policy/accounting checks instead.
 func (s *APIKeyGroupFailover) CapacityMiss(ctx context.Context) bool {
 	return s.certifyFailure(ctx, false)
+}
+
+// CanRetryForward checks this attempt without consuming the group. The account
+// scheduler must be allowed to choose a different account in this group first.
+func (s *APIKeyGroupFailover) CanRetryForward() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.upstreamObserved && s.replayableLocked() && s.hasAlternativeLocked()
 }
 
 // ForwardFailure requires fresh transport evidence. It is NOT proof that the
@@ -269,12 +283,11 @@ func (s *APIKeyGroupFailover) observeUpstreamResult(ctx context.Context, resp *h
 	var timeout net.Error
 	var phase *openAIHTTPPhaseTimeout
 	var silent *firstOutputTimeoutError
-	var groupTimeout *apiKeyGroupAttemptTimeout
 	if err != nil && (errors.As(context.Cause(ctx), &phase) || errors.Is(context.Cause(ctx), context.DeadlineExceeded)) {
 		observed = true
 	}
 	if err != nil && !errors.Is(err, context.Canceled) {
-		observed = observed || errors.As(err, &opErr) || errors.As(err, &dnsErr) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, context.DeadlineExceeded) || errors.As(err, &phase) || errors.As(err, &silent) || errors.As(err, &groupTimeout) || (errors.As(err, &timeout) && timeout.Timeout())
+		observed = observed || errors.As(err, &opErr) || errors.As(err, &dnsErr) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, context.DeadlineExceeded) || errors.As(err, &phase) || errors.As(err, &silent) || (errors.As(err, &timeout) && timeout.Timeout())
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -304,14 +317,18 @@ func (s *APIKeyGroupFailover) certifyFailure(ctx context.Context, forward bool) 
 	if s == nil || ctx.Err() != nil || InflightReservationFromContext(ctx).Uncertain() || TeamRequestFromContext(ctx).Uncertain() || OpenAIAgentRecoveryNoReplay(ctx) {
 		return false
 	}
+	// Read before locking the group. Account scheduling has its own mutex.
+	timeouts := RequestFailoverFromContext(ctx).firstOutputTimeoutCount()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.active || s.closed || s.output || s.progress || s.groupID == 0 || s.visited[s.groupID] || (s.window != nil && !s.windowOpenLocked()) {
+	if !s.replayableLocked() {
 		return false
 	}
 	if (forward && !s.upstreamObserved) || (!forward && s.upstreamAttempted) {
 		return false
 	}
+	// A capacity-only attempt may have no account loop at all.
+	s.firstOutputTimeouts = max(s.firstOutputTimeouts, timeouts)
 	s.visited[s.groupID] = true
 	s.miss = true
 	return true
@@ -333,7 +350,7 @@ func (s *APIKeyGroupFailover) Next(ctx context.Context) []byte {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.miss || s.closed || s.output || s.progress || s.lastGroup || len(s.visited) >= len(s.configured) || (s.window != nil && !s.windowOpenLocked()) {
+	if !s.miss || s.closed || s.output || s.progress || s.lastGroup || len(s.visited) >= len(s.configured) || (s.parent != nil && s.parent.Err() != nil) {
 		return nil
 	}
 	s.miss, s.active, s.groupID = false, false, 0
@@ -415,6 +432,20 @@ func SafeGroupFailoverHeaders(h http.Header, forwardTimeoutHeaders ...bool) bool
 	return h.Get("Content-Encoding") == ""
 }
 
+// SafeResponsesBody reuses the validated ingress copy unless the handler has
+// rebuilt the request. Charge another decode only for a changed body.
+func (s *APIKeyGroupFailover) SafeResponsesBody(ctx context.Context, body []byte) bool {
+	s.mu.Lock()
+	unchanged := bytes.Equal(s.body, body)
+	s.mu.Unlock()
+	if unchanged {
+		return true
+	}
+	memory, release := pkghttputil.WithRequestBodyMemoryScope(ctx)
+	defer release()
+	return ctx.Err() == nil && pkghttputil.ReserveRequestBodyMemory(memory, 3*int64(len(body))) == nil && SafeGroupFailoverBody(body)
+}
+
 func SafeGroupFailoverBody(body []byte) bool {
 	return safeGroupFailoverBody(body, "/v1/responses")
 }
@@ -424,14 +455,11 @@ func safeGroupFailoverBody(body []byte, path string) bool {
 	if !chat && path != "/v1/responses" && path != "/responses" && path != "/backend-api/codex/responses" {
 		return false
 	}
-	if len(body) == 0 || len(body) > APIKeyGroupFailoverBodyLimit {
-		return false
-	}
 	// Reject duplicates recursively; map decoding alone disagrees with gjson's
 	// first-value semantics and could hide an owner-bound field.
 	d := json.NewDecoder(bytes.NewReader(body))
 	d.UseNumber()
-	budget := 1 << 16 // bound decoded objects/arrays as well as wire bytes
+	budget := 1 << 16 // bound JSON complexity independently of request size
 	v, ok := uniqueJSONValue(d, 0, &budget)
 	if !ok {
 		return false
