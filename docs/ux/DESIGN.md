@@ -4,7 +4,7 @@
 
 | 用户发生了什么 | 严重度 | 修复 | 状态 |
 | --- | --- | --- | --- |
-| Channels、Groups 和 Accounts 的筛选链接不一定能完整恢复 | 3 | 保存搜索、筛选、排序、页码和列设置到 URL | Channels、Groups 已完成，Accounts 待审计 |
+| Channels、Groups 和 Accounts 的筛选链接不一定能完整恢复 | 3 | 保存搜索、筛选、排序、页码和列设置到 URL | Channels、Groups、Accounts 已完成 |
 | 复杂编辑保存失败或直接关闭时，用户需要自己判断草稿是否还在 | 3 | 保留 draft，按字段显示错误，提供 Retry 和 Discard 确认 | Channels、Groups 已完成通用草稿保护 |
 | 修改优先级前不容易知道会影响多少账号或组 | 3 | 提交前显示影响数量，支持 Escape 取消和 Undo | pending |
 | 长请求只显示普通 loading，无法区分慢、失败和未知结果 | 3 | 使用 Loading、Slow、Success、Refused、No answer、Retry | pending |
@@ -39,6 +39,7 @@
 - 账号列表失败时保留页面骨架，不把错误变成空白表格。
 - 错误条显示可执行的 Retry，重试成功后自动清除错误状态并恢复列表。
 - 初始加载失败由页面处理，不产生未捕获的异步错误。
+- 搜索、筛选、分页和排序写入 URL，返回或复制链接后会恢复列表条件。
 
 ## Design Tokens
 
