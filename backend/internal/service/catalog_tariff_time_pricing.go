@@ -12,7 +12,7 @@ func validateCatalogTariffTimePricing(tariff *CatalogTariff) error {
 		return nil
 	}
 	if err := validateChannelTimePricing(tariff.TimePricing); err != nil {
-		return fmt.Errorf("Invalid time pricing: %w", err)
+		return fmt.Errorf("invalid time pricing: %w", err)
 	}
 	return nil
 }
