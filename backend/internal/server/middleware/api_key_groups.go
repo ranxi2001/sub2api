@@ -214,7 +214,7 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 				}
 			}
 		}
-		if !failover.Activate(key, body, eligible) && failover.Retrying() {
+		if !failover.ActivateForPath(c.Request.Context(), key, body, eligible, path) && failover.Retrying() {
 			AbortWithError(c, http.StatusServiceUnavailable, "NO_ELIGIBLE_API_KEY_GROUP", "No selected group is currently available for this request")
 			return nil, service.ErrGroupNotAllowed
 		}

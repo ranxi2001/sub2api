@@ -1008,6 +1008,7 @@ func (s *OpenAIGatewayService) readOpenAICompatBufferedTerminalWithImages(
 	account *Account,
 	logPrefix string,
 	requestID string,
+	observe ...func(string),
 ) (*apicompat.ResponsesResponse, OpenAIUsage, *apicompat.BufferedResponseAccumulator, openAICompatPriorModelAudit, string, []byte, *openAIImageOutputCounter, error) {
 	acc := apicompat.NewBufferedResponseAccumulator()
 	acc.XAIServerSideSearch = account != nil && account.IsGrok()
@@ -1018,9 +1019,6 @@ func (s *OpenAIGatewayService) readOpenAICompatBufferedTerminalWithImages(
 		return nil, usage, acc, openAICompatPriorModelAudit{}, "", nil, imageCounter, errors.New("upstream response body is nil")
 	}
 	prior := newOpenAICompatPriorModelAudit(account)
-	recordPrior := func(event *apicompat.ResponsesStreamEvent) {
-		prior.record(event)
-	}
 
 	scanner := s.newUpstreamSSEScanner(resp.Body)
 
@@ -1086,12 +1084,24 @@ func (s *OpenAIGatewayService) readOpenAICompatBufferedTerminalWithImages(
 	defer close(done)
 
 	var parser openAICompatSSEFrameParser
+	// Chat's group replay guard needs the original frame, including progressive
+	// usage and buffered output not represented in the converted terminal DTO.
+	if len(observe) > 0 {
+		defer func() {
+			if frame, ok := parser.Finish(); ok {
+				observe[0](openAICompatPayloadWithEventType(frame.Data, frame.EventType))
+			}
+		}()
+	}
 	for {
 		select {
 		case ev, ok := <-events:
 			if !ok {
 				if frame, ok := parser.Finish(); ok {
 					payload := openAICompatPayloadWithEventType(frame.Data, frame.EventType)
+					if len(observe) > 0 {
+						observe[0](payload)
+					}
 					if o := upstreamResponseModelObserverFromContext(c); o != nil && o.search != nil {
 						o.search.observeOpenAI([]byte(payload), gjson.Get(payload, "type").Str)
 					}
@@ -1102,7 +1112,7 @@ func (s *OpenAIGatewayService) readOpenAICompatBufferedTerminalWithImages(
 					if err := json.Unmarshal([]byte(payload), &event); err == nil {
 						s.parseSSEUsageBytesWithType([]byte(payload), event.Type, &usage)
 						acc.ProcessEvent(&event)
-						recordPrior(&event)
+						prior.record(&event)
 						if response := openAICompatTerminalResponse(&event, []byte(payload)); isOpenAICompatResponsesTerminalEvent(event.Type) && response != nil {
 							if event.Usage != nil {
 								usage = copyOpenAIUsageFromResponsesUsage(event.Usage, usage)
@@ -1139,6 +1149,9 @@ func (s *OpenAIGatewayService) readOpenAICompatBufferedTerminalWithImages(
 				continue
 			}
 			payload := openAICompatPayloadWithEventType(frame.Data, frame.EventType)
+			if len(observe) > 0 {
+				observe[0](payload)
+			}
 			if o := upstreamResponseModelObserverFromContext(c); o != nil && o.search != nil {
 				o.search.observeOpenAI([]byte(payload), gjson.Get(payload, "type").Str)
 			}
@@ -1157,7 +1170,7 @@ func (s *OpenAIGatewayService) readOpenAICompatBufferedTerminalWithImages(
 			s.parseSSEUsageBytesWithType([]byte(payload), event.Type, &usage)
 
 			acc.ProcessEvent(&event)
-			recordPrior(&event)
+			prior.record(&event)
 
 			if response := openAICompatTerminalResponse(&event, []byte(payload)); isOpenAICompatResponsesTerminalEvent(event.Type) && response != nil {
 				if event.Usage != nil {

@@ -1804,15 +1804,11 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 
 		// Handle error response
 		if resp.StatusCode >= 400 {
-			respBody, errorBodyComplete := s.readUpstreamErrorBodyWithIntegrity(resp)
-			respBody = guardIncompleteWallet403(account, resp.StatusCode, respBody, errorBodyComplete)
-			var readErr error
-			if !errorBodyComplete {
-				readErr = io.ErrUnexpectedEOF
+			respBody, errorBodyComplete := s.peekResponsesRejection(resp, account)
+			if metered, terminal := groupFailoverHTTPError(c, account, resp, respBody, errorBodyComplete); terminal {
+				_, failure := s.handleErrorResponse(ctx, resp, c, account, body, resolveOpenAIErrorSchedulingModel(billingModel, upstreamModel))
+				return metered.httpResult(c, resp, body, reqStream, originalModel, upstreamModel, billingModel, startTime), failure
 			}
-			_ = resp.Body.Close()
-			resp.Body = io.NopCloser(bytes.NewReader(respBody))
-
 			upstreamMsg := strings.TrimSpace(extractUpstreamErrorMessage(respBody))
 			upstreamMsg = sanitizeUpstreamErrorMessage(upstreamMsg)
 			upstreamCode := extractUpstreamErrorCode(respBody)
@@ -1828,7 +1824,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			resp.Body = io.NopCloser(bytes.NewReader(respBody))
 			if filteredHost != "" && resp.StatusCode == http.StatusBadRequest && s.requestFilteredSignal(c, respBody) {
 				failure := requestFilteredFailure()
-				if readErr != nil || imageIntent || !OpenAIRequestFilteredReplaySafe(c, body) {
+				if !errorBodyComplete || imageIntent || !OpenAIRequestFilteredReplaySafe(c, body) {
 					failure.NextAccountAction = NextAccountStop
 				}
 				logger.WriteSinkEvent("info", requestFilteredAuditComponent, "rejected", nil)
@@ -2024,6 +2020,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 						Usage: *streamResult.usage, Model: originalModel, BillingModel: billingModel,
 						UpstreamModel: upstreamModel, Stream: true, Duration: time.Since(startTime),
 						FirstTokenMs: streamResult.firstTokenMs, ClientDisconnect: streamResult.clientDisconnect,
+						ObservedUsageOnError: true, SLAExcluded: true,
 						UpstreamHeaders: resp.Header, ImageCount: streamResult.imageCount,
 						ImageOutputSizes: streamResult.imageOutputSizes, ReasoningEffort: reasoningEffort,
 						UpstreamResponseModel:         observedUpstreamResponseModel(c),
@@ -2130,7 +2127,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				var recoveryErr *OpenAIAgentRecoveryError
 				clientDisconnected = !errors.As(err, &recoveryErr)
 			} else if err != nil {
-				if metered, ok := err.(*openAIBufferedAudioFailure); ok {
+				if metered, ok := err.(*openAIMeteredFailure); ok {
 					return metered.result(c, resp, originalModel, upstreamModel, billingModel, serviceTier, reasoningEffort, startTime), err
 				}
 				if signal, ok := asOpenAICompactFallbackSignal(err); ok {

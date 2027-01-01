@@ -17,13 +17,16 @@ func canOpenAIGroupForwardFailover(c *gin.Context, result *service.OpenAIForward
 	if result != nil || c.Request.Context().Err() != nil || service.IsTerminalOpenAIHTTPPhaseError(err) || (err == nil && !w.held) || service.InflightReservationFromContext(c.Request.Context()).Uncertain() || service.TeamRequestFromContext(c.Request.Context()).Uncertain() {
 		return false
 	}
-	if service.IsUpstreamModerationDenied(err) || service.GetOpsCyberPolicy(c) != nil || service.GetOpsOpenAISafety(c) != nil || service.HasOpsClientBusinessLimited(c) || service.IsReasoningEffortPolicyDenied(err) || service.IsOpenAIRPMError(err) || errors.Is(err, service.ErrCodexTicketResponseRejected) || service.IsOpenAITurnAdmissionError(err) || service.OpenAIAgentRecoveryNoReplay(c.Request.Context()) {
+	if service.IsOpsRequestScopedError(c) || service.IsUpstreamModerationDenied(err) || service.GetOpsCyberPolicy(c) != nil || service.GetOpsOpenAISafety(c) != nil || service.HasOpsClientBusinessLimited(c) || service.IsReasoningEffortPolicyDenied(err) || service.IsOpenAIRPMError(err) || errors.Is(err, service.ErrCodexTicketResponseRejected) || service.IsOpenAITurnAdmissionError(err) || service.OpenAIAgentRecoveryNoReplay(c.Request.Context()) {
 		return false
 	}
 	var recovery *service.OpenAIAgentRecoveryError
 	var blocked *service.OpenAIFastBlockedError
 	var failover *service.UpstreamFailoverError
-	return !errors.As(err, &recovery) && !errors.As(err, &blocked) && (!errors.As(err, &failover) || !failover.SameAccountRetryOnly())
+	if errors.As(err, &failover) && (!failover.ShouldRetryNextAccount() || failover.Reason == service.OpenAIRequestFilteredReason || failover.SameAccountRetryOnly()) {
+		return false
+	}
+	return !errors.As(err, &recovery) && !errors.As(err, &blocked)
 }
 
 // Hold only bounded terminal errors produced inside Forward, until its result

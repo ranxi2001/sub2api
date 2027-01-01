@@ -51,6 +51,78 @@ func TestGroupFailoverHTTPBudgetsSurviveFreshGin(t *testing.T) {
 	}
 }
 
+func TestGroupFailoverProbeSkipsModelCooldown(t *testing.T) {
+	base, group := issue1081RoutingContext(t, true, []int64{1})
+	account := issue1081RoutingAccount(10, 1, 1)
+	cfg := &config.Config{RunMode: config.RunModeSimple}
+	openai := &OpenAIGatewayService{cfg: cfg}
+	router := GatewayGroupRouter{GatewayService: &GatewayService{accountRepo: newGroupAwareMockRepo([]Account{account}), cfg: cfg}, OpenAI: openai}
+	transient := openai.getOpenAIAccountModelTransientState()
+	model := openAIAccountModelTransientModel(canonicalOpenAIAccountSchedulingModel(&account, issue1081RoutingModel))
+	transient.recordFailure(account.ID, model, time.Now())
+	transient.recordFailure(account.ID, model, time.Now())
+	state := NewAPIKeyGroupFailover()
+	key := &APIKey{ID: 1, UserID: 8, User: &User{ID: 8}, GroupIDs: []int64{1, 2}, GroupID: &group.ID, Group: group}
+	require.True(t, state.Activate(key, []byte(`{"model":"fixture","input":"ok"}`), true))
+	ctx := WithAPIKeyGroupFailover(base, state)
+	probe, err := router.ProbeAPIKeyGroup(ctx, group, issue1081RoutingModel, "token")
+	require.NoError(t, err)
+	require.False(t, probe.Available)
+	probe, err = router.ProbeAPIKeyGroup(base, group, issue1081RoutingModel, "token")
+	require.NoError(t, err)
+	require.True(t, probe.Available, "disabled must not apply the new probe")
+	const public = "fixture-public-alias"
+	openai.channelService = newTestChannelService(makeStandardRepo(Channel{
+		ID: 3, Status: StatusActive, GroupIDs: []int64{group.ID},
+		ModelMapping: map[string]map[string]string{PlatformOpenAI: {public: issue1081RoutingModel}},
+	}, map[int64]string{group.ID: PlatformOpenAI}))
+	probe, err = router.ProbeAPIKeyGroup(ctx, group, public, "token")
+	require.NoError(t, err)
+	require.False(t, probe.Available, "public alias must not escape the mapped model's cooldown")
+	transient.recordSuccess(account.ID, model)
+	for _, name := range []string{issue1081RoutingModel, public} {
+		probe, err = router.ProbeAPIKeyGroup(ctx, group, name, "token")
+		require.NoError(t, err)
+		require.True(t, probe.Available, "probe and final selection must use the same model: %s", name)
+	}
+}
+
+func TestGroupFailoverShortTailStillSwitchesOnErrors(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		state := NewAPIKeyGroupFailover()
+		defer state.Close()
+		ctx := WithAPIKeyGroupFailover(context.Background(), state)
+		body := []byte(`{"model":"fixture","input":"hello","stream":true}`)
+		key := &APIKey{ID: 7, UserID: 8, User: &User{ID: 8}, GroupIDs: []int64{1, 2, 3, 4, 5}}
+		deadline := time.Now().Add(APIKeyGroupFailoverResponseWindow)
+		for i, id := range key.GroupIDs {
+			key.GroupID, key.Group = &id, &Group{ID: id, Platform: PlatformOpenAI}
+			require.True(t, state.Activate(key, body, true))
+			state.Select(key)
+			state.StartResponseWindow(ctx, APIKeyGroupFailoverResponseWindow)
+			require.Equal(t, deadline, state.window.deadline)
+			cutover, ok := state.GroupQueueDeadline()
+			if i < 2 {
+				require.True(t, ok)
+				require.GreaterOrEqual(t, time.Until(cutover), 5*time.Second)
+				time.Sleep(time.Until(cutover))
+				require.True(t, state.GroupRetryDue())
+				state.observeUpstreamResult(ctx, nil, &apiKeyGroupAttemptTimeout{submitted: true})
+			} else {
+				require.False(t, ok, "short tail must not create more timed cutovers")
+				require.True(t, state.SuppressHeartbeat())
+				state.observeUpstreamResult(ctx, &http.Response{StatusCode: 502}, nil)
+			}
+			require.True(t, state.ForwardFailure(ctx))
+			if i < len(key.GroupIDs)-1 {
+				require.Equal(t, body, state.Next(ctx))
+			} else {
+				require.Nil(t, state.Next(ctx))
+			}
+		}
+	})
+}
+
 func TestGroupFailoverWindowSurvivesAttemptOwnerCleanup(t *testing.T) {
 	state, c := failoverWindowFixture(t, time.Minute)
 	ctx, cancel := context.WithCancel(c.Request.Context())

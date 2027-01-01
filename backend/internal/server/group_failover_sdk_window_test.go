@@ -85,7 +85,7 @@ func TestGroupFailoverPythonSDKLiveHTTP(t *testing.T) {
 			defer stopAll()
 			entered := make(chan int64, 16)
 			var aCalls, bCalls atomic.Int32
-			aCanceled := make(chan struct{}, 1)
+			aCanceled, bStarted := make(chan time.Time, 1), make(chan time.Time, 1)
 			finishB := make(chan struct{})
 			releaseB := sync.OnceFunc(func() { close(finishB) })
 			defer releaseB()
@@ -143,14 +143,16 @@ func TestGroupFailoverPythonSDKLiveHTTP(t *testing.T) {
 					select {
 					case <-r.Context().Done():
 						select {
-						case aCanceled <- struct{}{}:
+						case aCanceled <- time.Now():
 						default:
 						}
 					case <-stop:
 					}
 					return
 				}
-				bCalls.Add(1)
+				if bCalls.Add(1) == 1 {
+					bStarted <- time.Now()
+				}
 				w.Header().Set("Content-Type", "text/event-stream")
 				if tc.phase == "shared_budget" {
 					w.(http.Flusher).Flush()
@@ -263,7 +265,12 @@ func TestGroupFailoverPythonSDKLiveHTTP(t *testing.T) {
 			})
 			srv := ProvideHTTPServer(cfg, router, NewLifecycle())
 			finished := make(chan struct{})
-			ingress := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { defer close(finished); srv.Handler.ServeHTTP(w, r) }))
+			admitted := make(chan time.Time, 1)
+			ingress := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				defer close(finished)
+				admitted <- time.Now()
+				srv.Handler.ServeHTTP(w, r)
+			}))
 			t.Cleanup(ingress.Close)
 			ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 			defer cancel()
@@ -328,8 +335,12 @@ func TestGroupFailoverPythonSDKLiveHTTP(t *testing.T) {
 			}
 			if tc.phase == "header" || tc.phase == "body" {
 				select {
-				case <-aCanceled:
-					require.Less(t, time.Since(started), window+time.Second, "A must be canceled before the global window is exhausted")
+				case canceled := <-aCanceled:
+					// Measure the gateway, not interpreter startup or SDK teardown.
+					started = <-admitted
+					elapsed := canceled.Sub(started)
+					t.Logf("A canceled %v after HTTP ingress", elapsed)
+					require.Less(t, elapsed, window, "A must be canceled before the global window is exhausted")
 				case <-time.After(time.Second):
 					t.Fatal("A was not canceled before cleanup")
 				}
@@ -360,7 +371,11 @@ func TestGroupFailoverPythonSDKLiveHTTP(t *testing.T) {
 					require.NotContains(t, prefix.String(), "response.completed")
 					if tc.wantB {
 						require.NotContains(t, prefix.String(), ": keepalive")
-						require.Less(t, time.Since(started), window+time.Second, "B must start within the shared window")
+						if tc.realSDK { // CombinedOutput also waits for the Python process to exit.
+							require.Less(t, (<-bStarted).Sub(started), window, "B must start within the shared window")
+						} else {
+							require.Less(t, time.Since(started), window+time.Second, "B must start within the shared window")
+						}
 					}
 					releaseB()
 				}

@@ -125,7 +125,7 @@ func openAIUpstreamResetRetryAllowed(
 		return false
 	}
 	if clientCtx != nil {
-		if clientCtx.Err() != nil {
+		if clientCtx.Err() != nil || APIKeyGroupFailoverFromContext(clientCtx).HasAlternative() {
 			return false
 		}
 	}

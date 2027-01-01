@@ -19,8 +19,8 @@ const APIKeyGroupFailoverResponseWindow = 30 * time.Second
 
 type apiKeyGroupResponseWindow struct {
 	deadline, groupDeadline time.Time
+	minSlice                time.Duration
 	group                   int64
-	progress                bool
 	parent                  context.Context
 	stop                    chan struct{}
 	once                    sync.Once
@@ -63,22 +63,28 @@ func (s *APIKeyGroupFailover) StartResponseWindow(ctx context.Context, limit tim
 		if parentDeadline, ok := parent.Deadline(); ok && parentDeadline.Before(deadline) {
 			deadline = parentDeadline
 		}
-		s.window = &apiKeyGroupResponseWindow{deadline: deadline, parent: parent, stop: make(chan struct{})}
+		s.window = &apiKeyGroupResponseWindow{deadline: deadline, minSlice: limit / 6, parent: parent, stop: make(chan struct{})}
 	}
 	w := s.window
 	if w.group == s.groupID {
 		return
 	}
 	w.group = s.groupID
-	remaining := s.maxAttempts - len(s.visited)
 	w.groupDeadline = time.Time{}
-	if remaining > 1 {
-		w.groupDeadline = time.Now().Add(time.Until(w.deadline) / time.Duration(remaining))
+	if s.hasAlternativeLocked() {
+		// Split silence only when both groups get a meaningful slice (5 s
+		// each in the usual 30 s window). Never synthesize a succession of
+		// sub-second, potentially billable timeouts. Explicit failures can
+		// still switch groups until the shared deadline, without a count cap.
+		now := time.Now()
+		if slice := w.deadline.Sub(now) / 2; slice >= w.minSlice && slice > 0 {
+			w.groupDeadline = now.Add(slice)
+		}
 	}
 }
 
 func (s *APIKeyGroupFailover) windowOpenLocked() bool {
-	return s.active && !s.closed && !s.output && s.window != nil && !s.window.progress && s.window.parent.Err() == nil && time.Now().Before(s.window.deadline)
+	return s.active && !s.closed && !s.output && s.window != nil && !s.progress && s.window.parent.Err() == nil && time.Now().Before(s.window.deadline)
 }
 
 // SuppressHeartbeat is checked at the emission site, before headers, stream
@@ -133,10 +139,10 @@ func (s *APIKeyGroupFailover) observeProgress(usage *OpenAIUsage, semantic bool)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.window != nil {
-		s.window.progress = true
-		s.window.close()
-	}
+	// Buffered requests have no stream window. They still must not replay
+	// partial results, but successful responses may publish affinity.
+	s.progress = true
+	s.window.close()
 }
 
 // GroupQueueDeadline limits account-capacity waits before any upstream send.
@@ -208,7 +214,7 @@ func guardGroupFailoverAttempt(req *http.Request) (*http.Request, *apiKeyGroupAt
 		case <-ctx.Done():
 		case <-w.parent.Done():
 			s.mu.Lock()
-			if !s.closed && !s.output && !w.progress {
+			if !s.closed && !s.output && !s.progress {
 				g.cancel(context.Cause(w.parent))
 			}
 			s.mu.Unlock()

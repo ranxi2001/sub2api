@@ -9,12 +9,16 @@ import (
 	"testing"
 	"time"
 
+	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/stretchr/testify/require"
 )
 
 func TestGroupFailoverBodyEligibility(t *testing.T) {
 	for _, body := range []string{
 		`{"model":"fixture","input":"hello"}`,
+		`{"model":"fixture","input":"hi","prompt_cache_key":"session"}`,
+		`{"model":"fixture","input":"hi","tools":[]}`,
+		`{"model":"fixture","input":"hi","tools":[{"type":"function","name":"local","parameters":{"type":"object"}}],"tool_choice":"auto","parallel_tool_calls":true,"text":{"format":{"type":"text"},"verbosity":"low"}}`,
 		`{"model":"fixture","input":[{"role":"user","content":[{"type":"input_text","text":"hi"}]}],"stream":true,"store":false,"reasoning":{"effort":"low"}}`,
 	} {
 		require.True(t, SafeGroupFailoverBody([]byte(body)), body)
@@ -23,8 +27,9 @@ func TestGroupFailoverBodyEligibility(t *testing.T) {
 		`{}`, `null`, `[]`, `{"model":"fixture","input":"hi"} {}`,
 		`{"model":"fixture","input":"hi","previous_response_id":"resp_a"}`,
 		`{"model":"fixture","input":"hi","conversation":"c"}`,
-		`{"model":"fixture","input":"hi","prompt_cache_key":"session"}`,
-		`{"model":"fixture","input":"hi","tools":[]}`,
+		`{"model":"fixture","input":"hi","tools":[{"type":"web_search"}]}`,
+		`{"model":"fixture","input":"hi","tools":[{"type":"function","name":"x","type":"web_search"}]}`,
+		`{"model":"fixture","input":[{"type":"function_call_output","call_id":"a","output":"ok"}]}`,
 		`{"model":"fixture","input":"hi","store":true}`,
 		`{"model":"fixture","input":"hi","background":true}`,
 		`{"model":"fixture","input":"hi","unknown":false}`,
@@ -41,6 +46,38 @@ func TestGroupFailoverBodyEligibility(t *testing.T) {
 	}
 }
 
+func TestGroupFailoverReplayMemoryLifetime(t *testing.T) {
+	const path = "/v1/responses"
+	id := int64(1)
+	key := &APIKey{ID: 7, UserID: 8, User: &User{ID: 8}, GroupID: &id, GroupIDs: []int64{1, 2}, Group: &Group{ID: 1, Platform: PlatformOpenAI}}
+	body := []byte(`{"model":"fixture","input":"hello"}`)
+	n := int64(len(body))
+	budget := pkghttputil.NewBodyMemoryBudget(4 * n)
+	ctx, endAttempt := pkghttputil.WithRequestBodyMemoryBudget(context.Background(), budget)
+	defer endAttempt()
+	state := NewAPIKeyGroupFailover()
+	defer state.Close()
+	require.NoError(t, pkghttputil.ReserveRequestBodyMemory(ctx, 1))
+	require.False(t, state.ActivateForPath(ctx, key, body, true, path), "no headroom for replay: keep ordinary routing")
+	pkghttputil.ReleaseRequestBodyMemory(ctx, 1)
+	require.True(t, state.ActivateForPath(ctx, key, body, true, path))
+	state.Select(key)
+	body[0] = '!'
+	require.True(t, state.CapacityMiss(ctx))
+	endAttempt()
+	other, release := pkghttputil.WithRequestBodyMemoryBudget(context.Background(), budget)
+	defer release()
+	require.NoError(t, pkghttputil.ReserveRequestBodyMemory(other, 3*n))
+	require.ErrorIs(t, pkghttputil.ReserveRequestBodyMemory(other, 1), pkghttputil.ErrRequestBodyMemoryBudget)
+	retry := state.Next(other)
+	require.Equal(t, byte('{'), retry[0])
+	require.True(t, state.ActivateForPath(other, key, retry, true, path), "reuse the one retained copy")
+	state.Close()
+	state.Close()
+	require.NoError(t, pkghttputil.ReserveRequestBodyMemory(other, n))
+	require.ErrorIs(t, pkghttputil.ReserveRequestBodyMemory(other, 1), pkghttputil.ErrRequestBodyMemoryBudget)
+}
+
 func TestGroupFailoverLifecycle(t *testing.T) {
 	body := []byte(`{"model":"fixture","input":"hello"}`)
 	id := int64(1)
@@ -48,7 +85,7 @@ func TestGroupFailoverLifecycle(t *testing.T) {
 	s := NewAPIKeyGroupFailover()
 	require.False(t, s.Activate(key, body, false))
 	require.False(t, s.CapacityMiss(context.Background()))
-	for i := int64(1); i <= 3; i++ {
+	for i := int64(1); i <= 4; i++ {
 		id = i
 		key.Group.ID = i
 		require.True(t, s.Activate(key, body, true))
@@ -56,12 +93,72 @@ func TestGroupFailoverLifecycle(t *testing.T) {
 		require.True(t, s.CapacityMiss(context.Background()))
 		require.True(t, s.Excludes(i))
 		require.False(t, s.CapacityMiss(context.Background()), "a group cannot be revisited")
-		if i < 3 {
+		if i < 4 {
 			require.Equal(t, body, s.Next(context.Background()))
 		} else {
 			require.Nil(t, s.Next(context.Background()))
 		}
 	}
+}
+
+func TestGroupFailoverNoArtificialAttemptLimit(t *testing.T) {
+	ctx := context.Background()
+	ids := make([]int64, 20)
+	for i := range ids {
+		ids[i] = int64(i + 1)
+	}
+	key := &APIKey{ID: 7, UserID: 8, User: &User{ID: 8}, GroupIDs: ids}
+	state := NewAPIKeyGroupFailover()
+	body := []byte(`{"model":"fixture","input":"hello","stream":true}`)
+	start := time.Now()
+	for i, id := range ids {
+		key.GroupID, key.Group = &id, &Group{ID: id, Platform: PlatformOpenAI}
+		require.True(t, state.Activate(key, body, true))
+		state.Select(key)
+		state.StartResponseWindow(ctx, 30*time.Second)
+		if i == 0 {
+			require.GreaterOrEqual(t, state.window.groupDeadline.Sub(start), 14*time.Second)
+		}
+		require.Equal(t, i+1 < len(ids), state.HasAlternative())
+		state.observeUpstreamResult(ctx, &http.Response{StatusCode: 502}, nil)
+		require.True(t, state.ForwardFailure(ctx))
+		if i+1 < len(ids) {
+			require.Equal(t, body, state.Next(ctx))
+		} else {
+			require.Nil(t, state.Next(ctx))
+			require.True(t, state.window.groupDeadline.IsZero())
+		}
+	}
+}
+
+func TestGroupFailoverBufferedProgressAndReauthorization(t *testing.T) {
+	body := []byte(`{"model":"gpt-5.1","input":"ok"}`)
+	id := int64(1)
+	key := &APIKey{ID: 1, UserID: 8, User: &User{ID: 8}, GroupIDs: []int64{1, 2}, GroupID: &id, Group: &Group{ID: id, Platform: PlatformOpenAI}}
+	for _, semantic := range []bool{true, false} {
+		s := NewAPIKeyGroupFailover()
+		require.True(t, s.Activate(key, body, true))
+		s.Select(key)
+		s.observeUpstreamResult(context.Background(), &http.Response{StatusCode: 200}, nil)
+		if semantic {
+			s.observeProgress(nil, true)
+		} else {
+			s.observeProgress(&OpenAIUsage{InputTokens: 1}, false)
+		}
+		require.False(t, s.HasAlternative())
+		require.False(t, s.ForwardFailure(context.Background()))
+	}
+	s := NewAPIKeyGroupFailover()
+	require.True(t, s.Activate(key, body, true))
+	s.Select(key)
+	require.True(t, s.CapacityMiss(context.Background()))
+	require.NotNil(t, s.Next(context.Background()))
+	key.GroupIDs = []int64{1, 2, 3}
+	require.True(t, s.Activate(key, body, true))
+	require.True(t, s.Excludes(1))
+	require.True(t, s.Excludes(3))
+	require.False(t, s.Excludes(2))
+	require.False(t, s.ActivateForPath(context.Background(), key, body, true, "/v1/chat/completions"))
 }
 
 func TestGroupFailoverClosedCanceledOrChanged(t *testing.T) {
@@ -114,6 +211,7 @@ func TestGroupFailoverUpstreamEvidenceAndAccounting(t *testing.T) {
 	s.beginUpstreamAttempt()
 	require.False(t, s.ForwardFailure(ctx), "earlier upstream error cannot license later local denial")
 	s.observeUpstreamResult(ctx, nil, io.EOF)
+	require.False(t, s.CapacityMiss(ctx), "cannot reclassify an upstream attempt as pre-dispatch")
 	require.True(t, s.ForwardFailure(ctx))
 	s.MarkUserRPMCounted(8)
 	s.AddHeaderTimeoutRetries(1)

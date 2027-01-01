@@ -236,7 +236,7 @@ func TestOpenAIGroupFailoverUpstreamErrors(t *testing.T) {
 	}
 }
 
-func TestOpenAIGroupFailoverExhaustsLegacyAccountsFirst(t *testing.T) {
+func TestOpenAIGroupFailoverPrioritizesOtherGroups(t *testing.T) {
 	for _, tc := range []struct {
 		name                                      string
 		maxSwitches                               int
@@ -244,13 +244,13 @@ func TestOpenAIGroupFailoverExhaustsLegacyAccountsFirst(t *testing.T) {
 		want                                      []int64
 		cross                                     bool
 	}{
-		{"same_group_recovers", 3, true, false, false, true, []int64{9911, 9912}, false},
-		{"candidate_exhausted", 3, false, false, false, true, []int64{9911, 9912}, true},
-		{"switch_cap", 1, false, false, false, true, []int64{9911, 9912}, true},
+		{"other_group_before_healthy_second_account", 3, true, false, false, true, []int64{9911}, true},
+		{"switch_cap", 1, false, false, false, true, []int64{9911}, true},
+		{"no_account_switch_budget", 0, false, false, false, true, []int64{9911}, true},
+		{"other_group_before_pool_retry", 3, true, true, false, true, []int64{9911}, true},
+		{"last_group_recovers", 3, true, false, false, true, []int64{9911, 9912}, false},
 		{"same_account_recovers", 3, false, true, false, true, []int64{9911, 9911}, false},
 		{"later_local_error_not_certified", 3, false, false, false, true, []int64{9911, 9912}, false},
-		{"same_account_before_next_account", 3, true, true, false, true, []int64{9911, 9911, 9912}, false},
-		{"same_account_before_next_group", 3, false, true, false, true, []int64{9911, 9911, 9912}, true},
 		{"disabled_preserves_legacy", 3, false, true, false, false, []int64{9911, 9911, 9912}, false},
 		{"cancel_stops_all_retries", 3, false, false, true, true, []int64{9911}, false},
 	} {
@@ -291,6 +291,11 @@ func TestOpenAIGroupFailoverExhaustsLegacyAccountsFirst(t *testing.T) {
 			}
 			state := service.NewAPIKeyGroupFailover()
 			body := `{"model":"gpt-5.1","input":"hello","stream":false}`
+			if tc.name == "last_group_recovers" || tc.name == "same_account_recovers" || tc.name == "later_local_error_not_certified" {
+				groupFailoverContext(t, state, 3132, body, true)
+				require.True(t, state.CapacityMiss(context.Background()))
+				require.NotNil(t, state.Next(context.Background()))
+			}
 			c, rec := groupFailoverContext(t, state, 3131, body, tc.enabled)
 			c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 100, Concurrency: 1})
 			ctx, cancel := context.WithCancel(c.Request.Context())
@@ -313,7 +318,7 @@ func TestOpenAIGroupFailoverExhaustsLegacyAccountsFirst(t *testing.T) {
 			require.Equal(t, tc.cross, state.CertifiedMiss(), rec.Body.String())
 			require.EqualValues(t, len(tc.want), atomic.LoadInt32(&cache.releaseAccountCalled))
 			require.EqualValues(t, 1, atomic.LoadInt32(&cache.releaseUserCalled))
-			if tc.recoverSecond || tc.name == "same_account_recovers" {
+			if !tc.cross && (tc.recoverSecond || tc.name == "same_account_recovers") {
 				require.Equal(t, 200, rec.Code, rec.Body.String())
 			}
 			if !tc.cross {
