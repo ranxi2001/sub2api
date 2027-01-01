@@ -4,8 +4,8 @@
 
 | 用户发生了什么 | 严重度 | 修复 | 状态 |
 | --- | --- | --- | --- |
-| Channels 和 Accounts 的筛选链接不一定能完整恢复 | 3 | 保存搜索、筛选、排序、页码和列设置到 URL | Channels 已完成 |
-| 复杂编辑保存失败时，用户需要自己判断草稿是否还在 | 3 | 保留 draft，按字段显示错误，提供 Retry | Channels 已完成通用错误和重试入口 |
+| Channels、Groups 和 Accounts 的筛选链接不一定能完整恢复 | 3 | 保存搜索、筛选、排序、页码和列设置到 URL | Channels、Groups 已完成，Accounts 待审计 |
+| 复杂编辑保存失败或直接关闭时，用户需要自己判断草稿是否还在 | 3 | 保留 draft，按字段显示错误，提供 Retry 和 Discard 确认 | Channels、Groups 已完成通用草稿保护 |
 | 修改优先级前不容易知道会影响多少账号或组 | 3 | 提交前显示影响数量，支持 Escape 取消和 Undo | pending |
 | 长请求只显示普通 loading，无法区分慢、失败和未知结果 | 3 | 使用 Loading、Slow、Success、Refused、No answer、Retry | pending |
 | 空数据和无权限状态共用同一类空白区域 | 2 | 区分 No data、No permission、Not configured，并给 CTA | pending |
@@ -26,6 +26,13 @@
 - 关闭有修改的表单先显示 Discard unsaved changes，确认后才清理草稿。
 - 路由离开、刷新或关闭标签页时保护未保存内容。
 - 列表查询写入 URL，后退时根据 URL 恢复筛选并重新加载。
+
+## Groups 已落地的微交互
+
+- 搜索、平台、状态、专属筛选、分页和排序写入 URL。
+- 浏览器后退或前进会恢复 Groups 列表条件。
+- Groups 加载失败显示页面内错误条和 Retry，已有列表内容不会被清空。
+- 创建或编辑分组有未保存修改时，关闭按钮会先显示 Discard 确认。
 
 ## Design Tokens
 

@@ -1045,6 +1045,8 @@ export default {
       failedToLoad: '加载分组列表失败',
       failedToSave: '保存分组失败',
       failedToDelete: '删除分组失败',
+      discardChanges: '放弃未保存的修改？',
+      discardChangesMessage: '当前分组修改将会丢失。',
       allPlatforms: '全部平台',
       allStatus: '全部状态',
       allGroups: '全部分组',

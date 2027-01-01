@@ -1743,8 +1743,9 @@ async function loadChannels() {
     if (ctrl.signal.aborted || abortController !== ctrl) return
     channels.value = response.items || []
     pagination.total = response.total
-    pagination.page = response.page || pagination.page
-    pagination.page_size = response.page_size || pagination.page_size
+    const responseWithPagination = response as typeof response & { page?: number; page_size?: number }
+    pagination.page = responseWithPagination.page || pagination.page
+    pagination.page_size = responseWithPagination.page_size || pagination.page_size
   } catch (error: unknown) {
     const e = error as { name?: string; code?: string }
     if (e?.name === 'AbortError' || e?.code === 'ERR_CANCELED') return
