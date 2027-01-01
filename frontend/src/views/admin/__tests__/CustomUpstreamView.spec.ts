@@ -53,6 +53,42 @@ beforeEach(() => {
 })
 afterEach(() => { vi.useRealTimers() })
 
+describe('custom upstream navigation', () => {
+  it.each([
+    ['unknown', 'apis', 'rewrites'],
+    ['rewrites', 'rewrites', 'apis']
+  ])('links the selected side tab to its panel for query %s', async (query, active, other) => {
+    const { wrapper, get } = await open(query)
+    const list = wrapper.get('aside [role="tablist"]')
+    expect(list.attributes('aria-label')).toBe('Custom interfaces and rewriting')
+    const selected = get('tab-' + active)
+    expect(selected.attributes('aria-selected')).toBe('true')
+    expect(get('tab-' + other).attributes('aria-selected')).toBe('false')
+    const panel = wrapper.get('[role="tabpanel"]')
+    expect(panel.attributes('id')).toBe(selected.attributes('aria-controls'))
+    expect(panel.attributes('aria-labelledby')).toBe(selected.attributes('id'))
+    await selected.trigger('click')
+    expect(page.replace).not.toHaveBeenCalled()
+    await get('tab-' + other).trigger('click')
+    expect(page.replace).toHaveBeenCalledWith({ query: other === 'apis' ? {} : { tab: 'rewrites' } })
+  })
+
+  it('keeps an unsaved rewrite until leaving is confirmed', async () => {
+    const { get } = await open('rewrites')
+    await get('rule-new').trigger('click')
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    try {
+      await get('tab-apis').trigger('click')
+      expect(page.replace).not.toHaveBeenCalled()
+      expect(get('rewrite-bar').exists()).toBe(true)
+      await get('tab-apis').trigger('click')
+      expect(page.replace).toHaveBeenCalledWith({ query: {} })
+    } finally {
+      confirm.mockRestore()
+    }
+  })
+})
+
 describe('custom interfaces', () => {
   it('lists them with the address for customers', async () => {
     const { get } = await open()

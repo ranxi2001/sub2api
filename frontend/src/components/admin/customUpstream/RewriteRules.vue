@@ -1,5 +1,5 @@
 <template>
-  <section class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
+  <section class="rewrite-layout grid gap-6">
     <div class="min-w-0 space-y-4">
       <p class="max-w-3xl text-sm text-gray-600 dark:text-dark-200">{{ e('intro') }}</p>
       <div class="flex flex-wrap items-center gap-1.5">
@@ -289,6 +289,10 @@ defineExpose({ dirty })
 </script>
 
 <style scoped>
+/* The global sidebar and the page tabs both reduce the editor's available width. */
+@container (min-width: 50rem) {
+  .rewrite-layout { grid-template-columns: minmax(0, 1fr) 24rem; }
+}
 .alert-error { @apply rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-200; }
 .chip { @apply rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs transition hover:border-primary-400 hover:text-primary-700 disabled:opacity-40 dark:border-dark-600 dark:hover:text-primary-200; }
 .chip.strong { @apply border-primary-300 bg-primary-50 font-medium text-primary-700 dark:border-primary-700 dark:bg-primary-500/10 dark:text-primary-200; }
