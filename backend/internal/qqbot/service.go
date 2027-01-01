@@ -613,16 +613,8 @@ func (s *Service) message(ctx context.Context, c Config, j *Job, e Event) error 
 		}
 		return s.sendCommandPage(ctx, c, *j, cmd, text, arg)
 	case "抽奖":
-		count, ok := lotteryDrawCount(arg)
-		if !ok {
-			return s.send(ctx, c, *j, lotteryDrawUsage, nil, 1)
-		}
 		var err error
-		if count == 1 {
-			text, err = s.drawLottery(ctx, c, *j)
-		} else {
-			text, err = s.drawLotteryCount(ctx, c, *j, count)
-		}
+		text, err = s.drawLotteryCommand(ctx, c, *j, arg)
 		if err != nil {
 			text = "抽奖处理异常，请发送 抽奖次数 查询剩余次数。"
 		}

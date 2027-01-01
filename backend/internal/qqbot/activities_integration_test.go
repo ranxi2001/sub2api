@@ -311,7 +311,7 @@ func TestQQWorkerLotteryCommandsAndMessageDedup(t *testing.T) {
 		require.NoError(t, s.Enqueue(ctx, c, p))
 		return p
 	}
-	p := enqueue(groupMessageCreate, "draw", "/抽奖")
+	p := enqueue(groupMessageCreate, "draw", "/抽奖 1")
 	s.runOne(ctx)
 	require.NotEmpty(t, replies)
 	require.Contains(t, replies[0], "奖励额度：USD 1.")

@@ -110,24 +110,24 @@ func TestLotteryBatchAdvancesLifetimeGuaranteeAndReplaysImmutableResult(t *testi
 
 func TestLotteryBatchInsufficientChancesDoNotPartiallyDraw(t *testing.T) {
 	ctx := context.Background()
-	s, db, c, uid, _ := lotteryFixture(t, 20)
-	result, err := s.drawLotteryCount(ctx, c, Job{ID: "too-many", GroupID: "group", MemberID: "member"}, 3)
+	s, db, c, uid, _ := lotteryFixture(t, 30)
+	result, err := s.drawLotteryCommand(ctx, c, Job{ID: "too-many", GroupID: "group", MemberID: "member"}, "5")
 	require.NoError(t, err)
 	require.Contains(t, result, "抽奖次数不足")
 	lotteryBatchTotals(t, db, uid, 0, 0)
 	state, err := s.LotteryState(ctx, uid)
 	require.NoError(t, err)
-	require.Equal(t, int64(2), state.Remaining)
+	require.Equal(t, int64(3), state.Remaining)
 
 	j := Job{ID: "all-available", GroupID: "group", MemberID: "member"}
-	result, err = s.drawLotteryCount(ctx, c, j, 2)
+	result, err = s.drawLotteryCount(ctx, c, j, 3)
 	require.NoError(t, err)
-	lotteryBatchTotals(t, db, uid, 2, 2)
+	lotteryBatchTotals(t, db, uid, 3, 3)
 	// Jobs without a QQ message ID also keep a durable, replayable batch result.
-	replay, err := s.drawLotteryCount(ctx, c, j, 2)
+	replay, err := s.drawLotteryCount(ctx, c, j, 3)
 	require.NoError(t, err)
 	require.Equal(t, result, replay)
-	lotteryBatchTotals(t, db, uid, 2, 2)
+	lotteryBatchTotals(t, db, uid, 3, 3)
 	state, err = s.LotteryState(ctx, uid)
 	require.NoError(t, err)
 	require.Zero(t, state.Remaining)
@@ -238,7 +238,7 @@ func TestLotteryBatchConcurrentRequestsAndDuplicateMessagesCannotOverspend(t *te
 	require.Equal(t, int64(1), state.Remaining)
 }
 
-func TestLotteryBatchCommandRoutesCountAndKeepsDefaultSingleDraw(t *testing.T) {
+func TestLotteryBatchCommandRoutesExplicitAndRemainingDraws(t *testing.T) {
 	for _, tc := range []struct {
 		name, prefix, eventType string
 	}{
@@ -292,7 +292,7 @@ func TestLotteryBatchCommandRoutesCountAndKeepsDefaultSingleDraw(t *testing.T) {
 				require.Contains(t, replies[len(replies)-1], "用法")
 				lotteryBatchTotals(t, db, uid, 5, 5)
 			}
-			enqueue("default-command", "抽奖")
+			enqueue("single-command", "抽奖 1")
 			s.runOne(ctx)
 			lotteryBatchTotals(t, db, uid, 6, 6)
 			enqueue("max-command", "抽奖 10")
@@ -308,6 +308,59 @@ func TestLotteryBatchCommandRoutesCountAndKeepsDefaultSingleDraw(t *testing.T) {
 			s.runOne(ctx)
 			require.Equal(t, replies[0], replies[len(replies)-1])
 			lotteryBatchTotals(t, db, uid, 16, 16)
+			enqueue("default-command", "抽奖")
+			s.runOne(ctx)
+			require.Len(t, replies, 9)
+			require.Contains(t, replies[8], "连抽结果（4次）")
+			lotteryBatchTotals(t, db, uid, 20, 20)
+		})
+	}
+}
+
+func TestLotteryRemainingDraws(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name                          string
+		remaining, bonus, draws, left int
+		notice                        string
+	}{
+		{"empty", 0, 0, 0, 0, ""},
+		{"all", 18, 0, 18, 0, ""},
+		{"exact limit", 100, 1, 100, 100, ""},
+		{"capped", 250, 0, 100, 150, "本次已抽满单次上限 100 次，还剩 150 次，再次发送「抽奖」可继续抽取。"},
+		{"bonus", 250, 1, 100, 250, "本次已抽满单次上限 100 次，还剩 250 次，再次发送「抽奖」可继续抽取。"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, db, c, uid, cfg := lotteryFixture(t, float64(tc.remaining*10))
+			cfg.Prizes[0].Chances = tc.bonus
+			require.NoError(t, s.SaveLotteryConfig(ctx, cfg))
+			j := Job{ID: "remaining", GroupID: "group", MemberID: "member"}
+			_, err := db.Exec(`INSERT INTO qq_bot_jobs(id,app_id,event_key,event_type,group_id,member_id,payload) VALUES($1,$2,$1,'GROUP_MESSAGE_CREATE',$3,$4,'{}')`, j.ID, c.AppID, j.GroupID, j.MemberID)
+			require.NoError(t, err)
+			result, err := s.drawLotteryCommand(ctx, c, j, "")
+			require.NoError(t, err)
+			lotteryBatchTotals(t, db, uid, tc.draws, float64(tc.draws))
+			if tc.draws == 0 {
+				require.Equal(t, "抽奖次数不足\n再充值 USD 10.00 获赠", result)
+				return
+			}
+			require.Contains(t, result, fmt.Sprintf("连抽结果（%d次）", tc.draws))
+			require.Contains(t, result, fmt.Sprintf("剩余抽奖次数：%d 次", tc.left))
+			if tc.notice == "" {
+				require.NotContains(t, result, "单次上限")
+			} else {
+				require.True(t, strings.HasSuffix(result, "\n"+tc.notice), result)
+			}
+			var jobResult string
+			require.NoError(t, db.QueryRow(`SELECT result_text FROM qq_bot_jobs WHERE id=$1`, j.ID).Scan(&jobResult))
+			require.Equal(t, result, jobResult)
+			var stored int
+			require.NoError(t, db.QueryRow(`SELECT count(*) FROM qq_bot_lottery_draws WHERE result_text=$1`, result).Scan(&stored))
+			require.Equal(t, tc.draws, stored)
+			replay, err := s.drawLotteryCommand(ctx, c, j, "")
+			require.NoError(t, err)
+			require.Equal(t, result, replay)
+			lotteryBatchTotals(t, db, uid, tc.draws, float64(tc.draws))
 		})
 	}
 }

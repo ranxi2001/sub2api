@@ -967,7 +967,7 @@ export default { qqbot: {
   "guaranteeProgress": "Guaranteed every {every} draws; {count} draws until the next guarantee.",
   "guaranteedDraw": "Guaranteed draw",
   "prizeHelp": "Add an outcome with a name and probability, then add prizes by type and quantity. All prizes in an outcome are awarded together. An empty outcome means no reward. Probabilities must total 100%, with a 0.01% minimum. Each draw consumes one chance.",
-  "lotteryCommand": "Send 抽奖 [count] for 1–100 draws, for example 抽奖 5; omit the count for one draw. If you lack enough chances, the whole batch is skipped without consuming any chances. Guarantees apply to each draw and results appear in one reply. Use 抽奖次数 for chances or 抽奖活动 for rules. Requires account binding, enabled bot and group access, and QQ Receive all messages.",
+  "lotteryCommand": "Send 抽奖 [count] for 1–100 draws, for example 抽奖 5; omit the count to use all remaining chances (up to 100 per command). If the requested count exceeds your remaining chances, the whole batch is skipped without consuming any chances. Guarantees apply to each draw and results appear in one reply. Use 抽奖次数 for chances or 抽奖活动 for rules. Requires account binding, enabled bot and group access, and QQ Receive all messages.",
   "chanceLookup": "Look up user chances",
   "userID": "Website user ID",
   "eligibleRecharge": "Eligible recharge total",

@@ -58,3 +58,19 @@ func TestLotteryPrizeDescriptionsAndReturnedChances(t *testing.T) {
 	require.Contains(t, result, "剩余抽奖次数：5 次")
 	require.Contains(t, result, "本次触发保底抽奖 1 次")
 }
+
+func TestLotteryDrawCount(t *testing.T) {
+	for _, tc := range []struct {
+		arg   string
+		count int
+		valid bool
+	}{
+		{"", 0, true}, {"1", 1, true}, {"5", 5, true}, {"100", 100, true}, {"0", 0, false}, {"101", 0, false}, {"abc", 0, false}, {"-1", 0, false}, {"2 3", 0, false},
+	} {
+		count, valid := lotteryDrawCount(tc.arg)
+		require.Equal(t, tc.valid, valid, "arg=%q", tc.arg)
+		if valid {
+			require.Equal(t, tc.count, count, "arg=%q", tc.arg)
+		}
+	}
+}

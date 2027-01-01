@@ -50,12 +50,13 @@ type LotteryDrawsPage struct {
 }
 
 const lotteryMaxDrawCount = 100
+const lotteryDrawRemaining = 0
 
-const lotteryDrawUsage = "用法：抽奖 [次数]，次数为 1–100；不填默认抽 1 次。"
+const lotteryDrawUsage = "用法：抽奖 [次数]，次数为 1–100；不填默认抽完剩余次数（单次最多 100 次）。"
 
 func lotteryDrawCount(arg string) (int, bool) {
 	if arg == "" {
-		return 1, true
+		return lotteryDrawRemaining, true
 	}
 	for _, digit := range arg {
 		if digit < '0' || digit > '9' {
@@ -260,6 +261,22 @@ func (s *Service) lotteryInfo(ctx context.Context, c Config, j Job, showRules bo
 	}
 	return result, tx.Commit()
 }
+
+func (s *Service) drawLotteryCommand(ctx context.Context, c Config, j Job, arg string) (string, error) {
+	count, ok := lotteryDrawCount(arg)
+	if !ok {
+		return lotteryDrawUsage, nil
+	}
+	switch count {
+	case lotteryDrawRemaining:
+		return s.settleLottery(ctx, c, j, lotteryDrawRemaining)
+	case 1:
+		return s.drawLottery(ctx, c, j)
+	default:
+		return s.drawLotteryCount(ctx, c, j, count)
+	}
+}
+
 func (s *Service) drawLottery(ctx context.Context, c Config, j Job) (string, error) {
 	return s.drawLotteryCount(ctx, c, j, 1)
 }
@@ -268,6 +285,10 @@ func (s *Service) drawLotteryCount(ctx context.Context, c Config, j Job, count i
 	if count < 1 || count > lotteryMaxDrawCount {
 		return lotteryDrawUsage, nil
 	}
+	return s.settleLottery(ctx, c, j, count)
+}
+
+func (s *Service) settleLottery(ctx context.Context, c Config, j Job, count int) (string, error) {
 	if j.ID == "" {
 		return "", errors.New("缺少抽奖请求标识")
 	}
@@ -334,7 +355,12 @@ func (s *Service) drawLotteryCount(ctx context.Context, c Config, j Job, count i
 	if err != nil {
 		return "", err
 	}
-	if state.Remaining < int64(count) {
+	// Resolve once under the user lock. Bonus chances belong to a later request.
+	capped := count == lotteryDrawRemaining && state.Remaining > lotteryMaxDrawCount
+	if count == lotteryDrawRemaining {
+		count = int(min(state.Remaining, lotteryMaxDrawCount))
+	}
+	if count <= 0 || state.Remaining < int64(count) {
 		if count > 1 {
 			return fmt.Sprintf("抽奖次数不足，本次未抽奖\n需要抽奖次数：%d 次\n剩余抽奖次数：%d 次\n再充值 USD %.2f 获赠", count, state.Remaining, state.NextRecharge), nil
 		}
@@ -370,6 +396,9 @@ func (s *Service) drawLotteryCount(ctx context.Context, c Config, j Job, count i
 		return "", err
 	}
 	result = lotteryResult(cfg, state, draws)
+	if capped {
+		result += fmt.Sprintf("\n本次已抽满单次上限 %d 次，还剩 %d 次，再次发送「抽奖」可继续抽取。", lotteryMaxDrawCount, state.Remaining-int64(count)+totalChances)
+	}
 	awardedChances := int64(0)
 	for i, draw := range draws {
 		prize, guaranteed := draw.prize, draw.guaranteed
