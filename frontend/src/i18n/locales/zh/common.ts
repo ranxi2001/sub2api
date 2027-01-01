@@ -22,6 +22,8 @@ export default {
     saved: '保存成功',
     deleted: '删除成功',
     cancel: '取消',
+    discard: '放弃修改',
+    keepEditing: '继续编辑',
     delete: '删除',
     edit: '编辑',
     create: '创建',
