@@ -27,14 +27,14 @@
               :options="platformFilterOptions"
               :placeholder="t('admin.groups.allPlatforms')"
               class="w-44"
-              @change="loadGroups"
+              @change="handleFilterChange"
             />
             <Select
               v-model="filters.status"
               :options="statusOptions"
               :placeholder="t('admin.groups.allStatus')"
               class="w-40"
-              @change="loadGroups"
+              @change="handleFilterChange"
             />
             <Select
               v-if="!authStore.isSimpleMode"
@@ -42,7 +42,7 @@
               :options="exclusiveOptions"
               :placeholder="t('admin.groups.allGroups')"
               class="w-44"
-              @change="loadGroups"
+              @change="handleFilterChange"
             />
           </div>
 
@@ -123,6 +123,21 @@
       </template>
 
       <template #table>
+        <div
+          v-if="loadError"
+          class="mb-4 flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-900/20 dark:text-red-300"
+          role="alert"
+        >
+          <span>{{ loadError }}</span>
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            :disabled="loading"
+            @click="loadGroups"
+          >
+            {{ t("common.retry") }}
+          </button>
+        </div>
         <DataTable
           :columns="columns"
           :data="groups"
@@ -514,7 +529,7 @@
       :show="showCreateModal"
       :title="t('admin.groups.createGroup')"
       width="wide"
-      @close="closeCreateModal"
+      @close="requestCreateClose"
     >
       <form
         id="create-group-form"
@@ -2091,7 +2106,7 @@
       <template #footer>
         <div class="flex justify-end gap-3 pt-4">
           <button
-            @click="closeCreateModal"
+            @click="requestCreateClose"
             type="button"
             class="btn btn-secondary"
           >
@@ -2135,7 +2150,7 @@
       :show="showEditModal"
       :title="t('admin.groups.editGroup')"
       width="wide"
-      @close="closeEditModal"
+      @close="requestEditClose"
     >
       <form
         v-if="editingGroup"
@@ -3717,7 +3732,7 @@
       <template #footer>
         <div class="flex justify-end gap-3 pt-4">
           <button
-            @click="closeEditModal"
+            @click="requestEditClose"
             type="button"
             class="btn btn-secondary"
           >
@@ -3777,6 +3792,17 @@
       :danger="true"
       @confirm="confirmUnsupportedLive"
       @cancel="cancelUnsupportedLive"
+    />
+
+    <ConfirmDialog
+      :show="showDiscardChanges"
+      :title="t('admin.groups.discardChanges')"
+      :message="t('admin.groups.discardChangesMessage')"
+      :confirm-text="t('common.discard')"
+      :cancel-text="t('common.keepEditing')"
+      :danger="true"
+      @confirm="confirmDiscardChanges"
+      @cancel="cancelDiscardChanges"
     />
 
     <!-- Sort Order Modal -->
@@ -4285,7 +4311,7 @@ import NativeCNPlatformsNotice from '@/components/common/NativeCNPlatformsNotice
 import QwenPlatformNotice from '@/components/common/QwenPlatformNotice.vue'
 import { ref, reactive, computed, nextTick, onMounted, onUnmounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter, type LocationQueryRaw } from "vue-router";
 import { useAppStore } from "@/stores/app";
 import { useAuthStore } from "@/stores/auth";
 import { useOnboardingStore } from "@/stores/onboarding";
@@ -4516,6 +4542,7 @@ const { t } = useI18n();
 const appStore = useAppStore();
 const authStore = useAuthStore();
 const onboardingStore = useOnboardingStore();
+const operationsRouter = useRouter();
 
 const ALWAYS_VISIBLE_COLUMNS = new Set(["name", "actions"]);
 // Default hidden columns (hidden on first load / after schema bumps).
@@ -4844,6 +4871,7 @@ const copyAccountsGroupOptionsForEdit = computed(() => {
 
 const groups = ref<AdminGroup[]>([]);
 const loading = ref(false);
+const loadError = ref<string | null>(null);
 type GroupUsageSummary = {
   today_cost: number;
   yesterday_cost: number;
@@ -4882,10 +4910,99 @@ const sortState = reactive({
   sort_order: "asc" as "asc" | "desc",
 });
 
+const GROUP_SORTABLE_KEYS = new Set([
+  "name",
+  "platform",
+  "account_count",
+  "status",
+  "sort_order",
+]);
+
+const positiveQueryNumber = (value: unknown, fallback: number) => {
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+};
+
+const applyListStateFromRoute = () => {
+  const query = mediaEntryRoute?.query ?? {};
+  searchQuery.value = typeof query.q === "string" ? query.q : "";
+  filters.platform = typeof query.platform === "string" && GROUP_PLATFORM_OPTIONS.some(option => option.value === query.platform)
+    ? query.platform as GroupPlatform
+    : "";
+  filters.status = query.status === "active" || query.status === "inactive" ? query.status : "";
+  filters.is_exclusive = query.is_exclusive === "true" || query.is_exclusive === "false"
+    ? query.is_exclusive
+    : "";
+  pagination.page = positiveQueryNumber(query.page, 1);
+  pagination.page_size = positiveQueryNumber(query.page_size, pagination.page_size);
+  sortState.sort_by = typeof query.sort_by === "string" && GROUP_SORTABLE_KEYS.has(query.sort_by)
+    ? query.sort_by
+    : "sort_order";
+  sortState.sort_order = query.sort_order === "desc" ? "desc" : "asc";
+};
+
+const listQueryKey = (query: Record<string, unknown>) => [
+  query.q,
+  query.platform,
+  query.status,
+  query.is_exclusive,
+  query.page,
+  query.page_size,
+  query.sort_by,
+  query.sort_order,
+].map(value => String(value ?? "")).join("|");
+
+const replaceListQuery = async () => {
+  if (!operationsRouter) return;
+  const query = { ...mediaEntryRoute?.query } as LocationQueryRaw;
+  const values: Record<string, string | undefined> = {
+    q: searchQuery.value.trim() || undefined,
+    platform: filters.platform || undefined,
+    status: filters.status || undefined,
+    is_exclusive: !authStore.isSimpleMode && filters.is_exclusive ? filters.is_exclusive : undefined,
+    page: pagination.page > 1 ? String(pagination.page) : undefined,
+    page_size: String(pagination.page_size),
+    sort_by: sortState.sort_by !== "sort_order" ? sortState.sort_by : undefined,
+    sort_order: sortState.sort_order !== "asc" ? sortState.sort_order : undefined,
+  };
+  for (const [key, value] of Object.entries(values)) {
+    if (value) query[key] = value;
+    else delete query[key];
+  }
+  await operationsRouter.replace({ query });
+};
+
 let abortController: AbortController | null = null;
 
 const showCreateModal = ref(false);
 const showEditModal = ref(false);
+const showDiscardChanges = ref(false);
+const discardChangesTarget = ref<"create" | "edit" | null>(null);
+const createFormBaseline = ref("");
+const editFormBaseline = ref("");
+
+const snapshotGroupForm = (form: unknown, extras: unknown) => {
+  try {
+    return JSON.stringify({ form, extras });
+  } catch {
+    return "";
+  }
+};
+
+const currentCreateFormSnapshot = () => snapshotGroupForm(createForm, {
+  toolPrices: createToolPrices.value,
+  routingRules: createModelRoutingRules.value,
+});
+
+const currentEditFormSnapshot = () => snapshotGroupForm(editForm, {
+  toolPrices: editToolPrices.value,
+  routingRules: editModelRoutingRules.value,
+});
+
+const isGroupFormDirty = (target: "create" | "edit") => {
+  const baseline = target === "create" ? createFormBaseline.value : editFormBaseline.value;
+  return Boolean(baseline) && (target === "create" ? currentCreateFormSnapshot() : currentEditFormSnapshot()) !== baseline;
+};
 const showDeleteDialog = ref(false);
 const pendingLiveForm = ref<"create" | "edit" | null>(null);
 const showUnsupportedLiveConfirm = computed(
@@ -5681,6 +5798,7 @@ const loadGroups = async () => {
   abortController = currentController;
   const { signal } = currentController;
   loading.value = true;
+  loadError.value = null;
   try {
     const response = await adminAPI.groups.list(
       pagination.page,
@@ -5699,6 +5817,7 @@ const loadGroups = async () => {
     );
     if (signal.aborted) return;
     groups.value = response.items;
+    loadError.value = null;
     pagination.total = response.total;
     pagination.pages = response.pages;
     if (hasVisibleUsageSummaryConsumer.value) {
@@ -5717,6 +5836,7 @@ const loadGroups = async () => {
     ) {
       return;
     }
+    loadError.value = t("admin.groups.failedToLoad");
     appStore.showError(t("admin.groups.failedToLoad"));
     console.error("Error loading groups:", error);
   } finally {
@@ -5823,29 +5943,35 @@ const handleSearch = () => {
   clearTimeout(searchTimeout);
   searchTimeout = setTimeout(() => {
     pagination.page = 1;
-    loadGroups();
+    void replaceListQuery();
   }, 300);
 };
 
 const handlePageChange = (page: number) => {
   pagination.page = page;
-  loadGroups();
+  void replaceListQuery();
 };
 
 const handlePageSizeChange = (pageSize: number) => {
   pagination.page_size = pageSize;
   pagination.page = 1;
-  loadGroups();
+  void replaceListQuery();
+};
+
+const handleFilterChange = () => {
+  pagination.page = 1;
+  void replaceListQuery();
 };
 
 const handleSort = (key: string, order: 'asc' | 'desc') => {
   sortState.sort_by = key;
   sortState.sort_order = order;
   pagination.page = 1;
-  loadGroups();
+  void replaceListQuery();
 };
 
 const openCreateModal = () => {
+  createFormBaseline.value = currentCreateFormSnapshot();
   showCreateModal.value = true;
   loadModelAllowlistCandidates("create", 0, createForm.platform);
 };
@@ -6303,6 +6429,7 @@ const handleEdit = async (group: AdminGroup, focusPricing = false) => {
     group.model_routing,
   );
   loadModelAllowlistCandidates("edit", group.id, group.platform);
+  editFormBaseline.value = currentEditFormSnapshot();
   showEditModal.value = true;
   if (focusPricing) {
     await nextTick();
@@ -6360,6 +6487,35 @@ const closeEditModal = () => {
   editCodexManifestConfig.value = createCodexManifestDefaults();
   editCodexManifestAccountNames.value = {};
   editCodexManifestRef.value?.resetValidation?.();
+};
+
+const finalizeGroupFormClose = (target: "create" | "edit") => {
+  showDiscardChanges.value = false;
+  discardChangesTarget.value = null;
+  if (target === "create") closeCreateModal();
+  else closeEditModal();
+};
+
+const requestGroupFormClose = (target: "create" | "edit") => {
+  if (isGroupFormDirty(target)) {
+    discardChangesTarget.value = target;
+    showDiscardChanges.value = true;
+    return;
+  }
+  finalizeGroupFormClose(target);
+};
+
+const requestCreateClose = () => requestGroupFormClose("create");
+const requestEditClose = () => requestGroupFormClose("edit");
+
+const confirmDiscardChanges = () => {
+  const target = discardChangesTarget.value;
+  if (target) finalizeGroupFormClose(target);
+};
+
+const cancelDiscardChanges = () => {
+  showDiscardChanges.value = false;
+  discardChangesTarget.value = null;
 };
 
 const handleUpdateGroup = async () => {
@@ -7052,6 +7208,8 @@ const saveSortOrder = async () => {
 };
 
 const mediaEntryRoute = useRoute();
+let listStateInitialized = false;
+let lastListQueryKey = "";
 const openMediaGroupEntry = async () => {
   if (!mediaEntryRoute) return;
   const editID = Number(mediaEntryRoute.query.edit);
@@ -7071,6 +7229,9 @@ const openMediaGroupEntry = async () => {
 };
 
 onMounted(() => {
+  applyListStateFromRoute();
+  lastListQueryKey = listQueryKey((mediaEntryRoute?.query ?? {}) as Record<string, unknown>);
+  listStateInitialized = true;
   loadGroups();
   if (!authStore.isSimpleMode) {
     void loadLiveCapability();
@@ -7079,6 +7240,15 @@ onMounted(() => {
   document.addEventListener("click", handleClickOutside);
   void openMediaGroupEntry();
 });
+watch(
+  () => listQueryKey((mediaEntryRoute?.query ?? {}) as Record<string, unknown>),
+  (nextKey) => {
+    if (!listStateInitialized || nextKey === lastListQueryKey) return;
+    lastListQueryKey = nextKey;
+    applyListStateFromRoute();
+    void loadGroups();
+  },
+);
 watch(() => [mediaEntryRoute?.query.edit, mediaEntryRoute?.query.create_media], openMediaGroupEntry);
 
 onUnmounted(() => {
