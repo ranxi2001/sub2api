@@ -265,6 +265,9 @@ func readStagedBillingRows(ctx context.Context, tx *sql.Tx, owner string, keys [
 }
 
 func (r *usageBillingRepository) applyStagedBatchEffects(ctx context.Context, tx *sql.Tx, user int64, cmds []*service.UsageBillingCommand, applied []bool, outcomes []service.UsageBillingBatchOutcome) error {
+	if err := lockBatchFunding(ctx, tx, user, cmds, applied); err != nil {
+		return err
+	}
 	if hasTeamBilling(cmds) {
 		for i, cmd := range cmds {
 			if applied[i] {

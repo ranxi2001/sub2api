@@ -16,8 +16,8 @@ import (
 
 // The request has already captured its billing command when the owner deletes
 // the key. Replaying that interleaving must charge once and keep the key revoked.
-// As upstream #7816 does, a deleted key's own quota and rate-limit counters are
-// skipped while the user's balance or subscription is still charged.
+// Historical usage reaches the retired key. Its authorization and rate
+// windows remain untouched.
 func TestUsageBillingRepositoryApply_SettlesSoftDeletedAPIKey(t *testing.T) {
 	for _, subscriptionBilling := range []bool{false, true} {
 		for _, limits := range []struct {
@@ -47,13 +47,15 @@ func TestUsageBillingRepositoryApply_SettlesSoftDeletedAPIKey(t *testing.T) {
 						// Other suites share this database and inspect global group/outbox
 						// counts. Remove only this fixture, including hard-delete events.
 						var storedKey string
+						_, err := integrationDB.Exec("DELETE FROM api_key_quota_delta_ledger WHERE api_key_id=$1", key.ID)
+						require.NoError(t, err)
 						if key.ID != 0 {
 							_, err := integrationDB.ExecContext(ctx, "DELETE FROM usage_billing_dedup WHERE api_key_id = $1", key.ID)
 							require.NoError(t, err)
 							require.NoError(t, integrationDB.QueryRowContext(ctx,
 								"DELETE FROM api_keys WHERE id = $1 RETURNING key", key.ID).Scan(&storedKey))
 						}
-						_, err := integrationDB.ExecContext(ctx, "DELETE FROM user_subscriptions WHERE user_id = $1", user.ID)
+						_, err = integrationDB.ExecContext(ctx, "DELETE FROM user_subscriptions WHERE user_id = $1", user.ID)
 						require.NoError(t, err)
 						_, err = integrationDB.ExecContext(ctx, "DELETE FROM users WHERE id = $1", user.ID)
 						require.NoError(t, err)
@@ -142,7 +144,7 @@ func TestUsageBillingRepositoryApply_SettlesSoftDeletedAPIKey(t *testing.T) {
 						"SELECT quota_used, usage_5h, usage_1d, usage_7d, key, status, deleted_at FROM api_keys WHERE id = $1", key.ID).
 						Scan(&quotaUsed, &usage5h, &usage1d, &usage7d, &keyAfter, &statusAfter, &deletedAfter))
 					expectedQuota, expectedWindow := 0.0, 0.0
-					if limits.quota && !deleted {
+					if limits.quota {
 						expectedQuota = 1.25
 					}
 					if limits.window && !deleted {

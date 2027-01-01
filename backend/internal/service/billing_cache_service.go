@@ -846,7 +846,12 @@ func (s *BillingCacheService) ReserveFixedCharge(ctx context.Context, user *User
 		if err := TeamRequestFromContext(ctx).Reserve(ctx, amount); err != nil {
 			return nil, err
 		}
-		return nil, s.checkFixedChargeAPIKey(ctx, apiKey, amount)
+		// The committed team lease already occupies quota, but not rate windows.
+		windows := *apiKey
+		if apiKey.QuotaEpoch != nil {
+			windows.Quota = 0
+		}
+		return nil, s.checkFixedChargeAPIKey(ctx, &windows, amount)
 	}
 	if !subscriptionBill {
 		balance, err := s.GetUserBalance(ctx, user.ID)
@@ -866,7 +871,7 @@ func (s *BillingCacheService) ReserveFixedCharge(ctx context.Context, user *User
 		res, subscriptionPending = s.reserveInflightScope(ctx, res, user.ID, inflightSubscriptionScope(subscription.ID), amount)
 	}
 	if apiKey != nil && (apiKey.Quota > 0 || apiKey.HasRateLimits()) {
-		res, apiKeyPending = s.reserveInflightScope(ctx, res, user.ID, inflightAPIKeyScope(apiKey.ID), amount)
+		res, apiKeyPending = s.reserveInflightScope(ctx, res, user.ID, quotaEpochScope(apiKey), amount)
 	}
 	if subscriptionBill {
 		err = s.checkFixedChargeSubscription(ctx, user.ID, group, amount+subscriptionPending)

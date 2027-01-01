@@ -39,7 +39,7 @@ func (r *teamRepository) recordPersonalTransferAmount(ctx context.Context, userI
 	}
 	defer func() { _ = tx.Rollback() }()
 	var balance decimal.Decimal
-	if err = tx.QueryRowContext(ctx, `SELECT balance FROM users WHERE id=$1 AND deleted_at IS NULL AND status='active' FOR UPDATE`, userID).Scan(&balance); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT balance FROM users WHERE id=$1 AND deleted_at IS NULL AND status='active' FOR NO KEY UPDATE`, userID).Scan(&balance); err != nil {
 		return err
 	}
 	if amount.IsPositive() {
@@ -73,6 +73,9 @@ func (r *teamRepository) recordPersonalTransferAmount(ctx context.Context, userI
 		return err
 	} else if n != 1 {
 		return service.ErrBillingServiceUnavailable
+	}
+	if err = checkLeaseQuota(ctx, tx, id, false); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

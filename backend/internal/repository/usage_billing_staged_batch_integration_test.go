@@ -66,6 +66,8 @@ func TestStagedBillingBatchAggregatesWalletAndKeyAndReplay(t *testing.T) {
 	require.NoError(t, repo.db.QueryRowContext(ctx, `SELECT quota_used::text FROM api_keys WHERE id=$1`, cmd.APIKeyID).Scan(&quota))
 	require.Equal(t, "99.20000000", balance)
 	require.Equal(t, "0.80000000", quota)
+	require.NoError(t, repo.db.QueryRowContext(ctx, `SELECT count(*) FROM `+name).Scan(&writes))
+	require.Equal(t, 2, writes, "one wallet debit and one merged key update")
 	require.NoError(t, repo.db.QueryRowContext(ctx, `SELECT count(*) FROM usage_logs WHERE user_id=$1`, cmd.UserID).Scan(&logs))
 	require.NoError(t, repo.db.QueryRowContext(ctx, `SELECT count(*) FROM usage_billing_quotes WHERE api_key_id=$1`, cmd.APIKeyID).Scan(&quotes))
 	require.Equal(t, 8, logs)
@@ -79,7 +81,7 @@ func TestStagedBillingBatchAggregatesWalletAndKeyAndReplay(t *testing.T) {
 	}
 	FlushBillingKeyQuota(t, repo.db)
 	require.NoError(t, repo.db.QueryRowContext(ctx, `SELECT count(*) FROM `+name).Scan(&writes))
-	require.Equal(t, 1+len(keys), writes, "replay cannot debit either hot row")
+	require.Equal(t, 2, writes, "replay cannot debit either hot row")
 }
 
 func TestStagedBillingBatchFailureRollsBackAllEffects(t *testing.T) {

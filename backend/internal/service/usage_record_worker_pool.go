@@ -91,6 +91,7 @@ type UsageRecordWorkerPoolStats struct {
 // UsageRecordWorkerPool 提供“有界队列 + 固定 worker”的异步执行器。
 // 用于替代请求路径里的直接 goroutine，避免高并发时无界堆积。
 type UsageRecordWorkerPool struct {
+	drainQuota            func()
 	pool                  pond.Pool
 	taskTimeout           time.Duration
 	overflowPolicy        string
@@ -228,6 +229,9 @@ func (p *UsageRecordWorkerPool) Stop() {
 		}
 		p.lifecycleWg.Wait()
 		p.pool.StopAndWait()
+		if p.drainQuota != nil {
+			p.drainQuota()
+		}
 	})
 }
 

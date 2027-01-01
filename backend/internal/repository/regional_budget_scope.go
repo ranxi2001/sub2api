@@ -42,16 +42,15 @@ func (s RegionalBudgetScope) Reserve(ctx context.Context, tx *sql.Tx, id string,
 	if unattributed {
 		return errors.New("legacy held allocation requires billing attribution drain")
 	}
+	group, subscription, err := lockRegionalFunding(ctx, tx, user, key)
+	if err != nil {
+		return err
+	}
 	if err = regionalKeyWindows(ctx, tx, key, admitted); err != nil {
 		return err
 	}
-	var group int64
 	var enough bool
-	var lockedKey int64
-	if err = tx.QueryRowContext(ctx, "SELECT id FROM api_keys WHERE id=$1 FOR UPDATE", key).Scan(&lockedKey); err != nil {
-		return err
-	}
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE(group_id,0), quota=0 OR quota_used+$2::numeric+COALESCE((SELECT SUM(maximum-spent)::numeric/1000000000 FROM regional_budget_allocations WHERE api_key_id=$1 AND state='held'),0)<=quota FROM api_keys WHERE id=$1 AND user_id=$3 AND status='active' AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp()) FOR UPDATE`, key, amount, user).Scan(&group, &enough)
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(group_id,0), quota=0 OR quota_committed_and_held(id,quota_reset_epoch,quota_used)+$2::numeric<=quota FROM api_keys WHERE id=$1 AND user_id=$3 AND status='active' AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp()) FOR UPDATE`, key, amount, user).Scan(&group, &enough)
 	if err != nil {
 		return err
 	}
@@ -96,11 +95,7 @@ func (s RegionalBudgetScope) Reserve(ctx context.Context, tx *sql.Tx, id string,
 	if !member {
 		return ledger.ErrConflict
 	}
-	var subscription int64
 	if subscriptionType == "subscription" {
-		if err = tx.QueryRowContext(ctx, "SELECT id FROM user_subscriptions WHERE user_id=$1 AND group_id=$2 AND status='active' AND deleted_at IS NULL AND starts_at<=clock_timestamp() AND expires_at>clock_timestamp() FOR UPDATE", user, group).Scan(&subscription); err != nil {
-			return err
-		}
 		if err = regionalSubscriptionWindows(ctx, tx, subscription, admitted); err != nil {
 			return err
 		}
@@ -149,22 +144,22 @@ func (s RegionalBudgetScope) Reserve(ctx context.Context, tx *sql.Tx, id string,
 }
 
 func (s RegionalBudgetScope) Charge(ctx context.Context, tx *sql.Tx, id string, e ledger.Event) error {
-	var user, key, account, subscription, maximum, spent int64
+	var user, key, account, subscription, maximum, spent, epoch int64
 	var platform, state string
-	if err := tx.QueryRowContext(ctx, "SELECT user_id,api_key_id,account_id,subscription_id,platform,maximum,spent,state FROM regional_budget_allocations WHERE allocation_id=$1 FOR UPDATE", id).Scan(&user, &key, &account, &subscription, &platform, &maximum, &spent, &state); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT user_id,api_key_id,account_id,subscription_id,platform,maximum,spent,state,quota_epoch FROM regional_budget_allocations WHERE allocation_id=$1 FOR UPDATE", id).Scan(&user, &key, &account, &subscription, &platform, &maximum, &spent, &state, &epoch); err != nil {
 		return err
 	}
 	if state != "held" || e.Usage.UserID != user || e.Usage.APIKeyID != key || e.Usage.AccountID != account || e.Usage.Charge > regional.Amount(maximum-spent) {
 		return ledger.ErrConflict
 	}
 	admitted := e.Usage.AdmittedAt
+	if err := regionalSubscriptionWindows(ctx, tx, subscription, admitted); err != nil {
+		return err
+	}
 	if err := regionalKeyWindows(ctx, tx, key, admitted); err != nil {
 		return err
 	}
 	if err := regionalAccountWindows(ctx, tx, account, admitted); err != nil {
-		return err
-	}
-	if err := regionalSubscriptionWindows(ctx, tx, subscription, admitted); err != nil {
 		return err
 	}
 	if err := regionalPlatformWindows(ctx, tx, user, platform, admitted); err != nil {
@@ -174,7 +169,7 @@ func (s RegionalBudgetScope) Charge(ctx context.Context, tx *sql.Tx, id string, 
 	if err != nil {
 		return err
 	}
-	if err = enqueueAPIKeyQuotaDelta(ctx, tx, key, func() float64 { v, _ := strconv.ParseFloat(amount, 64); return v }(), "regional:charge:"+id, "regional_budget"); err != nil {
+	if err = enqueueAPIKeyQuotaDelta(ctx, tx, key, func() float64 { v, _ := strconv.ParseFloat(amount, 64); return v }(), "regional:charge:"+e.Usage.EventID, "regional_budget", &epoch); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, "UPDATE api_keys SET usage_5h=usage_5h+CASE WHEN window_5h_start<=$2 THEN $3::numeric ELSE 0 END,usage_1d=usage_1d+CASE WHEN window_1d_start<=$2 THEN $3::numeric ELSE 0 END,usage_7d=usage_7d+CASE WHEN window_7d_start<=$2 THEN $3::numeric ELSE 0 END,updated_at=NOW() WHERE id=$1", key, admitted, amount); err != nil {

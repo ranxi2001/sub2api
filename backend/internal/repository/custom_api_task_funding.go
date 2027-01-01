@@ -30,7 +30,7 @@ func reserveCustomTaskBalance(ctx context.Context, tx *sql.Tx, h *customTaskHold
 	var id int64
 	// Lock before reading pending debits. The balance worker and team
 	// transfer use the same wallet row to serialize their effects.
-	err := tx.QueryRowContext(ctx, `SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL AND status='active' FOR UPDATE`, h.UserID).Scan(&id)
+	err := tx.QueryRowContext(ctx, `SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL AND status='active' FOR NO KEY UPDATE`, h.UserID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return service.ErrUserNotFound
 	}
@@ -85,10 +85,10 @@ func checkCustomTaskKeyFunding(ctx context.Context, tx *sql.Tx, h *customTaskHol
 	var key int64
 	// Always acquire the funding row first, as the usage writer does. A
 	// fresh statement after this lock observes competing committed holds.
-	err := tx.QueryRowContext(ctx, `SELECT k.id FROM api_keys k
+	err := tx.QueryRowContext(ctx, `SELECT k.id,k.quota_reset_epoch FROM api_keys k
 		WHERE k.id=$1 AND k.user_id=$2 AND k.team_id IS NOT DISTINCT FROM $3 AND k.status='active' AND k.deleted_at IS NULL
 		AND (k.group_id IS NOT DISTINCT FROM $4 OR EXISTS(SELECT 1 FROM api_key_groups b WHERE b.api_key_id=k.id AND b.group_id=$4))
-		FOR NO KEY UPDATE OF k`, h.APIKeyID, h.UserID, h.TeamID, h.GroupID).Scan(&key)
+		FOR NO KEY UPDATE OF k`, h.APIKeyID, h.UserID, h.TeamID, h.GroupID).Scan(&key, &h.epoch)
 	if errors.Is(err, sql.ErrNoRows) {
 		return service.ErrAPIKeyNotFound
 	}
@@ -98,13 +98,13 @@ func checkCustomTaskKeyFunding(ctx context.Context, tx *sql.Tx, h *customTaskHol
 
 	var quotaOK, rate5hOK, rate1dOK, rate7dOK bool
 	err = tx.QueryRowContext(ctx, `WITH held AS (
-		SELECT coalesce(sum(amount),0) AS total FROM custom_api_task_holds WHERE api_key_id=$1 AND state='held'
+		SELECT coalesce(sum(amount),0)+$3::numeric AS total FROM custom_api_task_holds WHERE api_key_id=$1 AND state='held'
 	)
-	SELECT (k.quota<=0 OR k.quota_used + h.total + coalesce((SELECT sum(delta) FROM api_key_quota_delta_ledger WHERE api_key_id=k.id AND NOT applied),0) <= k.quota),
+	SELECT (k.quota<=0 OR quota_committed_and_held(k.id,k.quota_reset_epoch,k.quota_used)+$3::numeric <= k.quota),
 		(k.rate_limit_5h<=0 OR CASE WHEN k.window_5h_start>now()-interval '5 hours' THEN k.usage_5h ELSE 0 END + h.total <= k.rate_limit_5h),
 		(k.rate_limit_1d<=0 OR CASE WHEN k.window_1d_start>=$2 THEN k.usage_1d ELSE 0 END + h.total <= k.rate_limit_1d),
 		(k.rate_limit_7d<=0 OR CASE WHEN k.window_7d_start>now()-interval '168 hours' THEN k.usage_7d ELSE 0 END + h.total <= k.rate_limit_7d)
-	FROM api_keys k CROSS JOIN held h WHERE k.id=$1`, key, service.APIKeyDayStart(time.Now())).Scan(&quotaOK, &rate5hOK, &rate1dOK, &rate7dOK)
+	FROM api_keys k CROSS JOIN held h WHERE k.id=$1`, key, service.APIKeyDayStart(time.Now()), h.amount).Scan(&quotaOK, &rate5hOK, &rate1dOK, &rate7dOK)
 	if err != nil {
 		return err
 	}
@@ -153,13 +153,9 @@ func reserveCustomTaskSubscription(ctx context.Context, tx *sql.Tx, h *customTas
 	case !monthly:
 		return service.ErrMonthlyLimitExceeded
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE user_subscriptions SET daily_usage_usd=daily_usage_usd+$2,
-		weekly_usage_usd=weekly_usage_usd+$2,monthly_usage_usd=monthly_usage_usd+$2,updated_at=now() WHERE id=$1`, id, h.amount); err != nil {
-		return err
-	}
-	_, err = tx.ExecContext(ctx, `UPDATE custom_api_task_holds h SET daily_window_start=s.daily_window_start,
-		weekly_window_start=s.weekly_window_start,monthly_window_start=s.monthly_window_start FROM user_subscriptions s
-		WHERE h.id=$1 AND s.id=$2`, h.ID, id)
+	err = tx.QueryRowContext(ctx, `UPDATE user_subscriptions SET daily_usage_usd=daily_usage_usd+$2,
+ weekly_usage_usd=weekly_usage_usd+$2,monthly_usage_usd=monthly_usage_usd+$2,updated_at=now() WHERE id=$1
+ RETURNING daily_window_start,weekly_window_start,monthly_window_start`, id, h.amount).Scan(&h.starts[0], &h.starts[1], &h.starts[2])
 	if err != nil {
 		return err
 	}
