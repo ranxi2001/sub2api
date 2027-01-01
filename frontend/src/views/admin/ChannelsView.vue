@@ -242,6 +242,30 @@
         <form id="channel-form" @submit.prevent="handleSubmit" class="flex-1 overflow-y-auto pt-4">
           <!-- Basic Settings Tab -->
           <div v-show="activeTab === 'basic'" class="space-y-5">
+            <section data-testid="channel-config-summary" class="rounded-xl border border-primary-100 bg-primary-50/70 p-4 dark:border-primary-900/50 dark:bg-primary-950/20">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.channels.form.configSummaryTitle', 'Configuration summary') }}</h2>
+                  <p class="mt-1 text-xs text-gray-600 dark:text-dark-300">{{ t('admin.channels.form.configSummaryHint', 'Review the routing and billing impact before saving.') }}</p>
+                </div>
+                <span
+                  class="rounded-full px-2.5 py-1 text-xs font-medium"
+                  :class="channelConfigSummary.warnings.length ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200' : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200'"
+                >
+                  {{ channelConfigSummary.warnings.length ? t('admin.channels.form.configSummaryReview', { count: channelConfigSummary.warnings.length }) : t('admin.channels.form.configSummaryReady', 'Ready to review') }}
+                </span>
+              </div>
+              <dl class="mt-4 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+                <div class="rounded-lg bg-white/80 p-3 dark:bg-dark-800/70"><dt class="text-gray-500 dark:text-dark-400">{{ t('admin.channels.form.configSummaryPlatforms', 'Platforms') }}</dt><dd class="mt-1 text-base font-semibold tabular-nums text-gray-900 dark:text-white">{{ channelConfigSummary.platforms }}</dd></div>
+                <div class="rounded-lg bg-white/80 p-3 dark:bg-dark-800/70"><dt class="text-gray-500 dark:text-dark-400">{{ t('admin.channels.form.configSummaryGroups', 'Groups') }}</dt><dd class="mt-1 text-base font-semibold tabular-nums text-gray-900 dark:text-white">{{ channelConfigSummary.groups }}</dd></div>
+                <div class="rounded-lg bg-white/80 p-3 dark:bg-dark-800/70"><dt class="text-gray-500 dark:text-dark-400">{{ t('admin.channels.form.configSummaryPricing', 'Pricing rules') }}</dt><dd class="mt-1 text-base font-semibold tabular-nums text-gray-900 dark:text-white">{{ channelConfigSummary.pricing }}</dd></div>
+                <div class="rounded-lg bg-white/80 p-3 dark:bg-dark-800/70"><dt class="text-gray-500 dark:text-dark-400">{{ t('admin.channels.form.configSummaryMappings', 'Mappings') }}</dt><dd class="mt-1 text-base font-semibold tabular-nums text-gray-900 dark:text-white">{{ channelConfigSummary.mappings }}</dd></div>
+              </dl>
+              <ul v-if="channelConfigSummary.warnings.length" class="mt-3 space-y-1 text-xs text-amber-800 dark:text-amber-200">
+                <li v-for="warning in channelConfigSummary.warnings" :key="warning" class="flex items-start gap-2"><span aria-hidden="true">•</span><span>{{ warning }}</span></li>
+              </ul>
+            </section>
+
             <!-- Name -->
             <div>
               <label class="input-label">{{ t('admin.channels.form.name', 'Name') }} <span class="text-red-500">*</span></label>
@@ -461,52 +485,10 @@
             </div>
 
             <!-- Model Mapping -->
-            <div>
-              <div class="mb-1 flex items-center justify-between">
-                <label class="input-label text-xs mb-0">{{ t('admin.channels.form.modelMapping', 'Model Mapping') }}</label>
-                <button type="button" @click="addMappingEntry(sIdx)" class="text-xs text-primary-600 hover:text-primary-700">
-                  + {{ t('common.add', 'Add') }}
-                </button>
-              </div>
-              <div
-                v-if="Object.keys(section.model_mapping).length === 0"
-                class="rounded border border-dashed border-gray-300 p-2 text-center text-xs text-gray-400 dark:border-dark-500"
-              >
-                {{ t('admin.channels.form.noMappingRules', 'No mapping rules. Click "Add" to create one.') }}
-              </div>
-              <div v-else class="space-y-1">
-                <div
-                  v-for="(_, srcModel) in section.model_mapping"
-                  :key="srcModel"
-                  class="flex items-center gap-2"
-                >
-                  <input
-                    :value="srcModel"
-                    type="text"
-                    class="input flex-1 text-xs"
-                    :class="platformTextClass(section.platform)"
-                    :placeholder="t('admin.channels.form.mappingSource', 'Source model')"
-                    @change="renameMappingKey(sIdx, srcModel, ($event.target as HTMLInputElement).value)"
-                  />
-                  <span class="text-gray-400 text-xs">→</span>
-                  <input
-                    :value="section.model_mapping[srcModel]"
-                    type="text"
-                    class="input flex-1 text-xs"
-                    :class="platformTextClass(section.platform)"
-                    :placeholder="t('admin.channels.form.mappingTarget', 'Target model')"
-                    @input="section.model_mapping[srcModel] = ($event.target as HTMLInputElement).value"
-                  />
-                  <button
-                    type="button"
-                    @click="removeMappingEntry(sIdx, srcModel)"
-                    class="rounded p-0.5 text-gray-400 hover:text-red-500"
-                  >
-                    <Icon name="trash" size="sm" />
-                  </button>
-                </div>
-              </div>
-            </div>
+            <ChannelModelMappingEditor
+              :model-value="section.model_mapping"
+              @update:model-value="section.model_mapping = $event"
+            />
 
             <!-- Model Pricing -->
             <div>
@@ -791,6 +773,7 @@ import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import PricingEntryCard from '@/components/admin/channel/PricingEntryCard.vue'
+import ChannelModelMappingEditor from '@/components/admin/channel/ChannelModelMappingEditor.vue'
 import BulkEditChannelDialog from '@/components/admin/channel/BulkEditChannelDialog.vue'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { useKeyedDebouncedSearch } from '@/composables/useKeyedDebouncedSearch'
@@ -1040,6 +1023,31 @@ function formatDate(value: string): string {
 
 // ── Platform section helpers ──
 const activePlatforms = computed(() => form.platforms.filter(s => s.enabled).map(s => s.platform))
+
+const channelConfigSummary = computed(() => {
+  const enabled = form.platforms.filter(section => section.enabled)
+  const groupIds = new Set(enabled.flatMap(section => section.group_ids))
+  const pricing = enabled.reduce((total, section) => total + section.model_pricing.length, 0)
+  const mappings = enabled.reduce((total, section) => total + Object.keys(section.model_mapping).length, 0)
+  const warnings: string[] = []
+
+  if (!enabled.length) warnings.push(t('admin.channels.form.configSummaryNoPlatform', 'Enable at least one platform.'))
+  for (const section of enabled) {
+    const label = t('admin.groups.platforms.' + section.platform, catalogPlatformLabel(section.platform))
+    if (!section.group_ids.length) {
+      warnings.push(t('admin.channels.form.configSummaryNoGroup', { platform: label }, `${label} has no group selected.`))
+    }
+    const incomplete = Object.entries(section.model_mapping).filter(([source, target]) => !source.trim() || !target.trim()).length
+    if (incomplete) {
+      warnings.push(t('admin.channels.form.configSummaryIncompleteMapping', { platform: label, count: incomplete }, `${label} has {count} incomplete mapping(s).`))
+    }
+  }
+  if (form.restrict_models && pricing === 0) {
+    warnings.push(t('admin.channels.form.configSummaryRestrictedWithoutPricing', 'Model restriction is enabled but no pricing rules are configured.'))
+  }
+
+  return { platforms: enabled.length, groups: groupIds.size, pricing, mappings, warnings }
+})
 
 function addPlatformSection(platform: GroupPlatform) {
   form.platforms.push({
@@ -1371,32 +1379,6 @@ function removePricingEntry(sectionIdx: number, idx: number) {
   form.platforms[sectionIdx].model_pricing.splice(idx, 1)
 }
 
-// ── Model Mapping helpers ──
-function addMappingEntry(sectionIdx: number) {
-  const mapping = form.platforms[sectionIdx].model_mapping
-  let key = ''
-  let i = 1
-  while (key === '' || key in mapping) {
-    key = `model-${i}`
-    i++
-  }
-  mapping[key] = ''
-}
-
-function removeMappingEntry(sectionIdx: number, key: string) {
-  delete form.platforms[sectionIdx].model_mapping[key]
-}
-
-function renameMappingKey(sectionIdx: number, oldKey: string, newKey: string) {
-  newKey = newKey.trim()
-  if (!newKey || newKey === oldKey) return
-  const mapping = form.platforms[sectionIdx].model_mapping
-  if (newKey in mapping) return
-  const value = mapping[oldKey]
-  delete mapping[oldKey]
-  mapping[newKey] = value
-}
-
 // ── Account Stats Pricing helpers ──
 function addAccountStatsRule(sectionIdx: number) {
   form.platforms[sectionIdx].account_stats_pricing_rules.push({
@@ -1564,8 +1546,13 @@ function formToAPI(): { group_ids: number[], model_pricing: ChannelModelPricing[
     group_ids.push(...section.group_ids)
 
     // Model mapping per platform
-    if (Object.keys(section.model_mapping).length > 0) {
-      model_mapping[section.platform] = { ...section.model_mapping }
+    const cleanMapping = Object.fromEntries(
+      Object.entries(section.model_mapping)
+        .map(([source, target]) => [source.trim(), target.trim()] as const)
+        .filter(([source, target]) => source.length > 0 && target.length > 0),
+    )
+    if (Object.keys(cleanMapping).length > 0) {
+      model_mapping[section.platform] = cleanMapping
     }
 
     // Model pricing with platform tag
