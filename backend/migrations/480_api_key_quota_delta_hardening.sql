@@ -146,7 +146,7 @@ BEGIN
     RETURN NEW;
 END $$;
 DROP TRIGGER IF EXISTS quota_auth_changed ON api_keys;
-CREATE TRIGGER quota_auth_changed AFTER UPDATE OF quota_used,quota_reset_epoch ON api_keys
+CREATE TRIGGER quota_auth_changed AFTER UPDATE OF quota_reset_epoch ON api_keys
     FOR EACH ROW WHEN (NEW.status IS NOT DISTINCT FROM OLD.status AND
-        (NEW.quota_used IS DISTINCT FROM OLD.quota_used OR NEW.quota_reset_epoch<>OLD.quota_reset_epoch))
+        (NEW.quota_reset_epoch<>OLD.quota_reset_epoch))
     EXECUTE FUNCTION quota_invalidate_auth();
