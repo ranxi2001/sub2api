@@ -53,6 +53,19 @@ describe('single model price editor', () => {
     editor.unmount()
   })
 
+  it('shows a NewAPI-style saved price summary before advanced editing', () => {
+    const editor = render({ row: { ...row, tariff: { mode: 'token', time_pricing: {
+      timezone: 'UTC', weekdays_only: true,
+      periods: [{ start_time: '01:00:00', end_time: '04:00:00', multiplier: 2 }],
+    } } } })
+    const summary = editor.get(field('catalog-pricing-summary'))
+    expect(summary.text()).toContain(editorWorkspace.summaryTitle)
+    expect(summary.text()).toContain('USD 1.25')
+    expect(summary.text()).toContain('UTC')
+    expect(editor.get(field('catalog-pricing-summary-time')).text()).toContain('×2.00')
+    editor.unmount()
+  })
+
   it('saves explicit CNY while retaining entered prices and avoids guessing a missing USD exchange rate', async () => {
     const editor = render({ settlement: { currency: 'CNY', usdToCnyRate: 0 } })
     expect(editor.get(field('model-price-exchange')).text()).toBe(editorWorkspace.exchangeUnavailable)

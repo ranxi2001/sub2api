@@ -1,8 +1,8 @@
 <template>
-  <section class="mt-3 border-t border-gray-200 pt-3 dark:border-dark-600">
+  <section class="mt-3 rounded-2xl border border-gray-200 bg-gray-50/70 p-3 dark:border-dark-700 dark:bg-dark-900/50">
     <div class="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
       <div class="min-w-0 flex-1 sm:max-w-2xl">
-        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400">
+        <label class="block text-xs font-semibold text-gray-700 dark:text-dark-100">
           {{ t('admin.channels.form.timePricing') }}
         </label>
         <div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -50,8 +50,13 @@
       <div
         v-for="(period, index) in modelValue.periods"
         :key="index"
-        class="grid grid-cols-1 gap-2 border-t border-gray-200 pt-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_2rem] sm:items-end dark:border-dark-600"
+        class="rounded-xl border border-gray-200 bg-white p-3 shadow-sm dark:border-dark-600 dark:bg-dark-800"
       >
+        <div class="mb-2 flex items-center justify-between gap-2">
+          <span class="text-xs font-medium text-gray-500 dark:text-dark-300">{{ t('admin.channels.form.timePeriod') }} {{ index + 1 }}</span>
+          <span class="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">× {{ period.multiplier || '—' }}</span>
+        </div>
+        <div class="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_2rem] sm:items-end">
         <div class="min-w-0">
           <label :for="`${inputIdPrefix}-start-${index}`" class="block text-xs text-gray-400">
             {{ t('admin.channels.form.startTime') }}
@@ -111,6 +116,7 @@
         >
           <Icon name="trash" size="sm" />
         </button>
+        </div>
       </div>
     </div>
   </section>

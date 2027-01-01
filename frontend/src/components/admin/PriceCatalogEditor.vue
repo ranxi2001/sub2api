@@ -3,10 +3,15 @@
     v-if="stale || comparing" :row="row" :rows="rows" :base="baseline" :local="local" :busy="busy" :user-id="auth.user?.id"
     @resume="(latest, draft) => emit('recover', latest, section, draft)" @close="requestClose"
   />
-  <BaseDialog v-else :show="!resetting" :show-close-button="!busy" :title="row ? p('edit') : p('add')" :description="row?.model" width="extra-wide" @close="requestClose">
+  <BaseDialog v-else :show="!resetting" :show-close-button="!busy" :title="row ? p('edit') : p('add')" :description="row?.model || form.model" width="extra-wide" @close="requestClose">
     <template #header="{ titleId }">
-      <div class="flex flex-wrap items-center gap-3">
-        <h3 :id="titleId" class="modal-title">{{ row ? p('edit') : p('add') }}</h3>
+      <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+        <div class="min-w-0">
+          <h3 :id="titleId" class="truncate text-lg font-semibold text-gray-950 dark:text-white">
+            {{ row?.model || form.model || (row ? p('edit') : p('add')) }}
+          </h3>
+          <p class="mt-0.5 text-xs text-gray-500 dark:text-dark-300">{{ e('editorSubtitle') }}</p>
+        </div>
         <NewFeatureBadge class="!text-amber-800 dark:!text-amber-200" :notice-id="NEW_FEATURE_NOTICES.pricingModelEditor" :user-id="auth.user?.id" />
         <span v-if="dirty" role="status" class="text-xs font-medium text-amber-800 dark:text-amber-200">{{ e('unsaved') }}</span>
       </div>
