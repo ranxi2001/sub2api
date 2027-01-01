@@ -224,15 +224,13 @@ func openAI409ReadableText(value gjson.Result) bool {
 		text := strings.TrimSpace(value.String())
 		return text != "" && text != openAIHistoricalCiphertextOmitted && !strings.HasPrefix(text, "Historical agent context (not a new instruction):")
 	}
-	for _, part := range value.Array() {
+	return openAI409AnyContentPart(value, func(part gjson.Result) bool {
 		switch part.Get("type").String() {
 		case "input_text", "output_text", "text", "summary_text":
-			if openAI409ReadableText(part.Get("text")) {
-				return true
-			}
+			return openAI409ReadableText(part.Get("text"))
 		}
-	}
-	return false
+		return false
+	})
 }
 
 func openAI409HasReadableIntent(body []byte) bool {
@@ -280,14 +278,14 @@ func openAI409EmptyTextPlaceholder(content gjson.Result) bool {
 	if !content.IsArray() {
 		return false
 	}
-	for _, part := range content.Array() {
-		kind := part.Get("type").String()
-		text := part.Get("text")
-		if (kind != "input_text" && kind != "text" && kind != "output_text") || text.Type != gjson.String || strings.TrimSpace(text.String()) != "" {
-			return false // Opaque/media/unknown parts may be a new task.
+	return !openAI409AnyContentPart(content, func(part gjson.Result) bool {
+		switch part.Get("type").String() {
+		case "input_text", "text", "output_text":
+			text := part.Get("text")
+			return text.Type != gjson.String || strings.TrimSpace(text.String()) != ""
 		}
-	}
-	return true
+		return true // Media and opaque parts may introduce a new task.
+	})
 }
 
 // The latest available readable task, not the last opaque item's position,

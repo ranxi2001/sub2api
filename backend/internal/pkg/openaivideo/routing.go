@@ -13,7 +13,7 @@ import (
 // expired, forged or malformed ID. Such references must never reach an
 // upstream /files route. Do not parse quoted text, schemas or tool arguments.
 func HasBridgeFileReference(body []byte) bool {
-	if !bytes.Contains(body, []byte(fileIDPrefix)) && !bytes.Contains(body, unicodeASCIIEscapeMarkerBytes) {
+	if !hasBridgeFileIDPrefix(body) && !bytes.Contains(body, unicodeASCIIEscapeMarkerBytes) {
 		return false
 	}
 	return hasBridgeFileReference(ojson.GetBytesNoCopy(body, "@this"), 0)
@@ -70,4 +70,24 @@ func IsMP4Upload(contentType string, body []byte) bool {
 			return true
 		}
 	}
+}
+
+// The reserved prefix must match in full. Start at its first dash since
+// ordinary Base64 has no dashes. Leave escaped spellings to the caller.
+func hasBridgeFileIDPrefix(body []byte) bool {
+	if len(body) >= 1<<20 {
+		const offset = len("file")
+		for range 128 {
+			i := bytes.IndexByte(body[offset:], '-')
+			if i < 0 {
+				return false
+			}
+			body = body[i:]
+			if bytes.HasPrefix(body, []byte(fileIDPrefix)) {
+				return true
+			}
+			body = body[1:]
+		}
+	}
+	return bytes.Contains(body, []byte(fileIDPrefix))
 }

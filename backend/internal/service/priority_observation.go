@@ -17,13 +17,15 @@ func UpstreamEffectiveEffort(body []byte) string {
 	if parseRawJSONView(body).Get("reasoning.experimental.persistent").IsObject() {
 		return "persistent"
 	}
-	if _, latest := latestResponsesInputEffort(body, recognizedResponsesEffort("gpt-6.3-astra")); strings.EqualFold(latest, "disabled") {
+	raw, recognized := upstreamInputEfforts(body)
+	if strings.EqualFold(recognized, "disabled") {
 		return "persistent"
 	}
-	if strings.EqualFold(explicitRequestedReasoningEffortFromBody(body), "disabled") {
+	fields := scanRequestedFieldsWithInput(body, raw)
+	if strings.EqualFold(fields.explicit(), "disabled") {
 		return "persistent"
 	}
-	if value := CanonicalRequestedReasoningEffort(body); value != nil {
+	if value := fields.canonical(); value != nil {
 		return *value
 	}
 	return ""

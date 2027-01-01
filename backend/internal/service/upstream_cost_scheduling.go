@@ -217,6 +217,14 @@ func upstreamScopedPrioritySignal(stats *openAIAccountRuntimeStats, req OpenAIAc
 // UpstreamCapabilityBlockedForBody checks the actual per-attempt body after
 // local and account-specific policy, without retaining request contents.
 func UpstreamCapabilityBlockedForBody(a *Account, groupID *int64, model, endpoint string, body []byte) bool {
+	if a == nil {
+		return false
+	}
+	// Only a configured hold can block an attempt here. Keep the original
+	// per-attempt evaluation for every present value, including malformed ones.
+	if _, present := a.Extra["upstream_capability_hold"]; !present {
+		return false
+	}
 	ctx := WithUpstreamEffectiveEffort(context.Background(), body)
 	return upstreamSchedulingCapabilityBlocked(ctx, a, groupID, model, endpoint)
 }

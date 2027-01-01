@@ -135,8 +135,7 @@ func (s *OpenAIGatewayService) WithOpenAIAgentMessageRecovery(ctx context.Contex
 	}
 	// This view is local to the unchanged body in this call. Do not retain it
 	// in the recovery snapshot or reuse it after normalization/rebuilding.
-	input := gjson.GetBytes(body, "input")
-	items := input.Array()
+	input, items, reuseItems := recoveryInputView(body)
 	request.shadowReadableIntent = openAI409InputHasReadableIntent(body, input, items)
 	request.shadowObservation, _ = ctx.Value(openAIReadableShadowContextKey{}).(*openAIReadableShadowObservation)
 	if request.shadowObservation != nil {
@@ -168,10 +167,7 @@ func (s *OpenAIGatewayService) WithOpenAIAgentMessageRecovery(ctx context.Contex
 		request.inputDigest = openAIAgentRecoveryInputDigest(body)
 		request.replaySource = append([]byte(nil), body...)
 	}
-	input.ForEach(func(_, item gjson.Result) bool {
-		request.toolResult = request.toolResult || isCodexToolCallOutputItemType(item.Get("type").String())
-		return !request.toolResult
-	})
+	request.toolResult = recoveryHasToolResult(input, items, reuseItems)
 	for _, item := range request.items {
 		request.keys = append(request.keys, request.itemKey(item))
 	}
@@ -495,7 +491,7 @@ func (s *OpenAIGatewayService) prepareOpenAIAgentRecoveryAttempt(ctx context.Con
 		}
 		return noop, openAIAgentRecoveryRefusal(ctx, "body_unreadable")
 	}
-	body, err := io.ReadAll(reader)
+	body, err := readRecoveryWireBody(reader)
 	_ = reader.Close()
 	if err != nil {
 		if !request.preservesHistory() && len(request.items) == 0 && request.owner == nil && request.previousResponseID == "" {
