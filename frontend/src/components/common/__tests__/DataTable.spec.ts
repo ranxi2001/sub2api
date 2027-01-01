@@ -83,6 +83,29 @@ describe('DataTable', () => {
     expect(nameHeader.findAll('svg')[1].classes()).toContain('text-primary-600')
   })
 
+  it('uses controlled sort state when the list state comes from the URL', async () => {
+    localStorage.setItem('account-table-sort', JSON.stringify({ key: 'name', order: 'asc' }))
+    const wrapper = mount(DataTable, {
+      props: {
+        columns: [
+          { key: 'name', label: 'Name', sortable: true },
+          { key: 'capacity', label: 'Capacity', sortable: true }
+        ],
+        data: [{ id: 1, name: 'Alpha', capacity: 2 }],
+        sortStorageKey: 'account-table-sort',
+        controlledSortKey: 'capacity',
+        controlledSortOrder: 'desc'
+      }
+    })
+
+    await wrapper.vm.$nextTick()
+    expect(wrapper.findAll('th')[1].attributes('aria-sort')).toBe('descending')
+
+    await wrapper.setProps({ controlledSortKey: 'name', controlledSortOrder: 'asc' })
+    await wrapper.vm.$nextTick()
+    expect(wrapper.findAll('th')[0].attributes('aria-sort')).toBe('ascending')
+  })
+
   it('renders every row with no virtual padding spacer for small datasets (virtualization off)', async () => {
     const data = Array.from({ length: 8 }, (_, i) => ({ id: i + 1, name: `Row ${i + 1}` }))
     const wrapper = mount(DataTable, {
