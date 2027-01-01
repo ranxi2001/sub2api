@@ -136,7 +136,41 @@ func openAIWSClientSourcePortability(raw []byte) (handshake, fullHistory bool) {
 		return false, false
 	}
 	root := parseRawJSONView(raw)
+	if strings.Contains(root.Raw, `"input_image"`) && openAIWSHasMessageImage(root) {
+		return false, false
+	}
 	return openAIWSHandshakeRootPortable(root), openAIWSFullHistoryRootPortable(root)
+}
+
+// Both policies exclude input_image parts in messages. A literal match is
+// only a hint. Escaped spellings missed by the hint take the original path.
+// In particular, images nested in a tool result are not message parts.
+func openAIWSHasMessageImage(root gjson.Result) bool {
+	if !root.IsObject() {
+		return false
+	}
+	input := root.Get("input")
+	if !input.IsArray() {
+		return false
+	}
+	found := false
+	input.ForEach(func(_, item gjson.Result) bool {
+		if !item.IsObject() {
+			return true
+		}
+		switch item.Get("type").String() {
+		case "", "message":
+			content := item.Get("content")
+			if content.IsArray() {
+				content.ForEach(func(_, part gjson.Result) bool {
+					found = part.IsObject() && part.Get("type").String() == "input_image"
+					return !found
+				})
+			}
+		}
+		return !found
+	})
+	return found
 }
 
 // Capture this before any account projection or history normalization. Both

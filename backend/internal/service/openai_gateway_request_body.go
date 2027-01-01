@@ -1887,51 +1887,6 @@ func normalizeGPT63ResponsesRequest(body []byte, model string) ([]byte, error) {
 	return normalized, err
 }
 
-func normalizeGPT6ResponsesSampling(body []byte, model string) ([]byte, bool, error) {
-	if (!openai.IsGPT6SolOrLunaModelSpelling(model) && !openai.IsGPT61SolModelSpelling(model) && openai.GPT62ModelID(model) == "" && openai.GPT63ModelID(model) == "") || gjson.GetBytes(body, "reasoning.effort").String() == "none" {
-		return body, false, nil
-	}
-	out := body
-	changed := false
-	for _, key := range []string{"temperature", "top_p", "top_logprobs", "logprobs"} {
-		if !gjson.GetBytes(out, key).Exists() {
-			continue
-		}
-		var err error
-		out, err = sjson.DeleteBytes(out, key)
-		if err != nil {
-			return body, false, fmt.Errorf("remove GPT-6 sampling parameter %s: %w", key, err)
-		}
-		changed = true
-	}
-	if include := parseRawJSONView(out).Get("include"); include.IsArray() {
-		var kept []string
-		removed := false
-		include.ForEach(func(_, item gjson.Result) bool {
-			if item.String() == "message.output_text.logprobs" {
-				removed = true
-				return true
-			}
-			kept = append(kept, item.Raw)
-			return true
-		})
-		if removed {
-			rewrittenInclude := "[" + strings.Join(kept, ",") + "]"
-			edit, ok := newJSONSpanEdit(include, rewrittenInclude)
-			if !ok {
-				return body, false, fmt.Errorf("remove GPT-6 logprobs include: invalid span")
-			}
-			next, applied := applyJSONSpanEdits(out, []jsonSpanEdit{edit})
-			if !applied {
-				return body, false, fmt.Errorf("remove GPT-6 logprobs include: splice failed")
-			}
-			out = next
-			changed = true
-		}
-	}
-	return out, changed, nil
-}
-
 func normalizeOpenAIResponsesReasoningMode(body []byte, model string) ([]byte, bool, error) {
 	if len(body) == 0 {
 		return body, false, nil
@@ -2417,7 +2372,7 @@ func recognizedResponsesEffort(model string) func(string) bool {
 // Responses clients can pin the top-level effort for prompt caching. Return the
 // index as well so policy only rewrites the active update, leaving history intact.
 func latestResponsesInputEffort(body []byte, accept func(string) bool) (int, string) {
-	if !bytes.Contains(body, []byte(responsesConfigurationUpdate)) && !JSONMayEscapePlainASCII(body) {
+	if !hasConfigurationUpdateLiteral(body) && !JSONMayEscapePlainASCII(body) {
 		return -1, ""
 	}
 	input := parseRawJSONView(body).Get("input")
@@ -2456,87 +2411,7 @@ func hasExperimentalPersistentInMap(reqBody map[string]any) bool {
 }
 
 func explicitRequestedReasoningEffortFromBody(body []byte) string {
-	fields := scanRequestedReasoningEffortFields(body)
-	if fields.inputEffort != "" {
-		return fields.inputEffort
-	}
-	if fields.topOpenAIEffort != "" {
-		return fields.topOpenAIEffort
-	}
-	return fields.outputConfigEffort
-}
-
-type requestedReasoningEffortScan struct {
-	bodyModel                 string
-	inputEffort               string
-	topOpenAIEffort           string
-	outputConfigEffort        string
-	hasExperimentalPersistent bool
-}
-
-func scanRequestedReasoningEffortFields(body []byte) requestedReasoningEffortScan {
-	var scan requestedReasoningEffortScan
-	if len(body) == 0 {
-		return scan
-	}
-	_, scan.inputEffort = latestResponsesInputEffort(body, nil)
-	needTopScan := bytes.Contains(body, []byte("reasoning")) ||
-		bytes.Contains(body, []byte("output_config")) ||
-		bytes.Contains(body, []byte("model")) ||
-		JSONMayEscapePlainASCII(body)
-	if !needTopScan {
-		return scan
-	}
-	root := parseRawJSONView(body)
-	if !root.IsObject() {
-		return scan
-	}
-	var (
-		reasoningEffort    string
-		reasoningEffortTop string
-		seenModel          bool
-		seenReasoning      bool
-		seenReasoningTop   bool
-		seenOutputConfig   bool
-	)
-	root.ForEach(func(key, value gjson.Result) bool {
-		switch key.Str {
-		case "model":
-			if !seenModel {
-				seenModel = true
-				scan.bodyModel = strings.Clone(strings.TrimSpace(value.String()))
-			}
-		case "reasoning":
-			if !scan.hasExperimentalPersistent && value.Get("experimental.persistent").IsObject() {
-				scan.hasExperimentalPersistent = true
-			}
-			if !seenReasoning {
-				if effort := value.Get("effort"); effort.Exists() {
-					seenReasoning = true
-					reasoningEffort = strings.TrimSpace(effort.String())
-				}
-			}
-		case "reasoning_effort":
-			if !seenReasoningTop {
-				seenReasoningTop = true
-				reasoningEffortTop = strings.TrimSpace(value.String())
-			}
-		case "output_config":
-			if !seenOutputConfig {
-				if effort := value.Get("effort"); effort.Exists() {
-					seenOutputConfig = true
-					scan.outputConfigEffort = strings.Clone(strings.TrimSpace(effort.String()))
-				}
-			}
-		}
-		return true
-	})
-	if reasoningEffort != "" {
-		scan.topOpenAIEffort = strings.Clone(reasoningEffort)
-	} else if reasoningEffortTop != "" {
-		scan.topOpenAIEffort = strings.Clone(reasoningEffortTop)
-	}
-	return scan
+	return scanRequestedReasoningEffortFields(body).explicit()
 }
 
 func evaluateRequestedReasoningEffort(
@@ -2702,17 +2577,7 @@ func CanonicalRequestedReasoningEffortWithFields(body []byte, reasoningEffort, r
 // Empty or unknown values return nil. "max" is preserved even for models that
 // later persist "xhigh".
 func CanonicalRequestedReasoningEffort(body []byte, modelCandidates ...string) *string {
-	scan := scanRequestedReasoningEffortFields(body)
-	effort, _ := evaluateRequestedReasoningEffort(
-		scan.inputEffort,
-		scan.topOpenAIEffort,
-		scan.outputConfigEffort,
-		scan.hasExperimentalPersistent,
-		scan.bodyModel,
-		"",
-		modelCandidates...,
-	)
-	return effort
+	return scanRequestedReasoningEffortFields(body).canonical(modelCandidates...)
 }
 
 func canonicalReasoningEffortFromModelSuffix(model string) string {

@@ -205,14 +205,23 @@ func codexStandaloneContextName(name string) bool {
 // This is the original handler check, also used by the bootstrap normalizers.
 func HasUniqueJSONMembers(body []byte) bool {
 	decoder := json.NewDecoder(bytes.NewReader(body))
-	if !consumeUniqueJSONValue(decoder) {
+	return UniqueJSONDocument(decoder, -1)
+}
+
+// UniqueJSONDocument accepts a single JSON value, retaining the caller's number
+// semantics. A negative maxDepth leaves the limit to the standard decoder.
+func UniqueJSONDocument(decoder *json.Decoder, maxDepth int) bool {
+	if !consumeUniqueJSONValue(decoder, 0, maxDepth) {
 		return false
 	}
 	_, err := decoder.Token()
 	return err == io.EOF
 }
 
-func consumeUniqueJSONValue(decoder *json.Decoder) bool {
+func consumeUniqueJSONValue(decoder *json.Decoder, depth, maxDepth int) bool {
+	if maxDepth >= 0 && depth > maxDepth {
+		return false
+	}
 	token, err := decoder.Token()
 	if err != nil {
 		return false
@@ -238,7 +247,7 @@ func consumeUniqueJSONValue(decoder *json.Decoder) bool {
 				return false
 			}
 			members[key] = struct{}{}
-			if !consumeUniqueJSONValue(decoder) {
+			if !consumeUniqueJSONValue(decoder, depth+1, maxDepth) {
 				return false
 			}
 		}
@@ -246,7 +255,7 @@ func consumeUniqueJSONValue(decoder *json.Decoder) bool {
 		return err == nil && end == json.Delim('}')
 	case '[':
 		for decoder.More() {
-			if !consumeUniqueJSONValue(decoder) {
+			if !consumeUniqueJSONValue(decoder, depth+1, maxDepth) {
 				return false
 			}
 		}

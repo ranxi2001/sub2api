@@ -4,6 +4,8 @@ package service
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
@@ -46,4 +48,43 @@ func marshalOpenAIForwardBody(body map[string]any, originalSize int) ([]byte, er
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// Read from the existing input buffer. The decoder rejects duplicate names.
+// Depth 128 can contain an empty container, but no further values.
+func openAIEncryptedJSONUnambiguous(payload []byte) bool {
+	d := jsontext.NewDecoder(bytes.NewBuffer(payload), jsontext.AllowInvalidUTF8(true))
+	for {
+		if d.StackDepth() > 128 {
+			if kind := d.PeekKind(); kind != ']' && kind != '}' {
+				return false
+			}
+		}
+		_, err := d.ReadToken()
+		if err != nil {
+			return false
+		}
+		if d.StackDepth() == 0 {
+			_, err = d.ReadToken()
+			return err == io.EOF
+		}
+	}
+}
+
+// Keep exactly the v1 [previous, raw content] encoding. The borrowed slice
+// is read synchronously, never modified, cached or returned to a pool here.
+func largeOpenAIDiscoveryDigest(previous, content string) string {
+	raw := json.RawMessage(streamEventBytes(content))
+	if !json.Valid(raw) {
+		return ""
+	}
+	value := []any{previous, raw}
+	var buf bytes.Buffer
+	// The streaming encoder reserves 25% spare space after a flush.
+	buf.Grow(len(raw) + len(raw)/4 + 4096)
+	if err := jsonv2.MarshalWrite(&buf, value, json.DefaultOptionsV1()); err != nil {
+		return openAIToolHash(value)
+	}
+	digest := sha256.Sum256(buf.Bytes())
+	return hex.EncodeToString(digest[:])
 }

@@ -102,7 +102,13 @@ func openAIHTTPDiscoveryTask(previous string, item gjson.Result) string {
 		return previous
 	}
 	content := item.Get("content")
-	if !openAI409ReadableText(content) || !json.Valid([]byte(content.Raw)) {
+	if !openAI409ReadableText(content) {
+		return ""
+	}
+	if len(content.Raw) >= largeOpenAIRequestBytes {
+		return largeOpenAIDiscoveryDigest(previous, content.Raw)
+	}
+	if !json.Valid([]byte(content.Raw)) {
 		return ""
 	}
 	return openAIToolHash([]any{previous, json.RawMessage(content.Raw)})

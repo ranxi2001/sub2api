@@ -118,15 +118,15 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	if !accountAllowedByAPIKeyGroup(ctx, account) {
 		return nil, markOpenAIInitialAdmissionError(denyOpenAITurn("group_membership_changed"))
 	}
-	portable := OpenAIWSAgentRecoveryCanRetry(ctx) && !OpenAIAgentRecoveryNoReplay(ctx) &&
-		codexWSAnchorFromContext(ctx) == nil && s.openAIWSAccountReplayPayloadPortable(body)
+	portable := OpenAIWSAgentRecoveryCanRetry(ctx) && !OpenAIAgentRecoveryNoReplay(ctx) && codexWSAnchorFromContext(ctx) == nil
 	if original, ok := ctx.Value(openAIWSHandshakeClientSourceKey{}).(bool); ok {
 		if s.openAILegacyCompatibility() {
 			original, _ = ctx.Value(openAIWSFullHistoryClientSourceKey{}).(bool)
 		}
 		portable = portable && original
 	}
-	ctx = context.WithValue(ctx, openAIWSHandshakeReplayKey{}, portable)
+	// A client veto is final. A positive decision still requires checking the current body.
+	ctx = context.WithValue(ctx, openAIWSHandshakeReplayKey{}, portable && s.openAIWSAccountReplayPayloadPortable(body))
 	if account.gatewayProtocolsPending() {
 		view, err := s.gatewayProtocolAccount(ctx, account, "openai", gatewayProtocolBodyModel(body))
 		if err != nil {
@@ -2479,7 +2479,7 @@ func (s *OpenAIGatewayService) buildUpstreamRequest(ctx context.Context, c *gin.
 		return nil, err
 	}
 
-	req, err := http.NewRequestWithContext(withOAuth429WireBody(ctx, body), "POST", targetURL, bytes.NewReader(body))
+	req, err := newRecoveryWireRequest(withOAuth429WireBody(ctx, body), targetURL, body)
 	if err != nil {
 		return nil, err
 	}

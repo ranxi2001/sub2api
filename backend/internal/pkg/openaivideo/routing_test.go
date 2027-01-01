@@ -92,3 +92,23 @@ func TestNoCrossAccountReplayAfterUpload(t *testing.T) {
 		t.Fatalf("expected non-replayable failure, got %v", err)
 	}
 }
+
+func TestHasBridgeFileReferenceLargeHistory(t *testing.T) {
+	for _, n := range []int{0, 127, 128, 129} {
+		pad := string(bytes.Repeat([]byte("A"), 1<<20)) + string(bytes.Repeat([]byte("-"), n))
+		for _, tc := range []struct {
+			suffix string
+			want   bool
+		}{
+			{`"file_id":"file-cvx-reserved"`, true},
+			{`"file_id":"file\u002dcvx-reserved"`, true},
+			{`"file_id":"file-other"`, false},
+			{`"metadata":{"file_id":"file-cvx-reserved"}`, false},
+		} {
+			raw := `{"pad":"` + pad + `",` + tc.suffix + `}`
+			if HasBridgeFileReference([]byte(raw)) != tc.want {
+				t.Fatalf("routing changed after %d dashes for %s", n, tc.suffix)
+			}
+		}
+	}
+}
