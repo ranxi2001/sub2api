@@ -45,6 +45,16 @@ const {
   showWarning: vi.fn()
 }))
 
+const { routeState, routerReplace } = vi.hoisted(() => ({
+  routeState: { query: {} as Record<string, unknown> },
+  routerReplace: vi.fn()
+}))
+
+vi.mock('vue-router', () => ({
+  useRoute: () => routeState,
+  useRouter: () => ({ replace: routerReplace })
+}))
+
 vi.mock('@/api/admin', () => ({
   adminAPI: {
     accounts: {
@@ -193,6 +203,8 @@ const fullAccount = {
 describe('admin AccountsView lite account list', () => {
   beforeEach(() => {
     localStorage.clear()
+    routeState.query = {}
+    routerReplace.mockReset().mockResolvedValue(undefined)
     listAccounts.mockReset().mockResolvedValue({ items: [listRow], total: 1, page: 1, page_size: 20, pages: 1 })
     listWithEtag.mockReset().mockResolvedValue({ notModified: true, etag: 'compact-etag', data: null })
     getById.mockReset().mockResolvedValue(fullAccount)
@@ -232,6 +244,44 @@ describe('admin AccountsView lite account list', () => {
     expect(listAccounts).toHaveBeenCalledTimes(2)
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(wrapper.find('[data-account-name="compact row"]').exists()).toBe(true)
+  })
+
+  it('hydrates list state from the URL and writes pagination changes back', async () => {
+    routeState.query = {
+      search: 'needle',
+      platform: 'openai',
+      status: 'active',
+      type: 'oauth',
+      privacy_mode: 'training_off',
+      group: 'ungrouped',
+      page: '2',
+      page_size: '50',
+      sort_by: 'capacity',
+      sort_order: 'desc'
+    }
+    listAccounts.mockResolvedValue({ items: [listRow], total: 51, page: 2, page_size: 50, pages: 2 })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(listAccounts).toHaveBeenCalledWith(
+      2,
+      50,
+      expect.objectContaining({
+        search: 'needle', platform: 'openai', status: 'active', type: 'oauth',
+        privacy_mode: 'training_off', group: 'ungrouped', sort_by: 'current_concurrency', sort_order: 'desc'
+      }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) })
+    )
+
+    wrapper.getComponent({ name: 'Pagination' }).vm.$emit('update:pageSize', 20)
+    await flushPromises()
+    expect(routerReplace).toHaveBeenCalled()
+    expect(routerReplace.mock.lastCall?.[0].query).toMatchObject({
+      search: 'needle', platform: 'openai', status: 'active', type: 'oauth',
+      privacy_mode: 'training_off', group: 'ungrouped', page_size: '20', sort_by: 'current_concurrency', sort_order: 'desc'
+    })
+    wrapper.unmount()
   })
 
   it.each([
