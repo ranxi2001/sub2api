@@ -218,6 +218,21 @@
             {{ t('admin.accounts.listPendingSyncAction') }}
           </button>
         </div>
+        <div
+          v-if="accountLoadError"
+          class="mt-2 flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-900/20 dark:text-red-300"
+          role="alert"
+        >
+          <span>{{ accountLoadError }}</span>
+          <button
+            type="button"
+            class="btn btn-secondary px-2 py-1 text-xs"
+            :disabled="loading"
+            @click="void handleManualRefresh()"
+          >
+            {{ t('common.retry') }}
+          </button>
+        </div>
       </template>
       <template #table>
         <AccountBulkActionsBar v-if="!supplier"
@@ -1537,24 +1552,38 @@ type AccountLoadOptions = {
   refreshTodayStats?: boolean
 }
 
+const accountLoadError = ref<string | null>(null)
+
 const load = async (options: AccountLoadOptions = {}) => {
   const requestParams = params as any
-  syncAccountListDerivedParams()
-  hasPendingListSync.value = false
-  resetAutoRefreshCache()
-  pendingTodayStatsRefresh.value = false
-  requestParams.lite = '1'
-  await Promise.all([baseLoad(), loadConcurrencyUpgradeState()])
-  if (options.refreshTodayStats !== false) await refreshTodayStatsBatch()
+  accountLoadError.value = null
+  try {
+    syncAccountListDerivedParams()
+    hasPendingListSync.value = false
+    resetAutoRefreshCache()
+    pendingTodayStatsRefresh.value = false
+    requestParams.lite = '1'
+    await Promise.all([baseLoad(), loadConcurrencyUpgradeState()])
+    if (options.refreshTodayStats !== false) await refreshTodayStatsBatch()
+  } catch (error: unknown) {
+    accountLoadError.value = extractApiErrorMessage(error, t('admin.accounts.listLoadError'))
+    throw error
+  }
 }
 
 const reload = async () => {
-  syncAccountListDerivedParams()
-  hasPendingListSync.value = false
-  resetAutoRefreshCache()
-  pendingTodayStatsRefresh.value = false
-  await Promise.all([baseReload(), loadConcurrencyUpgradeState()])
-  await refreshTodayStatsBatch()
+  accountLoadError.value = null
+  try {
+    syncAccountListDerivedParams()
+    hasPendingListSync.value = false
+    resetAutoRefreshCache()
+    pendingTodayStatsRefresh.value = false
+    await Promise.all([baseReload(), loadConcurrencyUpgradeState()])
+    await refreshTodayStatsBatch()
+  } catch (error: unknown) {
+    accountLoadError.value = extractApiErrorMessage(error, t('admin.accounts.listLoadError'))
+    throw error
+  }
 }
 
 const buildUpstreamBillingRateFilters = () => {
@@ -3188,7 +3217,10 @@ const handleClickOutside = (event: MouseEvent) => {
 }
 
 onMounted(async () => {
-  if (supplier) return load()
+  if (supplier) {
+    await load().catch(() => undefined)
+    return
+  }
   if (typeof window !== 'undefined') {
     desktopViewportMediaQuery = window.matchMedia(desktopViewportQuery)
     isDesktopViewport.value = desktopViewportMediaQuery.matches
@@ -3203,7 +3235,7 @@ onMounted(async () => {
   }
 
   if (route?.query?.account_id || route?.query?.pool_id) showUpstreamPools.value = true
-  load()
+  void load().catch(() => undefined)
   void loadPerformanceErrorThreshold()
   loadUpstreamBillingProbeGlobalState()
   const [, groupsResult] = await Promise.allSettled([

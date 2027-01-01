@@ -2,6 +2,7 @@ export default {
 
     accounts: {
       streamOnly: '仅承接流式请求',
+      listLoadError: '加载账号列表失败',
       streamOnlyHint: '此账号不会承接非流式请求。',
       antiDistillation: {
         title: '账号级防蒸馏保护',
