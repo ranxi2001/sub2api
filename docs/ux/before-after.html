@@ -82,7 +82,7 @@
         <p>离线交互演示。页面里的数据是模拟数据，专门用来观察状态反馈、URL 恢复和草稿保护。</p>
         <div class="badges"><span class="badge green">● 无后端</span><span class="badge blue">可双击打开</span><span class="badge">对应 codex/ux-improve</span></div>
       </div>
-      <div class="panel" style="padding:14px 16px;min-width:245px"><strong>当前实现</strong><p style="margin:5px 0 0">Channels、Groups、Accounts</p><p style="margin:3px 0 0">6 个 UX 提交，测试已通过</p></div>
+      <div class="panel" style="padding:14px 16px;min-width:245px"><strong>当前实现</strong><p style="margin:5px 0 0">Channels、Groups、Accounts、Model Plaza</p><p style="margin:3px 0 0">管理员配置与用户使用逻辑均有对比</p></div>
     </section>
 
     <section class="panel toolbar">
@@ -104,13 +104,14 @@
   <script>
     const data = {
       channels: {
-        label:'Channels', scenarios:['列表请求失败','编辑草稿关闭','复制筛选链接'],
+        label:'Channels', scenarios:['列表请求失败','编辑草稿关闭','复制筛选链接','模型映射和配置摘要'],
         changes:[
           ['页面内错误条','列表请求失败时保留页面结构，显示原因和 Retry。','ChannelsView.vue'],
           ['草稿放弃确认','复杂编辑表单有修改时，关闭前确认是否放弃。','ChannelsView.vue'],
-          ['URL 状态恢复','搜索、筛选、分页和排序写入 URL，后退可以恢复。','ChannelsView.vue']
+          ['URL 状态恢复','搜索、筛选、分页和排序写入 URL，后退可以恢复。','ChannelsView.vue'],
+          ['配置影响摘要','保存前显示平台、分组、定价、映射数量，并提前提示风险项。','ChannelsView.vue + ChannelModelMappingEditor.vue']
         ],
-        code:'loadError.value = extractApiErrorMessage(error, t(\'admin.channels.listLoadError\'))\nrouter.replace({ query: nextQuery })'
+        code:'channelConfigSummary = { platforms, groups, pricing, mappings, warnings }\n<ChannelModelMappingEditor v-model="section.model_mapping" />'
       },
       groups: {
         label:'Groups', scenarios:['筛选和分页','创建草稿关闭','列表请求失败'],
@@ -129,6 +130,14 @@
           ['排序反馈一致','链接里的排序会同步表头箭头，不再沿用旧的本地箭头。','DataTable.vue']
         ],
         code:'accountLoadError.value = extractApiErrorMessage(error, t(\'admin.accounts.listLoadError\'))\nrouter.replace({ query })\ncontrolledSortKey = sortState.sort_by'
+      },
+      modelPlaza: {
+        label:'Model Plaza', scenarios:['模型可见但不可调用'],
+        changes:[
+          ['明确区分可见和可调用','没有可用 API 示例时说明原因，不再只显示空白。','PlazaModelUsage.vue'],
+          ['给出下一步','按登录状态链接到登录页或 API Key 页面。','PlazaModelUsage.vue']
+        ],
+        code:'<div data-usage-unavailable>\n  {{ t(\'modelPlaza.usage.noneHint\') }}\n  <RouterLink :to="keysRoute">{{ nextAction }}</RouterLink>\n</div>'
       }
     };
     let page = 'channels';
@@ -147,7 +156,10 @@
     function renderChannels(i, side) {
       if (i === 0) return toolbar('渠道列表', '<button class="btn">刷新</button>') + (side === 'before' ? '<div class="empty"><div>加载失败<br><span class="muted">列表区域变成空白</span></div></div>' : '<div class="alert"><span>加载渠道失败，当前内容未被清空</span><button class="btn danger">Retry</button></div>' + table([['OpenAI 主渠道','<span class="chip green">active</span>','100%','编辑'],['Gemini 备用','<span class="chip">paused</span>','—','编辑']]));
       if (i === 1) return toolbar('编辑渠道', '<button class="btn">关闭</button>') + (side === 'before' ? '<div class="draft"><strong>草稿内容</strong><div class="draft-line"><span>Base URL</span><b>https://api.example</b></div><div class="draft-line"><span>价格规则</span><b>已修改</b></div></div><div class="notice">点击关闭后直接丢弃修改</div>' : '<div class="draft"><strong>草稿内容</strong><div class="draft-line"><span>Base URL</span><b>https://api.example</b></div><div class="draft-line"><span>价格规则</span><b>已修改</b></div><div style="margin-top:10px"><button class="btn primary">保存</button> <button class="btn">关闭</button></div></div><div class="success">关闭时会先询问是否放弃未保存修改</div>');
-      return toolbar('渠道列表', '<button class="btn primary">复制链接</button>') + (side === 'before' ? '<div class="filters"><span class="filter search">搜索渠道</span><span class="filter">状态</span><span class="filter">页码 1</span></div><div class="notice">刷新或返回页面后筛选条件消失</div>' : '<div class="filters"><span class="filter search">搜索：OpenAI</span><span class="filter">状态：active</span><span class="filter">页码：2</span></div><div class="url">/admin/channels?search=OpenAI&amp;status=active&amp;page=2</div><div class="success">复制链接后，其他页面可以恢复相同列表</div>');
+      if (i === 2) return toolbar('渠道列表', '<button class="btn primary">复制链接</button>') + (side === 'before' ? '<div class="filters"><span class="filter search">搜索渠道</span><span class="filter">状态</span><span class="filter">页码 1</span></div><div class="notice">刷新或返回页面后筛选条件消失</div>' : '<div class="filters"><span class="filter search">搜索：OpenAI</span><span class="filter">状态：active</span><span class="filter">页码：2</span></div><div class="url">/admin/channels?search=OpenAI&amp;status=active&amp;page=2</div><div class="success">复制链接后，其他页面可以恢复相同列表</div>');
+      return toolbar('编辑渠道 · OpenAI', '<button class="btn">保存</button>') + (side === 'before'
+        ? '<div class="draft"><strong>模型映射</strong><div class="draft-line"><span>gpt-alias → ?</span><b>逐行手填</b></div><div class="draft-line"><span>claude-alias → ?</span><b>逐行手填</b></div></div><div class="notice">看不出映射数量、空值和保存后的影响范围</div>'
+        : '<div class="success"><strong>配置影响摘要</strong><br>平台 2 · 分组 3 · 定价规则 6 · 模型映射 2</div><div class="draft"><strong>模型映射 · 可视编辑</strong><div class="draft-line"><span>gpt-alias → gpt-4o-mini</span><b>已完成</b></div><div class="draft-line"><span>claude-alias → claude-3-5-sonnet</span><b>已完成</b></div><div style="margin-top:10px"><button class="btn">批量添加</button> <button class="btn">JSON 模式</button></div></div><div class="notice">重复源模型、无效 JSON 和未填完整行会在保存前提示</div>');
     }
     function renderGroups(i, side) {
       if (i === 0) return toolbar('分组列表', '<button class="btn">新增分组</button>') + (side === 'before' ? '<div class="filters"><span class="filter search">搜索分组</span><span class="filter">平台</span><span class="filter">状态</span></div><div class="notice">条件只存在当前页面</div>' : '<div class="filters"><span class="filter search">搜索：codex</span><span class="filter">平台：OpenAI</span><span class="filter">状态：active</span></div><div class="url">/admin/groups?q=codex&amp;platform=openai&amp;status=active&amp;page=2</div><div class="success">前进、后退和复制链接都能恢复</div>');
@@ -159,13 +171,18 @@
       if (i === 1) return toolbar('账号列表', '<button class="btn primary">复制链接</button>') + (side === 'before' ? '<div class="filters"><span class="filter search">搜索账号</span><span class="filter">平台</span><span class="filter">类型</span></div><div class="notice">刷新后筛选条件需要重新选择</div>' : '<div class="filters"><span class="filter search">搜索：oauth</span><span class="filter">平台：OpenAI</span><span class="filter">类型：oauth</span></div><div class="url">/admin/accounts?search=oauth&amp;platform=openai&amp;type=oauth&amp;page=2</div><div class="success">返回页面后自动恢复筛选、分页和排序</div>');
       return toolbar('账号列表', '<button class="btn">刷新</button>') + (side === 'before' ? '<div class="filters"><span class="filter">容量 ↓</span></div>' + table([['openai-oauth-01','active','2 / 100','编辑'],['gemini-oauth-02','active','0 / 50','编辑']]) + '<div class="notice">请求按容量排序，但表头箭头可能显示旧的名称排序</div>' : '<div class="filters"><span class="filter">容量 ↓</span></div>' + table([['openai-oauth-01','active','2 / 100','编辑'],['gemini-oauth-02','active','0 / 50','编辑']]) + '<div class="success">请求顺序和表头容量 ↓ 状态一致</div>');
     }
+    function renderModelPlaza(i, side) {
+      return toolbar('模型详情 · alpha', '<button class="btn">复制模型 ID</button>') + (side === 'before'
+        ? '<div class="empty"><div>暂无调用示例<br><span class="muted">用户不知道是权限、分组还是接口未发布</span></div></div>'
+        : '<div class="notice"><strong>模型可见，但当前账号没有可调用接口</strong><br><span>可能只发布了价格或状态信息，先检查登录状态和 API Key 分组。</span><div style="margin-top:10px"><button class="btn primary">去创建 API Key</button></div></div>');
+    }
     function render() {
       const item = data[page];
       tabs.innerHTML = Object.entries(data).map(([key, value]) => `<button class="tab ${key===page?'active':''}" data-page="${key}">${value.label}</button>`).join('');
       tabs.querySelectorAll('.tab').forEach(button => button.onclick = () => { page = button.dataset.page; scenario = 0; render(); });
       select.innerHTML = item.scenarios.map((value, index) => `<option value="${index}">${value}</option>`).join('');
       select.value = String(scenario); select.onchange = () => { scenario = Number(select.value); render(); };
-      const renderer = page === 'channels' ? renderChannels : page === 'groups' ? renderGroups : renderAccounts;
+      const renderer = page === 'channels' ? renderChannels : page === 'groups' ? renderGroups : page === 'accounts' ? renderAccounts : renderModelPlaza;
       before.innerHTML = renderer(scenario, 'before'); after.innerHTML = renderer(scenario, 'after');
       changes.innerHTML = item.changes.map((change, index) => `<div class="change"><span class="num">${index+1}</span><div><strong>${change[0]}</strong><p>${change[1]}</p><span class="chip blue">${change[2]}</span></div></div>`).join('');
       implementation.textContent = `主要实现文件。${item.changes.map(change => change[2]).join('、')}`;
