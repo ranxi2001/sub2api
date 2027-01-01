@@ -363,6 +363,11 @@ func (r *usageBillingRepository) applyBatchImageBalanceHold(
 
 func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand, result *service.UsageBillingApplyResult) error {
 	if cmd.SubscriptionCost > 0 && cmd.SubscriptionID != nil {
+		if cmd.TeamID == nil && cmd.BalanceCost > 0 && !result.BalanceQueued {
+			if _, err := tx.ExecContext(ctx, "SELECT id FROM users WHERE id=$1 FOR NO KEY UPDATE", cmd.UserID); err != nil {
+				return err
+			}
+		}
 		if err := incrementUsageBillingSubscription(ctx, tx, *cmd.SubscriptionID, cmd.SubscriptionCost, cmd.CustomTaskHoldID != ""); err != nil {
 			return err
 		}
@@ -383,12 +388,10 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 
 	// Key 已不存在时跳过其自身的额度/限速计数，其余结算项不受影响。
 	if cmd.APIKeyQuotaCost > 0 {
-		err := enqueueAPIKeyQuotaDeltaForCommand(ctx, tx, cmd)
-		exhausted := false
+		err := settleCommandQuota(ctx, tx, cmd, result)
 		if err != nil && !errors.Is(err, service.ErrAPIKeyNotFound) {
 			return err
 		}
-		result.APIKeyQuotaExhausted = exhausted
 	}
 
 	if cmd.APIKeyRateLimitCost > 0 {
@@ -496,7 +499,7 @@ func reserveUsageBillingBatchImageBalance(ctx context.Context, tx *sql.Tx, cmd *
 	}
 	// Serialize the hold with queued debits and the worker. A fresh statement
 	// snapshot after locking prevents double counting a concurrent settlement.
-	if _, err := tx.ExecContext(ctx, "SELECT id FROM users WHERE id=$1 FOR UPDATE", cmd.UserID); err != nil {
+	if _, err := tx.ExecContext(ctx, "SELECT id FROM users WHERE id=$1 FOR NO KEY UPDATE", cmd.UserID); err != nil {
 		return nil, err
 	}
 	var balance, frozen float64

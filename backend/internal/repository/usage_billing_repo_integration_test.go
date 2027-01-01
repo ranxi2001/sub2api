@@ -213,7 +213,7 @@ func TestUsageBillingRepositoryApply_DeletedAPIKeyStillBillsBalance(t *testing.T
 	FlushBillingKeyQuota(t, integrationDB)
 	var quotaUsed, usage5h float64
 	require.NoError(t, integrationDB.QueryRowContext(ctx, "SELECT quota_used, usage_5h FROM api_keys WHERE id = $1", apiKey.ID).Scan(&quotaUsed, &usage5h))
-	require.InDelta(t, 0, quotaUsed, 0.000001)
+	require.InDelta(t, 1.25, quotaUsed, 0.000001)
 	require.InDelta(t, 0, usage5h, 0.000001)
 
 	var dedupCount int

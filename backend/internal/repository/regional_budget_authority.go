@@ -62,11 +62,29 @@ func regionalBalanceFunding(ctx context.Context, tx *sql.Tx, user, key int64) (b
 	if err := tx.QueryRowContext(ctx, "SELECT id FROM users WHERE id=$1 AND status='active' AND deleted_at IS NULL FOR NO KEY UPDATE", user).Scan(&locked); err != nil {
 		return false, err
 	}
+	_, subscription, err := lockRegionalFunding(ctx, tx, user, key)
+	return subscription == 0, err
+}
+
+// Read the binding without locking the key, then pin the subscription
+// before the key. A concurrent rebind invalidates the funding decision.
+func lockRegionalFunding(ctx context.Context, tx *sql.Tx, user, key int64) (int64, int64, error) {
+	var group, subscription, locked int64
 	var kind string
-	if err := tx.QueryRowContext(ctx, "SELECT g.subscription_type FROM api_keys k JOIN groups g ON g.id=k.group_id WHERE k.id=$1 AND k.user_id=$2 AND k.deleted_at IS NULL AND g.deleted_at IS NULL FOR SHARE OF k,g", key, user).Scan(&kind); err != nil {
-		return false, err
+	err := tx.QueryRowContext(ctx, `SELECT g.id,g.subscription_type FROM api_keys k JOIN groups g ON g.id=k.group_id
+ WHERE k.id=$1 AND k.user_id=$2 AND k.deleted_at IS NULL AND g.deleted_at IS NULL FOR SHARE OF g`, key, user).Scan(&group, &kind)
+	if err != nil {
+		return 0, 0, err
 	}
-	return kind != "subscription", nil
+	if kind == "subscription" {
+		err = tx.QueryRowContext(ctx, `SELECT id FROM user_subscriptions WHERE user_id=$1 AND group_id=$2 AND status='active'
+ AND deleted_at IS NULL AND starts_at<=clock_timestamp() AND expires_at>clock_timestamp() FOR UPDATE`, user, group).Scan(&subscription)
+		if err != nil {
+			return 0, 0, err
+		}
+	}
+	err = tx.QueryRowContext(ctx, `SELECT id FROM api_keys WHERE id=$1 AND user_id=$2 AND group_id=$3 AND deleted_at IS NULL FOR NO KEY UPDATE`, key, user, group).Scan(&locked)
+	return group, subscription, err
 }
 
 // Platform and billing metadata come from the durable allocation, never from a key's group

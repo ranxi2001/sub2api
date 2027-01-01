@@ -67,7 +67,7 @@ func TestQuotaDeltaTransitionsAndRetention(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, 1, n)
 	}
-	require.Equal(t, []string{service.StatusAPIKeyQuotaExhausted, service.StatusAPIKeyActive}, statuses)
+	require.Equal(t, []string{service.StatusAPIKeyActive, service.StatusAPIKeyQuotaExhausted, service.StatusAPIKeyQuotaExhausted, service.StatusAPIKeyActive}, statuses)
 	require.NoError(t, insertTestDelta(r, c.APIKeyID, 1, "pending"))
 	_, err := r.db.Exec(`UPDATE api_key_quota_delta_ledger SET applied_at=now()-interval '91 days' WHERE idempotency_key IN ('0','pending')`)
 	require.NoError(t, err)
@@ -110,7 +110,7 @@ func TestQuotaDeltaKillRestart(t *testing.T) {
 	defer cmd.Process.Kill()
 	require.Eventually(t, func() bool {
 		var paused bool
-		return r.db.QueryRow(`SELECT EXISTS(SELECT FROM pg_stat_activity WHERE datname=current_database() AND wait_event='PgSleep' AND query LIKE 'UPDATE api_key_quota_delta_ledger%')`).Scan(&paused) == nil && paused
+		return r.db.QueryRow(`SELECT EXISTS(SELECT FROM pg_stat_activity WHERE datname=current_database() AND wait_event='PgSleep')`).Scan(&paused) == nil && paused
 	}, 15*time.Second, 10*time.Millisecond)
 	require.NoError(t, cmd.Process.Kill())
 	require.Error(t, cmd.Wait())

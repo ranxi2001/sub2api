@@ -40,7 +40,7 @@ func TestUsageBillingRepositoryApply_KeyUpdateFailureStillRollsBack(t *testing.T
 			if field == "quota" {
 				cmd.APIKeyQuotaCost = 1.25
 				mock.ExpectExec(apiKeyQuotaInsertSQL).
-					WithArgs(int64(7), 1.25, "usage:"+cmd.RequestID, "usage_billing").
+					WithArgs(int64(7), 1.25, "usage:"+cmd.RequestID, "usage_billing", nil, "").
 					WillReturnError(dbFailure)
 			} else {
 				cmd.APIKeyRateLimitCost = 1.25
@@ -70,7 +70,7 @@ func TestUsageBillingRepositoryApply_MissingKeySkipsKeyCounters(t *testing.T) {
 			if field == "quota" {
 				cmd.APIKeyQuotaCost = 1.25
 				mock.ExpectExec(apiKeyQuotaInsertSQL).
-					WithArgs(int64(7), 1.25, "usage:"+cmd.RequestID, "usage_billing").
+					WithArgs(int64(7), 1.25, "usage:"+cmd.RequestID, "usage_billing", nil, "").
 					WillReturnResult(sqlmock.NewResult(0, 0))
 			} else {
 				cmd.APIKeyRateLimitCost = 1.25

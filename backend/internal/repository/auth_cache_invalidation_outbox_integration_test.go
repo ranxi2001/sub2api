@@ -59,12 +59,16 @@ func TestAuthCacheInvalidationTriggers_CoverSecurityMutationsOnly(t *testing.T) 
 
 	_, err := integrationDB.ExecContext(ctx, `
 		UPDATE api_keys
-		SET quota_used = quota_used + 1,
-			usage_5h = usage_5h + 1,
+		SET usage_5h = usage_5h + 1,
 			last_used_at = NOW()
 		WHERE id = $1`, key.ID)
 	require.NoError(t, err)
-	require.Zero(t, count(), "usage-only key updates must not enqueue")
+	require.Zero(t, count(), "rate windows and timestamps must not enqueue")
+
+	_, err = integrationDB.ExecContext(ctx, "UPDATE api_keys SET quota_used = quota_used + 1 WHERE id = $1", key.ID)
+	require.NoError(t, err)
+	require.Equal(t, 1, count(), "quota changes must invalidate cached admission data even without a status change")
+	clear()
 
 	_, err = integrationDB.ExecContext(ctx, "UPDATE api_keys SET status = 'disabled' WHERE id = $1", key.ID)
 	require.NoError(t, err)

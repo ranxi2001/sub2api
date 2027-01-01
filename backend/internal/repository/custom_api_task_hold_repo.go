@@ -20,6 +20,7 @@ type customTaskHoldRow struct {
 	taskID *int64
 	state  string
 	starts [3]*time.Time
+	epoch  int64
 }
 
 func (h *customTaskHoldRow) scan(row interface{ Scan(...any) error }, extra ...any) error {
@@ -55,31 +56,34 @@ func (r *customAPITaskRepository) ReserveTaskHold(ctx context.Context, hold *ser
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	err = tx.QueryRowContext(ctx, `INSERT INTO custom_api_task_holds (id,user_id,api_key_id,group_id,team_id,subscription_id,amount)
-		VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO NOTHING RETURNING cache_version`,
-		h.ID, h.UserID, h.APIKeyID, h.GroupID, h.TeamID, h.SubscriptionID, h.amount).Scan(&h.CacheVersion)
-	if errors.Is(err, sql.ErrNoRows) {
-		// A second reserve with the same ID can observe a lost COMMIT reply.
-		// It cannot extend an old lease or introduce a different charge.
-		err = tx.QueryRowContext(ctx, `SELECT cache_version FROM custom_api_task_holds
-			WHERE id=$1 AND user_id=$2 AND api_key_id=$3 AND group_id IS NOT DISTINCT FROM $4
-			AND team_id IS NOT DISTINCT FROM $5 AND subscription_id IS NOT DISTINCT FROM $6 AND amount=$7
-			AND task_id IS NULL AND state='held' AND expires_at>clock_timestamp() FOR UPDATE`,
-			h.ID, h.UserID, h.APIKeyID, h.GroupID, h.TeamID, h.SubscriptionID, h.amount).Scan(&h.CacheVersion)
-		if errors.Is(err, sql.ErrNoRows) {
-			return service.ErrUsageBillingRequestConflict
-		}
-	} else if err == nil {
+	// Serialize even absent IDs. Replays must not depend on the remaining
+	// wallet or quota, and must never refresh the original lease.
+	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('custom-hold:'||$1,0))`, h.ID); err != nil {
+		return err
+	}
+	var matches bool
+	err = tx.QueryRowContext(ctx, `SELECT cache_version,user_id=$2 AND api_key_id=$3
+ AND group_id IS NOT DISTINCT FROM $4 AND team_id IS NOT DISTINCT FROM $5
+ AND subscription_id IS NOT DISTINCT FROM $6 AND amount=$7
+ AND task_id IS NULL AND state='held' AND expires_at>clock_timestamp()
+ FROM custom_api_task_holds WHERE id=$1 FOR UPDATE`,
+		h.ID, h.UserID, h.APIKeyID, h.GroupID, h.TeamID, h.SubscriptionID, h.amount).Scan(&h.CacheVersion, &matches)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
 		if err = reserveCustomTaskFunding(ctx, tx, h); err != nil {
 			return err
 		}
-		// Admission may have waited on a wallet or subscription. Start the
-		// upstream handoff window after the funds have been reserved.
-		_, err = tx.ExecContext(ctx, `UPDATE custom_api_task_holds SET expires_at=clock_timestamp()+interval '5 minutes',
-			cache_updated_at=clock_timestamp() WHERE id=$1`, h.ID)
-	}
-	if err != nil {
+		err = tx.QueryRowContext(ctx, `INSERT INTO custom_api_task_holds
+ (id,user_id,api_key_id,group_id,team_id,subscription_id,amount,quota_epoch,daily_window_start,weekly_window_start,monthly_window_start)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING cache_version`,
+			h.ID, h.UserID, h.APIKeyID, h.GroupID, h.TeamID, h.SubscriptionID, h.amount, h.epoch, h.starts[0], h.starts[1], h.starts[2]).Scan(&h.CacheVersion)
+		if err != nil {
+			return err
+		}
+	case err != nil:
 		return err
+	case !matches:
+		return service.ErrUsageBillingRequestConflict
 	}
 	if err = tx.Commit(); err != nil {
 		return err

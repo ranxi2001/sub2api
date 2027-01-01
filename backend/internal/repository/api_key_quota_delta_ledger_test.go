@@ -27,10 +27,10 @@ func TestQuotaDeltaInvalidationRequiresCommit(t *testing.T) {
 		m.ExpectBegin()
 		m.ExpectQuery("SELECT pg_try_advisory_xact_lock").WithArgs(int64(0x53554232514c444c)).WillReturnRows(sqlmock.NewRows([]string{"locked"}).AddRow(true))
 		m.ExpectExec("SET LOCAL lock_timeout='100ms'").WillReturnResult(sqlmock.NewResult(0, 0))
-		m.ExpectQuery("SELECT id,api_key_id,delta FROM api_key_quota_delta_ledger").WithArgs(256).WillReturnRows(sqlmock.NewRows([]string{"id", "api_key_id", "delta"}).AddRow(1, 7, "1").AddRow(2, 7, "-1"))
-		for i, amount := range []string{"1", "-1"} {
-			m.ExpectQuery("WITH prior AS .*UPDATE api_keys").WithArgs(amount, service.StatusAPIKeyActive, service.StatusAPIKeyQuotaExhausted, int64(7)).WillReturnRows(sqlmock.NewRows([]string{"key"}).AddRow("test-key"))
-			m.ExpectExec("UPDATE api_key_quota_delta_ledger SET applied=TRUE").WithArgs(i + 1).WillReturnResult(sqlmock.NewResult(0, 1))
+		m.ExpectQuery("SELECT id,api_key_id,.*quota_epoch FROM api_key_quota_delta_ledger").WithArgs(256).WillReturnRows(sqlmock.NewRows([]string{"id", "api_key_id", "mergeable", "quota_epoch"}).AddRow(1, 7, true, 0).AddRow(2, 7, true, 0).AddRow(3, 7, false, 0))
+		m.ExpectExec("SELECT id FROM api_keys").WithArgs("{7}").WillReturnResult(sqlmock.NewResult(0, 1))
+		for _, ids := range []string{"{1,2}", "{3}"} {
+			m.ExpectQuery("WITH pending AS MATERIALIZED").WithArgs(ids, service.StatusAPIKeyActive, service.StatusAPIKeyQuotaExhausted).WillReturnRows(sqlmock.NewRows([]string{"id", "key"}).AddRow(7, "test-key"))
 		}
 		commit := m.ExpectCommit()
 		failure := errors.New("commit failed")
@@ -46,7 +46,7 @@ func TestQuotaDeltaInvalidationRequiresCommit(t *testing.T) {
 			require.Empty(t, keys)
 		} else {
 			require.NoError(t, err)
-			require.Equal(t, 2, n)
+			require.Equal(t, 3, n)
 			require.Equal(t, []string{"test-key"}, keys)
 		}
 		require.NoError(t, m.ExpectationsWereMet())

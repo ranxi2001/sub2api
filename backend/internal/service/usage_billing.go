@@ -18,6 +18,7 @@ var ErrUsageBillingRequestConflict = errors.New("usage billing request fingerpri
 
 // UsageBillingCommand describes one billable request that must be applied at most once.
 type UsageBillingCommand struct {
+	QuotaEpoch         *int64                `json:"quota_epoch,omitempty"`
 	CustomTaskHoldID   string                `json:"custom_task_hold_id,omitempty"`
 	FundingLeaseID     string                `json:"funding_lease_id,omitempty"`
 	TeamID             *int64                `json:"team_id,omitempty"`

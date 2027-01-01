@@ -888,7 +888,8 @@ func (s *APIKeyService) GetByID(ctx context.Context, id int64) (*APIKey, error) 
 }
 
 // GetByKey 根据Key字符串获取API Key（用于认证）
-func (s *APIKeyService) GetByKey(ctx context.Context, key string) (*APIKey, error) {
+func (s *APIKeyService) GetByKey(ctx context.Context, key string) (result *APIKey, err error) {
+	defer func() { result, err = s.liveQuota(ctx, result, err) }()
 	// Grant revocation retires the key in PostgreSQL, outside the auth cache.
 	if strings.HasPrefix(key, "sk-app.") {
 		return s.GetByKeyUncached(ctx, key)
@@ -982,7 +983,8 @@ func (s *APIKeyService) getByKey(ctx context.Context, key string) (*APIKey, erro
 // Long-lived WS sessions use it at turn boundaries so cache invalidation is
 // not a prerequisite for revocation. The normal auth lookup concurrency bound
 // and the caller's admission timeout still apply.
-func (s *APIKeyService) GetByKeyUncached(ctx context.Context, key string) (*APIKey, error) {
+func (s *APIKeyService) GetByKeyUncached(ctx context.Context, key string) (result *APIKey, err error) {
+	defer func() { result, err = s.liveQuota(ctx, result, err) }()
 	if strings.HasPrefix(key, "app:") {
 		return s.pelicanSelfCredential(ctx, key)
 	}

@@ -51,6 +51,7 @@ func windowExpiredAt(windowStart *time.Time, duration time.Duration, now time.Ti
 }
 
 type APIKey struct {
+	QuotaEpoch     *int64 `json:"-"`
 	FundingLeaseID string `json:"-"` // Request-local asynchronous settlement handoff.
 	TeamID         *int64
 	Team           *Team

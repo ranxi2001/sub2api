@@ -270,7 +270,7 @@ func (r *autoCreditRepository) evaluate(ctx context.Context, uid, keyID int64) (
 	var enabled, keyAllowed bool
 	var foundKey sql.NullInt64
 	err := r.db.QueryRowContext(ctx, `SELECT u.balance::text,u.status,COALESCE(c.enabled,false),k.id,
-		COALESCE(k.status='active' AND (k.expires_at IS NULL OR k.expires_at>NOW()) AND (k.quota<=0 OR k.quota_used<k.quota),false)
+		COALESCE(k.status='active' AND (k.expires_at IS NULL OR k.expires_at>NOW()) AND (k.quota<=0 OR quota_committed_and_held(k.id,k.quota_reset_epoch,k.quota_used)<k.quota),false)
 		FROM users u LEFT JOIN auto_credit_config c ON c.user_id=u.id
 		LEFT JOIN api_keys k ON k.id=$2 AND k.user_id=u.id AND k.deleted_at IS NULL
 		WHERE u.id=$1 AND u.deleted_at IS NULL`, uid, keyID).Scan(&balance, &status, &enabled, &foundKey, &keyAllowed)
@@ -301,7 +301,7 @@ func (r *autoCreditRepository) evaluate(ctx context.Context, uid, keyID int64) (
 	}
 	if keyID > 0 {
 		var allowed bool
-		err = tx.QueryRowContext(ctx, `SELECT status='active' AND (expires_at IS NULL OR expires_at>NOW()) AND (quota<=0 OR quota_used<quota) FROM api_keys WHERE id=$1 AND user_id=$2 AND deleted_at IS NULL FOR UPDATE`, keyID, uid).Scan(&allowed)
+		err = tx.QueryRowContext(ctx, `SELECT status='active' AND (expires_at IS NULL OR expires_at>NOW()) AND (quota<=0 OR quota_committed_and_held(id,quota_reset_epoch,quota_used)<quota) FROM api_keys WHERE id=$1 AND user_id=$2 AND deleted_at IS NULL FOR UPDATE`, keyID, uid).Scan(&allowed)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, service.ErrAPIKeyNotFound
 		}

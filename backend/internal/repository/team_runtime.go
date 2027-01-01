@@ -212,6 +212,58 @@ func applyTeamBilling(ctx context.Context, tx *sql.Tx, c *service.UsageBillingCo
 	return err
 }
 
+// Team batches retain per-command effects, so a later command could otherwise
+// take its funding lock after an earlier key. Match team transfers (team,
+// member, wallet) and regional funding (wallet, subscription, key).
+func lockBatchFunding(ctx context.Context, tx *sql.Tx, user int64, cmds []*service.UsageBillingCommand, applied []bool) error {
+	mixed := hasTeamBilling(cmds)
+	var teams, subs, keys []int64
+	var wallet bool
+	for i, c := range cmds {
+		if !applied[i] {
+			continue
+		}
+		if c.TeamID != nil {
+			teams = append(teams, *c.TeamID)
+		} else if c.BalanceCost > 0 {
+			wallet = true
+		}
+		if c.SubscriptionID != nil && c.SubscriptionCost > 0 {
+			subs = append(subs, *c.SubscriptionID)
+		}
+		if mixed && (c.APIKeyQuotaCost > 0 || c.APIKeyRateLimitCost > 0) {
+			keys = append(keys, c.APIKeyID)
+		}
+	}
+	if len(teams) > 0 {
+		if _, err := tx.ExecContext(ctx, `SELECT id FROM teams WHERE id=ANY($1) ORDER BY id FOR NO KEY UPDATE`, pq.Array(teams)); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `SELECT id FROM team_members WHERE team_id=ANY($1) AND user_id=$2 AND deleted_at IS NULL ORDER BY team_id FOR NO KEY UPDATE`, pq.Array(teams), user); err != nil {
+			return err
+		}
+	}
+	if wallet && (mixed || len(subs) > 0) {
+		if _, err := tx.ExecContext(ctx, `SELECT id FROM users WHERE id=$1 FOR NO KEY UPDATE`, user); err != nil {
+			return err
+		}
+	}
+	if !mixed {
+		return nil
+	}
+	if len(subs) > 0 {
+		if _, err := tx.ExecContext(ctx, `SELECT id FROM user_subscriptions WHERE id=ANY($1) ORDER BY id FOR NO KEY UPDATE`, pq.Array(subs)); err != nil {
+			return err
+		}
+	}
+	if len(keys) > 0 {
+		if _, err := tx.ExecContext(ctx, `SELECT id FROM api_keys WHERE id=ANY($1) ORDER BY id FOR NO KEY UPDATE`, pq.Array(keys)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func hasTeamBilling(cmds []*service.UsageBillingCommand) bool {
 	for _, c := range cmds {
 		if c != nil && c.TeamID != nil {
@@ -301,6 +353,9 @@ func (r *teamRepository) ReserveRequest(ctx context.Context, lease string, amoun
 	result, err := tx.ExecContext(ctx, `UPDATE team_request_leases SET reserved_amount=$2
 		WHERE id=$1 AND team_id=$3 AND user_id=$4 AND api_key_id=$5`, lease, amount, team, user, key)
 	if err = subsiteAffected(result, err); err != nil {
+		return err
+	}
+	if err = checkLeaseQuota(ctx, tx, lease, true); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -207,10 +207,10 @@ func reserveInflightBalanceCtx(
 			return ctx, inflightNoop, funds.Check(ctx)
 		}
 	}
-	if billing == nil || estimator == nil || apiKey == nil || apiKey.User == nil || !billing.InflightReservationEnabled() {
+	if billing == nil || estimator == nil || apiKey == nil || apiKey.User == nil || (!billing.InflightReservationEnabled() && apiKey.Quota <= 0) {
 		return ctx, inflightNoop, nil
 	}
-	if apiKey.Group != nil && apiKey.Group.IsSubscriptionType() && subscription != nil {
+	if apiKey.Quota <= 0 && apiKey.Group != nil && apiKey.Group.IsSubscriptionType() && subscription != nil {
 		return ctx, inflightNoop, nil
 	}
 	estimate, priced := estimator.EstimateInflightReservation(ctx, apiKey, req)
@@ -223,7 +223,7 @@ func reserveInflightBalanceCtx(
 	if err := service.TeamRequestFromContext(ctx).EstimatePersonalCharge(ctx, apiKey.UserID, estimate); err != nil {
 		return ctx, inflightNoop, err
 	}
-	res, err := billing.ReserveInflight(ctx, apiKey.User, apiKey.Group, subscription, estimate)
+	res, err := billing.ReserveGatewayQuota(ctx, apiKey, subscription, estimate)
 	if err != nil {
 		return ctx, inflightNoop, err
 	}
