@@ -4310,10 +4310,14 @@ describe('EditAccountModal temp-unschedulable rule scope', () => {
 
     await counts[1].setValue('3')
     await windows[1].setValue('8')
+    // A legacy rule keeps following the behaviour inferred for the code currently entered (429 -> 502), without writing a timing back.
+    await wrapper.findAll('input[placeholder="admin.accounts.tempUnschedulable.errorCodePlaceholder"]')[0]!.setValue('502')
+    expect(checkedStreamTimings(wrapper)).toEqual(['temp-unsched-stream-before_stream', 'temp-unsched-stream-before_stream'])
+    expect(wrapper.findAll('[data-testid="temp-unsched-rule-summary"]')[0]!.text()).toContain('admin.accounts.tempUnschedulable.streamTimingLegacy')
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
 
     expect(savedRules()).toMatchObject([
-      { error_code: 429, trigger_count: 1, trigger_window_minutes: 1 },
+      { error_code: 502, trigger_count: 1, trigger_window_minutes: 1 },
       { error_code: 502, trigger_count: 3, trigger_window_minutes: 8 }
     ])
     expect(savedRules()[0]).not.toHaveProperty('stream_timing')
