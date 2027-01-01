@@ -471,6 +471,9 @@ interface Props {
    */
   defaultSortKey?: string
   defaultSortOrder?: 'asc' | 'desc'
+  /** Optional externally controlled sort state, used when the list state lives in the URL. */
+  controlledSortKey?: string
+  controlledSortOrder?: 'asc' | 'desc'
   /**
    * Persist sort state (key + order) to localStorage using this key.
    * If provided, DataTable will load the stored sort state on mount.
@@ -569,6 +572,10 @@ const writePersistedSortState = (state: PersistedSortState) => {
 }
 
 const resolveInitialSortState = (): PersistedSortState | null => {
+  const controlledKey = normalizeSortKey(props.controlledSortKey || '')
+  if (controlledKey) {
+    return { key: controlledKey, order: normalizeSortOrder(props.controlledSortOrder) }
+  }
   const persisted = readPersistedSortState()
   if (persisted) return persisted
 
@@ -970,9 +977,21 @@ watch(
 )
 
 watch(
+  () => [props.controlledSortKey, props.controlledSortOrder] as const,
+  ([key, order]) => {
+    const normalized = normalizeSortKey(key || '')
+    if (!normalized) return
+    sortKey.value = normalized
+    sortOrder.value = normalizeSortOrder(order)
+  },
+  { immediate: true }
+)
+
+watch(
   [sortKey, sortOrder],
   ([nextKey, nextOrder]) => {
     if (!didInitSort.value) return
+    if (props.controlledSortKey) return
     if (!props.sortStorageKey) return
     const key = normalizeSortKey(nextKey)
     if (!key) return

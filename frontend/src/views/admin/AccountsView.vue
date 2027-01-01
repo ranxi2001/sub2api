@@ -262,6 +262,8 @@
           row-key="id"
           :server-side-sort="true"
           @sort="handleSort"
+          :controlled-sort-key="sortState.sort_by === 'current_concurrency' ? 'capacity' : sortState.sort_by"
+          :controlled-sort-order="sortState.sort_order"
           default-sort-key="name"
           default-sort-order="asc"
           :sort-storage-key="ACCOUNT_SORT_STORAGE_KEY"
