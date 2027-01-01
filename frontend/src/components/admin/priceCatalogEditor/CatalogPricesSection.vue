@@ -33,6 +33,8 @@
       </p>
     </div>
 
+    <CatalogPricingSummary :draft="props.draft" />
+
     <div v-if="fixed || usesClock" class="flex flex-wrap items-end gap-3">
       <label v-if="fixed" class="min-w-0 flex-1">
         {{ p('perRequest') }} · {{ currency }}
@@ -146,6 +148,7 @@ import { units } from '../customUpstream/customApiDraft'
 import PriceExpressionField from '../priceRules/PriceExpressionField.vue'
 import PriceQuoteTable from '../priceRules/PriceQuoteTable.vue'
 import PriceRulesEditor from '../priceRules/PriceRulesEditor.vue'
+import CatalogPricingSummary from './CatalogPricingSummary.vue'
 import { rateBase, rateGroups, rateLabels } from '../priceRules/rulesDraft'
 import { baseKeys, type CatalogPriceDraft } from './useCatalogPriceDraft'
 import type { CatalogQuoteDraft } from './useCatalogQuoteDraft'

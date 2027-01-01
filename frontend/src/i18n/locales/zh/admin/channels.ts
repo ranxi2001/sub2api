@@ -208,6 +208,7 @@ export default {
         timePricingEveryDay: '每日生效（周一至周日，含周末）',
         timePricingWeekdaysOnly: '仅工作日生效（周一至周五）',
         addTimePeriod: '添加时间段',
+        timePeriod: '时间段',
         startTime: '开始时间',
         endTime: '结束时间',
         multiplier: '倍率',

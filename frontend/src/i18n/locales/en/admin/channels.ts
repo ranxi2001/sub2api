@@ -208,6 +208,7 @@ export default {
         timePricingEveryDay: 'Every day (Monday-Sunday, including weekends)',
         timePricingWeekdaysOnly: 'Weekdays only (Monday-Friday)',
         addTimePeriod: 'Add period',
+        timePeriod: 'Period',
         startTime: 'Start time',
         endTime: 'End time',
         multiplier: 'Multiplier',
