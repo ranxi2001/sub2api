@@ -194,6 +194,15 @@ func applyDurableUsageBilling(ctx context.Context, repo DurableUsageBillingRepos
 	return recovered != nil && recovered.Result.Applied, nil
 }
 
+// Preserve the optional quota worker through the production billing wrappers.
+func (r *durableUsageBillingLanes) StartQuotaDeltaWorker(ctx context.Context, auth APIKeyAuthCacheInvalidator) {
+	if ledger, ok := r.DurableUsageBillingRepository.(interface {
+		StartQuotaDeltaWorker(context.Context, APIKeyAuthCacheInvalidator)
+	}); ok {
+		ledger.StartQuotaDeltaWorker(ctx, auth)
+	}
+}
+
 // This provider deliberately shares the pool's shutdown/join boundary. It does
 // not start financial work merely by constructing a repository in a test/tool.
 func ProvideUsageRecordWorkerPool(cfg *config.Config, billing UsageBillingRepository, cache *BillingCacheService, auth APIKeyAuthCacheInvalidator, settings *SettingService) *UsageRecordWorkerPool {

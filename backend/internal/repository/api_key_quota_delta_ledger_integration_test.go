@@ -128,18 +128,36 @@ func TestQuotaDeltaKillRestart(t *testing.T) {
 }
 
 func TestQuotaDeltaProviderInvalidatesAuth(t *testing.T) {
-	r, c, _, _ := durableBillingFixture(t)
-	var key string
-	require.NoError(t, r.db.QueryRow(`UPDATE api_keys SET quota=1 WHERE id=$1 RETURNING key`, c.APIKeyID).Scan(&key))
-	require.NoError(t, insertTestDelta(r, c.APIKeyID, 1, "provider"))
-	calls := make(chan string, 1)
-	spy := quotaAuthSpy{invalidate: func(got string) { calls <- got }}
-	pool := service.ProvideUsageRecordWorkerPool(&config.Config{}, r, nil, spy, nil)
-	defer pool.Stop()
-	select {
-	case got := <-calls:
-		require.Equal(t, key, got)
-	case <-time.After(5 * time.Second):
-		t.Fatal("provider did not forward auth invalidation")
+	for _, wrapped := range []bool{false, true} {
+		t.Run(fmt.Sprintf("wrapped=%t", wrapped), func(t *testing.T) {
+			r, c, _, _ := durableBillingFixture(t)
+			var key string
+			require.NoError(t, r.db.QueryRow(`UPDATE api_keys SET quota=1 WHERE id=$1 RETURNING key`, c.APIKeyID).Scan(&key))
+			require.NoError(t, insertTestDelta(r, c.APIKeyID, 1, "provider"))
+			calls := make(chan string, 1)
+			spy := quotaAuthSpy{invalidate: func(got string) { calls <- got }}
+			var billing service.UsageBillingRepository = r
+			if wrapped {
+				lanes := service.NewUsageBillingLaneCombiner(r)
+				defer lanes.Stop()
+				billing = service.ProvideUsageBillingRepository(lanes)
+			}
+			pool := service.ProvideUsageRecordWorkerPool(&config.Config{}, billing, nil, spy, nil)
+			defer pool.Stop()
+			select {
+			case got := <-calls:
+				require.Equal(t, key, got)
+			case <-time.After(5 * time.Second):
+				t.Fatal("provider did not forward auth invalidation")
+			}
+
+			var used, status string
+			require.NoError(t, r.db.QueryRow(`SELECT quota_used::text,status FROM api_keys WHERE id=$1`, c.APIKeyID).Scan(&used, &status))
+			require.Equal(t, "1.00000000", used)
+			require.Equal(t, service.StatusAPIKeyQuotaExhausted, status)
+			var applied bool
+			require.NoError(t, r.db.QueryRow(`SELECT applied FROM api_key_quota_delta_ledger WHERE api_key_id=$1 AND idempotency_key='provider'`, c.APIKeyID).Scan(&applied))
+			require.True(t, applied)
+		})
 	}
 }
