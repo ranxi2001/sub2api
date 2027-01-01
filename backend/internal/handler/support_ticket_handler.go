@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -39,7 +38,7 @@ type supportTicketReplyRequest struct {
 	Body string `json:"body"`
 	// Status after an admin reply: replied (default), processing or closed.
 	Status string `json:"status"`
-	// AttachmentIDs binds images uploaded beforehand to this message.
+	// AttachmentIDs binds files uploaded beforehand to this message.
 	AttachmentIDs []int64 `json:"attachment_ids"`
 }
 
@@ -313,13 +312,13 @@ func (h *SupportTicketHandler) AdminDelete(c *gin.Context) {
 
 // ---- attachments (#1418) ----
 
-// UploadAttachment stores one image for a message the user is composing.
+// UploadAttachment stores one file for a message the user is composing.
 func (h *SupportTicketHandler) UploadAttachment(c *gin.Context) { h.uploadAttachment(c, false) }
 
 // AdminUploadAttachment is UploadAttachment for the admin reply box.
 func (h *SupportTicketHandler) AdminUploadAttachment(c *gin.Context) { h.uploadAttachment(c, true) }
 
-// AttachmentContent serves one image to the ticket's author or an admin.
+// AttachmentContent serves one file to the ticket's author or an admin.
 func (h *SupportTicketHandler) AttachmentContent(c *gin.Context) { h.attachmentContent(c, false) }
 
 // AdminAttachmentContent is AttachmentContent for admins.
@@ -341,7 +340,7 @@ func (h *SupportTicketHandler) uploadAttachment(c *gin.Context, admin bool) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, service.SupportTicketAttachmentHardCapBytes+(1<<20))
 	fileHeader, err := c.FormFile("file")
 	if err != nil {
-		response.BadRequest(c, "an image file is required")
+		response.BadRequest(c, "a file is required")
 		return
 	}
 	if fileHeader.Size > service.SupportTicketAttachmentHardCapBytes {
@@ -391,9 +390,14 @@ func (h *SupportTicketHandler) attachmentContent(c *gin.Context, admin bool) {
 	header.Set("Content-Type", attachment.ContentType)
 	header.Set("X-Content-Type-Options", "nosniff")
 	header.Set("Cache-Control", "private, max-age=300")
-	if name := strings.TrimSpace(attachment.FileName); name != "" {
-		header.Set("Content-Disposition", fmt.Sprintf("inline; filename*=UTF-8''%s", url.PathEscape(name)))
+	disposition := "attachment"
+	if strings.HasPrefix(attachment.ContentType, "image/") {
+		disposition = "inline"
 	}
+	if name := strings.TrimSpace(attachment.FileName); name != "" {
+		disposition += "; filename*=UTF-8''" + url.PathEscape(name)
+	}
+	header.Set("Content-Disposition", disposition)
 	http.ServeContent(c.Writer, c.Request, "", attachment.CreatedAt, file)
 }
 

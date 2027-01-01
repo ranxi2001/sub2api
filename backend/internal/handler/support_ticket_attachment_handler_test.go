@@ -74,6 +74,8 @@ func TestSupportTicketAttachmentUploadAndServe(t *testing.T) {
 	require.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
 	require.Equal(t, supportTicketHandlerTestPNG, rec.Body.Bytes())
 
+	require.Equal(t, "inline; filename*=UTF-8''error.png", rec.Header().Get("Content-Disposition"))
+
 	// Another user gets a 404: attachment existence must not leak.
 	rec = supportTicketRawGet(t, router, "/api/v1/support-tickets/attachments/1", "other", false)
 	require.Equal(t, http.StatusNotFound, rec.Code)
@@ -86,6 +88,21 @@ func TestSupportTicketAttachmentUploadAndServe(t *testing.T) {
 	rec = supportTicketRawGet(t, router, "/api/v1/admin/support-tickets/attachments/1", "me", true)
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, supportTicketHandlerTestPNG, rec.Body.Bytes())
+}
+
+func TestSupportTicketPDFDownload(t *testing.T) {
+	router, _ := newSupportTicketTestRouter(t, true)
+	data := []byte("%PDF-2.0\n")
+	status, env, _ := supportTicketUpload(t, router, "/api/v1/support-tickets/attachments", "me", "my report.pdf", data)
+	require.Equal(t, http.StatusOK, status, env.Message)
+	for _, prefix := range []string{"/api/v1", "/api/v1/admin"} {
+		rec := supportTicketRawGet(t, router, prefix+"/support-tickets/attachments/1", "me", prefix == "/api/v1/admin")
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.Equal(t, "application/pdf", rec.Header().Get("Content-Type"))
+		require.Equal(t, "attachment; filename*=UTF-8''my%20report.pdf", rec.Header().Get("Content-Disposition"))
+		require.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+		require.Equal(t, data, rec.Body.Bytes())
+	}
 }
 
 func TestSupportTicketAttachmentUploadRejections(t *testing.T) {

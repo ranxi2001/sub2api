@@ -21,8 +21,8 @@ export const SUPPORT_TICKET_CATEGORY_MAX = 32
 export const SUPPORT_TICKET_MAX_CATEGORIES = 20
 export const SUPPORT_TICKET_NOTICE_MAX = 500
 export const SUPPORT_TICKET_MAX_OPEN_LIMIT = 50
-/** Image attachments (#1418): the picker accept list mirrors the server sniffing. */
-export const SUPPORT_TICKET_ATTACHMENT_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp'
+/** Attachments (#1418): the picker accept list mirrors the server sniffing. */
+export const SUPPORT_TICKET_ATTACHMENT_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp,application/pdf,.pdf'
 /** Fallbacks matching the server defaults, used until a summary reports the real limits. */
 export const SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_BYTES = 5 * 1024 * 1024
 export const SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_PER_MESSAGE = 4
@@ -108,7 +108,7 @@ export interface SupportTicket {
   ai_review?: SupportTicketAIReview
 }
 
-/** One image attached to a message. `url` needs auth; fetch it as a blob. */
+/** One file attached to a message. `url` needs auth; fetch it as a blob. */
 export interface SupportTicketAttachment {
   id: number
   ticket_id?: number
@@ -303,7 +303,7 @@ function attachmentBase(admin: boolean): string {
   return admin ? '/admin/support-tickets/attachments' : '/support-tickets/attachments'
 }
 
-/** Uploads one image; the returned attachment binds when the message is sent. */
+/** Uploads one file; the returned attachment binds when the message is sent. */
 export async function uploadTicketAttachment(file: File, admin = false): Promise<SupportTicketAttachment> {
   const form = new FormData()
   form.append('file', file)
