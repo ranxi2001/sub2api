@@ -217,6 +217,23 @@ describe('admin AccountsView lite account list', () => {
     vi.restoreAllMocks()
   })
 
+  it('shows an inline list error and retries without losing the page shell', async () => {
+    listAccounts
+      .mockRejectedValueOnce(new Error('account service unavailable'))
+      .mockResolvedValueOnce({ items: [listRow], total: 1, page: 1, page_size: 20, pages: 1 })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.get('[role="alert"]').text()).toContain('account service unavailable')
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+
+    expect(listAccounts).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.find('[data-account-name="compact row"]').exists()).toBe(true)
+  })
+
   it.each([
     {},
     { rate_limit_reset_at: '2099-01-01T00:00:00Z' },

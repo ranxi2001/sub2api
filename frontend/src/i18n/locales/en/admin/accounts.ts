@@ -2,6 +2,7 @@ export default {
 
     accounts: {
       streamOnly: 'Streaming requests only',
+      listLoadError: 'Failed to load accounts',
       streamOnlyHint: 'This account will not receive non-streaming requests.',
       antiDistillation: {
         title: 'Account anti-distillation protection',
