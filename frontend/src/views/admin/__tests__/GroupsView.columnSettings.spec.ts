@@ -198,6 +198,18 @@ const BaseDialogStub = {
   template: '<div v-if="show"><slot /><slot name="footer" /></div>',
 }
 
+const ConfirmDialogStub = {
+  props: ['show', 'title', 'message'],
+  emits: ['confirm', 'cancel'],
+  template: `
+    <div v-if="show" data-testid="discard-dialog">
+      <span>{{ title }}</span><span>{{ message }}</span>
+      <button data-testid="discard-confirm" @click="$emit('confirm')">confirm</button>
+      <button data-testid="discard-cancel" @click="$emit('cancel')">cancel</button>
+    </div>
+  `,
+}
+
 const IconStub = {
   props: ['name'],
   template: '<span data-test="icon">{{ name }}</span>',
@@ -212,7 +224,7 @@ const mountView = async () => {
         DataTable: DataTableStub,
         Pagination: true,
         BaseDialog: BaseDialogStub,
-        ConfirmDialog: true,
+        ConfirmDialog: ConfirmDialogStub,
         EmptyState: true,
         Select: SelectStub,
         PlatformIcon: true,
@@ -340,6 +352,25 @@ describe('admin GroupsView column settings', () => {
       }),
     })
     expect(routerReplace.mock.calls[0][0].query.page).toBeUndefined()
+  })
+
+  it('protects an edited create draft before allowing the modal to close', async () => {
+    const wrapper = await mountView()
+
+    await wrapper.get('[data-tour="groups-create-btn"]').trigger('click')
+    await flushPromises()
+    const nameInput = wrapper.get('#create-group-form input')
+    await nameInput.setValue('Changed group')
+
+    const cancelButton = wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'common.cancel')
+    expect(cancelButton).toBeTruthy()
+    await cancelButton!.trigger('click')
+
+    expect(wrapper.find('[data-testid="discard-dialog"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="discard-confirm"]').trigger('click')
+    expect(wrapper.find('#create-group-form').exists()).toBe(false)
   })
 
   afterEach(() => {
