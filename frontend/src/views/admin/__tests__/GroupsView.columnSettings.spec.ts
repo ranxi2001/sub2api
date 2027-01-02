@@ -18,6 +18,8 @@ const {
   isCurrentStep,
   nextStep,
   authState,
+  routeState,
+  routerReplace,
 } = vi.hoisted(() => ({
   listGroups: vi.fn(),
   getAllGroups: vi.fn(),
@@ -31,6 +33,8 @@ const {
   isCurrentStep: vi.fn(),
   nextStep: vi.fn(),
   authState: { isSimpleMode: false },
+  routeState: { query: {} as Record<string, string> },
+  routerReplace: vi.fn(),
 }))
 
 const messages: Record<string, string> = {
@@ -69,6 +73,11 @@ vi.mock('@/api/admin', () => ({
       list: listAccounts,
     },
   },
+}))
+
+vi.mock('vue-router', () => ({
+  useRoute: () => routeState,
+  useRouter: () => ({ replace: routerReplace }),
 }))
 
 vi.mock('@/stores/app', () => ({
@@ -189,6 +198,18 @@ const BaseDialogStub = {
   template: '<div v-if="show"><slot /><slot name="footer" /></div>',
 }
 
+const ConfirmDialogStub = {
+  props: ['show', 'title', 'message'],
+  emits: ['confirm', 'cancel'],
+  template: `
+    <div v-if="show" data-testid="discard-dialog">
+      <span>{{ title }}</span><span>{{ message }}</span>
+      <button data-testid="discard-confirm" @click="$emit('confirm')">confirm</button>
+      <button data-testid="discard-cancel" @click="$emit('cancel')">cancel</button>
+    </div>
+  `,
+}
+
 const IconStub = {
   props: ['name'],
   template: '<span data-test="icon">{{ name }}</span>',
@@ -203,7 +224,7 @@ const mountView = async () => {
         DataTable: DataTableStub,
         Pagination: true,
         BaseDialog: BaseDialogStub,
-        ConfirmDialog: true,
+        ConfirmDialog: ConfirmDialogStub,
         EmptyState: true,
         Select: SelectStub,
         PlatformIcon: true,
@@ -252,6 +273,8 @@ describe('admin GroupsView column settings', () => {
     isCurrentStep.mockReset()
     nextStep.mockReset()
     authState.isSimpleMode = false
+    routeState.query = {}
+    routerReplace.mockReset()
 
     listGroups.mockResolvedValue({
       items: [createGroup()],
@@ -284,6 +307,70 @@ describe('admin GroupsView column settings', () => {
       expect.anything(),
     )
     expect(wrapper.find('select').text()).not.toContain('admin.groups.allGroups')
+  })
+
+  it('hydrates the group list state from the URL query', async () => {
+    routeState.query = {
+      q: 'core',
+      platform: 'openai',
+      status: 'inactive',
+      is_exclusive: 'true',
+      page: '3',
+      page_size: '50',
+      sort_by: 'name',
+      sort_order: 'desc',
+    }
+
+    await mountView()
+
+    expect(listGroups).toHaveBeenCalledWith(
+      3,
+      50,
+      expect.objectContaining({
+        search: 'core',
+        platform: 'openai',
+        status: 'inactive',
+        is_exclusive: true,
+        sort_by: 'name',
+        sort_order: 'desc',
+      }),
+      expect.anything(),
+    )
+  })
+
+  it('writes filter changes back to the URL and resets the page', async () => {
+    routeState.query = { page: '4', page_size: '20' }
+    const wrapper = await mountView()
+
+    await wrapper.findAll('select')[0].setValue('openai')
+    await flushPromises()
+
+    expect(routerReplace).toHaveBeenCalledWith({
+      query: expect.objectContaining({
+        platform: 'openai',
+        page_size: '20',
+      }),
+    })
+    expect(routerReplace.mock.calls[0][0].query.page).toBeUndefined()
+  })
+
+  it('protects an edited create draft before allowing the modal to close', async () => {
+    const wrapper = await mountView()
+
+    await wrapper.get('[data-tour="groups-create-btn"]').trigger('click')
+    await flushPromises()
+    const nameInput = wrapper.get('#create-group-form input')
+    await nameInput.setValue('Changed group')
+
+    const cancelButton = wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'common.cancel')
+    expect(cancelButton).toBeTruthy()
+    await cancelButton!.trigger('click')
+
+    expect(wrapper.find('[data-testid="discard-dialog"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="discard-confirm"]').trigger('click')
+    expect(wrapper.find('#create-group-form').exists()).toBe(false)
   })
 
   afterEach(() => {

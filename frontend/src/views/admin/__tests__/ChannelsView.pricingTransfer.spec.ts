@@ -180,7 +180,12 @@ function nameInput(wrapper: ReturnType<typeof mountView>) {
 }
 
 async function cancelDialog(wrapper: ReturnType<typeof mountView>) {
-  await wrapper.findAll('button').find(button => button.text() === 'common.cancel')!.trigger('click')
+  const buttons = wrapper.findAll('button')
+  const cancel = buttons.find(button => button.text() === 'common.cancel')
+  await cancel!.trigger('click')
+  await flushPromises()
+  const discard = wrapper.find('[data-testid="import-confirm"] button')
+  if (discard.exists()) await discard.trigger('click')
 }
 
 describe('ChannelsView pricing import', () => {

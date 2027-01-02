@@ -25,7 +25,7 @@
               :options="statusFilterOptions"
               :placeholder="t('admin.channels.allStatus', 'All Status')"
               class="w-40"
-              @change="loadChannels"
+              @change="handleStatusChange"
             />
           </div>
 
@@ -71,6 +71,12 @@
               <input data-testid="selected-pricing-import" type="file" accept=".json,application/json" class="sr-only" :aria-label="t('admin.channels.pricingTransfer.importSelected')" :disabled="readingPricing || listActionBusy" @change="importListPricing($event, true)" />
             </label>
           </div>
+        </div>
+        <div v-if="loadError" role="alert" class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
+          <span>{{ loadError }}</span>
+          <button type="button" class="btn btn-secondary btn-sm" :disabled="loading" @click="loadChannels">
+            {{ loading ? t('common.loading', 'Loading...') : t('common.retry', 'Retry') }}
+          </button>
         </div>
         <DataTable
           v-model:selected-keys="selectedChannelKeys"
@@ -191,14 +197,23 @@
       width="extra-wide"
       :close-on-escape="!submitting"
       :show-close-button="!submitting"
-      @close="closeDialog"
+      @close="requestClose"
     >
       <div class="channel-dialog-body">
+        <p v-if="submitError" role="alert" class="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
+          {{ submitError }}
+        </p>
         <p v-if="pricingDraft" class="mb-4 rounded-lg bg-primary-50 p-3 text-sm text-primary-800 dark:bg-primary-900/20 dark:text-primary-200">
           {{ t('admin.channels.pricingTransfer.draftHint') }}
           <span v-if="pricingImportQueue.length">{{ t('admin.channels.pricingTransfer.remainingImports', { count: pricingImportQueue.length }) }}</span>
         </p>
         <!-- Tab Bar -->
+        <div v-if="groupsError" role="alert" class="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+          <span>{{ groupsError }}</span>
+          <button type="button" class="btn btn-secondary btn-sm" :disabled="groupsLoading" @click="loadGroups">
+            {{ groupsLoading ? t('common.loading', 'Loading...') : t('common.retry', 'Retry') }}
+          </button>
+        </div>
         <div class="flex items-center border-b border-gray-200 dark:border-dark-700 flex-shrink-0 -mx-4 sm:-mx-6 px-4 sm:px-6 -mt-3 sm:-mt-4">
           <!-- Basic Settings Tab -->
           <button
@@ -227,6 +242,30 @@
         <form id="channel-form" @submit.prevent="handleSubmit" class="flex-1 overflow-y-auto pt-4">
           <!-- Basic Settings Tab -->
           <div v-show="activeTab === 'basic'" class="space-y-5">
+            <section data-testid="channel-config-summary" class="rounded-xl border border-primary-100 bg-primary-50/70 p-4 dark:border-primary-900/50 dark:bg-primary-950/20">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.channels.form.configSummaryTitle', 'Configuration summary') }}</h2>
+                  <p class="mt-1 text-xs text-gray-600 dark:text-dark-300">{{ t('admin.channels.form.configSummaryHint', 'Review the routing and billing impact before saving.') }}</p>
+                </div>
+                <span
+                  class="rounded-full px-2.5 py-1 text-xs font-medium"
+                  :class="channelConfigSummary.warnings.length ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200' : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200'"
+                >
+                  {{ channelConfigSummary.warnings.length ? t('admin.channels.form.configSummaryReview', { count: channelConfigSummary.warnings.length }) : t('admin.channels.form.configSummaryReady', 'Ready to review') }}
+                </span>
+              </div>
+              <dl class="mt-4 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+                <div class="rounded-lg bg-white/80 p-3 dark:bg-dark-800/70"><dt class="text-gray-500 dark:text-dark-400">{{ t('admin.channels.form.configSummaryPlatforms', 'Platforms') }}</dt><dd class="mt-1 text-base font-semibold tabular-nums text-gray-900 dark:text-white">{{ channelConfigSummary.platforms }}</dd></div>
+                <div class="rounded-lg bg-white/80 p-3 dark:bg-dark-800/70"><dt class="text-gray-500 dark:text-dark-400">{{ t('admin.channels.form.configSummaryGroups', 'Groups') }}</dt><dd class="mt-1 text-base font-semibold tabular-nums text-gray-900 dark:text-white">{{ channelConfigSummary.groups }}</dd></div>
+                <div class="rounded-lg bg-white/80 p-3 dark:bg-dark-800/70"><dt class="text-gray-500 dark:text-dark-400">{{ t('admin.channels.form.configSummaryPricing', 'Pricing rules') }}</dt><dd class="mt-1 text-base font-semibold tabular-nums text-gray-900 dark:text-white">{{ channelConfigSummary.pricing }}</dd></div>
+                <div class="rounded-lg bg-white/80 p-3 dark:bg-dark-800/70"><dt class="text-gray-500 dark:text-dark-400">{{ t('admin.channels.form.configSummaryMappings', 'Mappings') }}</dt><dd class="mt-1 text-base font-semibold tabular-nums text-gray-900 dark:text-white">{{ channelConfigSummary.mappings }}</dd></div>
+              </dl>
+              <ul v-if="channelConfigSummary.warnings.length" class="mt-3 space-y-1 text-xs text-amber-800 dark:text-amber-200">
+                <li v-for="warning in channelConfigSummary.warnings" :key="warning" class="flex items-start gap-2"><span aria-hidden="true">•</span><span>{{ warning }}</span></li>
+              </ul>
+            </section>
+
             <!-- Name -->
             <div>
               <label class="input-label">{{ t('admin.channels.form.name', 'Name') }} <span class="text-red-500">*</span></label>
@@ -446,52 +485,10 @@
             </div>
 
             <!-- Model Mapping -->
-            <div>
-              <div class="mb-1 flex items-center justify-between">
-                <label class="input-label text-xs mb-0">{{ t('admin.channels.form.modelMapping', 'Model Mapping') }}</label>
-                <button type="button" @click="addMappingEntry(sIdx)" class="text-xs text-primary-600 hover:text-primary-700">
-                  + {{ t('common.add', 'Add') }}
-                </button>
-              </div>
-              <div
-                v-if="Object.keys(section.model_mapping).length === 0"
-                class="rounded border border-dashed border-gray-300 p-2 text-center text-xs text-gray-400 dark:border-dark-500"
-              >
-                {{ t('admin.channels.form.noMappingRules', 'No mapping rules. Click "Add" to create one.') }}
-              </div>
-              <div v-else class="space-y-1">
-                <div
-                  v-for="(_, srcModel) in section.model_mapping"
-                  :key="srcModel"
-                  class="flex items-center gap-2"
-                >
-                  <input
-                    :value="srcModel"
-                    type="text"
-                    class="input flex-1 text-xs"
-                    :class="platformTextClass(section.platform)"
-                    :placeholder="t('admin.channels.form.mappingSource', 'Source model')"
-                    @change="renameMappingKey(sIdx, srcModel, ($event.target as HTMLInputElement).value)"
-                  />
-                  <span class="text-gray-400 text-xs">→</span>
-                  <input
-                    :value="section.model_mapping[srcModel]"
-                    type="text"
-                    class="input flex-1 text-xs"
-                    :class="platformTextClass(section.platform)"
-                    :placeholder="t('admin.channels.form.mappingTarget', 'Target model')"
-                    @input="section.model_mapping[srcModel] = ($event.target as HTMLInputElement).value"
-                  />
-                  <button
-                    type="button"
-                    @click="removeMappingEntry(sIdx, srcModel)"
-                    class="rounded p-0.5 text-gray-400 hover:text-red-500"
-                  >
-                    <Icon name="trash" size="sm" />
-                  </button>
-                </div>
-              </div>
-            </div>
+            <ChannelModelMappingEditor
+              :model-value="section.model_mapping"
+              @update:model-value="section.model_mapping = $event"
+            />
 
             <!-- Model Pricing -->
             <div>
@@ -678,7 +675,7 @@
 
       <template #footer>
         <div class="flex justify-end gap-3">
-          <button @click="closeDialog" type="button" :disabled="submitting" class="btn btn-secondary">
+          <button @click="requestClose" type="button" :disabled="submitting" class="btn btn-secondary">
             {{ t('common.cancel', 'Cancel') }}
           </button>
           <button
@@ -697,6 +694,17 @@
         </div>
       </template>
     </BaseDialog>
+
+    <ConfirmDialog
+      :show="showDiscardDialog"
+      :title="t('admin.channels.discardChanges', 'Discard unsaved changes?')"
+      :message="t('admin.channels.discardChangesMessage', 'Your changes will be lost.')"
+      :confirm-text="t('common.discard', 'Discard')"
+      :cancel-text="t('common.keepEditing', 'Keep editing')"
+      :danger="true"
+      @confirm="confirmDiscard"
+      @cancel="showDiscardDialog = false"
+    />
 
     <BulkEditChannelDialog :notice-user-id="authStore.user?.id"
       :show="showBulkEdit"
@@ -733,13 +741,13 @@
 
 <script setup lang="ts">
 
-import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, reactive, computed, inject, onBeforeUnmount, onMounted, onUnmounted, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { MAX_PRICING_FILE_BYTES, parseChannelPricing, serializeChannelPricing } from './channelPricingTransfer'
 import { channelPricingToPlatforms, parsePricingCollection, parsePricingImport, serializePricingBundle, serializePricingCollection, type PricingBundle } from './channelPricingBundle'
-import { useRoute } from 'vue-router'
+import { matchedRouteKey, onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
@@ -765,11 +773,13 @@ import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import PricingEntryCard from '@/components/admin/channel/PricingEntryCard.vue'
+import ChannelModelMappingEditor from '@/components/admin/channel/ChannelModelMappingEditor.vue'
 import BulkEditChannelDialog from '@/components/admin/channel/BulkEditChannelDialog.vue'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { useKeyedDebouncedSearch } from '@/composables/useKeyedDebouncedSearch'
 
 const operationsRoute = useRoute()
+const operationsRouter = useRouter()
 const { t } = useI18n()
 const appStore = useAppStore()
 
@@ -861,6 +871,7 @@ const bulkInitialPricingById = ref<Record<number, PricingBundle>>()
 const pricingDraft = ref(false)
 const pricingImportQueue = ref<PricingBundle[]>([])
 const loading = ref(false)
+const loadError = ref('')
 const searchQuery = ref('')
 const filters = reactive({ status: '' })
 const pagination = reactive({
@@ -872,12 +883,78 @@ const sortState = reactive({
   sort_by: 'created_at',
   sort_order: 'desc' as 'asc' | 'desc'
 })
+
+function queryString(value: unknown): string {
+  if (Array.isArray(value)) return String(value[0] ?? '')
+  return typeof value === 'string' ? value : ''
+}
+
+function positiveQueryNumber(value: unknown, fallback: number, max = Number.MAX_SAFE_INTEGER): number {
+  const parsed = Number.parseInt(queryString(value), 10)
+  return Number.isSafeInteger(parsed) && parsed > 0 ? Math.min(parsed, max) : fallback
+}
+
+function applyListStateFromRoute(): boolean {
+  const routeQuery = operationsRoute?.query ?? {}
+  const nextSearch = queryString(routeQuery.search)
+  const nextStatus = ['active', 'disabled'].includes(queryString(routeQuery.status))
+    ? queryString(routeQuery.status)
+    : ''
+  const nextPage = positiveQueryNumber(routeQuery.page, 1)
+  const nextPageSize = positiveQueryNumber(routeQuery.page_size, pagination.page_size, 1000)
+  const requestedSortBy = queryString(routeQuery.sort_by)
+  const nextSortBy = ['name', 'status', 'created_at'].includes(requestedSortBy) ? requestedSortBy : 'created_at'
+  const nextSortOrder = queryString(routeQuery.sort_order) === 'asc' ? 'asc' : 'desc'
+  const changed = searchQuery.value !== nextSearch
+    || filters.status !== nextStatus
+    || pagination.page !== nextPage
+    || pagination.page_size !== nextPageSize
+    || sortState.sort_by !== nextSortBy
+    || sortState.sort_order !== nextSortOrder
+
+  searchQuery.value = nextSearch
+  filters.status = nextStatus
+  pagination.page = nextPage
+  pagination.page_size = nextPageSize
+  sortState.sort_by = nextSortBy
+  sortState.sort_order = nextSortOrder
+  return changed
+}
+
+function replaceListQuery() {
+  if (!operationsRouter || !operationsRoute) return
+  void operationsRouter.replace({
+    query: {
+      ...operationsRoute.query,
+      search: searchQuery.value.trim() || undefined,
+      status: filters.status || undefined,
+      page: pagination.page > 1 ? String(pagination.page) : undefined,
+      page_size: String(pagination.page_size),
+      sort_by: sortState.sort_by !== 'created_at' ? sortState.sort_by : undefined,
+      sort_order: sortState.sort_order !== 'desc' ? sortState.sort_order : undefined,
+    },
+  })
+}
+
 watch(() => [searchQuery.value, filters.status], () => { selectedChannelKeys.value = [] })
+let listQueryInitialized = false
+watch(
+  () => [operationsRoute?.query?.search, operationsRoute?.query?.status, operationsRoute?.query?.page, operationsRoute?.query?.page_size, operationsRoute?.query?.sort_by, operationsRoute?.query?.sort_order],
+  () => {
+    if (!listQueryInitialized) return
+    if (applyListStateFromRoute()) {
+      selectedChannelKeys.value = []
+      loadChannels()
+    }
+  },
+)
 
 // Dialog state
 const showDialog = ref(false)
 const editingChannel = ref<Channel | null>(null)
 const submitting = ref(false)
+const showDiscardDialog = ref(false)
+const submitError = ref('')
 const showDeleteDialog = ref(false)
 const deletingChannel = ref<Channel | null>(null)
 const activeTab = ref<string>('basic')
@@ -885,6 +962,7 @@ const activeTab = ref<string>('basic')
 // Groups
 const allGroups = ref<AdminGroup[]>([])
 const groupsLoading = ref(false)
+const groupsError = ref('')
 
 // All channels for group-conflict detection (independent of current page)
 const allChannelsForConflict = ref<Channel[]>([])
@@ -900,6 +978,34 @@ const form = reactive({
   platforms: [] as PlatformSection[],
   apply_pricing_to_account_stats: false,
 })
+
+const initialFormSnapshot = ref('')
+const isFormDirty = computed(() => showDialog.value && initialFormSnapshot.value !== JSON.stringify(form))
+
+function captureFormSnapshot() {
+  initialFormSnapshot.value = JSON.stringify(form)
+}
+
+function beforeUnload(event: BeforeUnloadEvent) {
+  if (!isFormDirty.value) return
+  event.preventDefault()
+  event.returnValue = ''
+}
+
+watch(isFormDirty, dirty => {
+  if (dirty) window.addEventListener('beforeunload', beforeUnload)
+  else window.removeEventListener('beforeunload', beforeUnload)
+}, { immediate: true })
+
+if (inject(matchedRouteKey, null)) {
+  onBeforeRouteLeave((to, from) => {
+    if (to.path === from.path) return true
+    if (!isFormDirty.value) return true
+    return window.confirm(t('admin.channels.discardChangesMessage', 'Your changes will be lost.'))
+  })
+}
+
+onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
 
 let abortController: AbortController | null = null
 
@@ -917,6 +1023,31 @@ function formatDate(value: string): string {
 
 // ── Platform section helpers ──
 const activePlatforms = computed(() => form.platforms.filter(s => s.enabled).map(s => s.platform))
+
+const channelConfigSummary = computed(() => {
+  const enabled = form.platforms.filter(section => section.enabled)
+  const groupIds = new Set(enabled.flatMap(section => section.group_ids))
+  const pricing = enabled.reduce((total, section) => total + section.model_pricing.length, 0)
+  const mappings = enabled.reduce((total, section) => total + Object.keys(section.model_mapping).length, 0)
+  const warnings: string[] = []
+
+  if (!enabled.length) warnings.push(t('admin.channels.form.configSummaryNoPlatform', 'Enable at least one platform.'))
+  for (const section of enabled) {
+    const label = t('admin.groups.platforms.' + section.platform, catalogPlatformLabel(section.platform))
+    if (!section.group_ids.length) {
+      warnings.push(t('admin.channels.form.configSummaryNoGroup', { platform: label }, `${label} has no group selected.`))
+    }
+    const incomplete = Object.entries(section.model_mapping).filter(([source, target]) => !source.trim() || !target.trim()).length
+    if (incomplete) {
+      warnings.push(t('admin.channels.form.configSummaryIncompleteMapping', { platform: label, count: incomplete }, `${label} has {count} incomplete mapping(s).`))
+    }
+  }
+  if (form.restrict_models && pricing === 0) {
+    warnings.push(t('admin.channels.form.configSummaryRestrictedWithoutPricing', 'Model restriction is enabled but no pricing rules are configured.'))
+  }
+
+  return { platforms: enabled.length, groups: groupIds.size, pricing, mappings, warnings }
+})
 
 function addPlatformSection(platform: GroupPlatform) {
   form.platforms.push({
@@ -1248,32 +1379,6 @@ function removePricingEntry(sectionIdx: number, idx: number) {
   form.platforms[sectionIdx].model_pricing.splice(idx, 1)
 }
 
-// ── Model Mapping helpers ──
-function addMappingEntry(sectionIdx: number) {
-  const mapping = form.platforms[sectionIdx].model_mapping
-  let key = ''
-  let i = 1
-  while (key === '' || key in mapping) {
-    key = `model-${i}`
-    i++
-  }
-  mapping[key] = ''
-}
-
-function removeMappingEntry(sectionIdx: number, key: string) {
-  delete form.platforms[sectionIdx].model_mapping[key]
-}
-
-function renameMappingKey(sectionIdx: number, oldKey: string, newKey: string) {
-  newKey = newKey.trim()
-  if (!newKey || newKey === oldKey) return
-  const mapping = form.platforms[sectionIdx].model_mapping
-  if (newKey in mapping) return
-  const value = mapping[oldKey]
-  delete mapping[oldKey]
-  mapping[newKey] = value
-}
-
 // ── Account Stats Pricing helpers ──
 function addAccountStatsRule(sectionIdx: number) {
   form.platforms[sectionIdx].account_stats_pricing_rules.push({
@@ -1441,8 +1546,13 @@ function formToAPI(): { group_ids: number[], model_pricing: ChannelModelPricing[
     group_ids.push(...section.group_ids)
 
     // Model mapping per platform
-    if (Object.keys(section.model_mapping).length > 0) {
-      model_mapping[section.platform] = { ...section.model_mapping }
+    const cleanMapping = Object.fromEntries(
+      Object.entries(section.model_mapping)
+        .map(([source, target]) => [source.trim(), target.trim()] as const)
+        .filter(([source, target]) => source.length > 0 && target.length > 0),
+    )
+    if (Object.keys(cleanMapping).length > 0) {
+      model_mapping[section.platform] = cleanMapping
     }
 
     // Model pricing with platform tag
@@ -1603,6 +1713,7 @@ function apiToForm(channel: Channel): PlatformSection[] {
 
 // ── Load data ──
 async function loadChannels() {
+  loadError.value = ''
   if (abortController) abortController.abort()
   const ctrl = new AbortController()
   abortController = ctrl
@@ -1619,10 +1730,14 @@ async function loadChannels() {
     if (ctrl.signal.aborted || abortController !== ctrl) return
     channels.value = response.items || []
     pagination.total = response.total
+    const responseWithPagination = response as typeof response & { page?: number; page_size?: number }
+    pagination.page = responseWithPagination.page || pagination.page
+    pagination.page_size = responseWithPagination.page_size || pagination.page_size
   } catch (error: unknown) {
     const e = error as { name?: string; code?: string }
     if (e?.name === 'AbortError' || e?.code === 'ERR_CANCELED') return
-    appStore.showError(extractApiErrorMessage(error, t('admin.channels.loadError', 'Failed to load channels')))
+    loadError.value = extractApiErrorMessage(error, t('admin.channels.loadError', 'Failed to load channels'))
+    appStore.showError(loadError.value)
   } finally {
     if (abortController === ctrl) {
       loading.value = false
@@ -1632,11 +1747,12 @@ async function loadChannels() {
 }
 
 async function loadGroups() {
+  groupsError.value = ''
   groupsLoading.value = true
   try {
     allGroups.value = await adminAPI.groups.getAll()
   } catch (error) {
-    console.error('Error loading groups:', error)
+    groupsError.value = extractApiErrorMessage(error, t('admin.channels.groupsLoadError', 'Failed to load groups'))
   } finally {
     groupsLoading.value = false
   }
@@ -1657,18 +1773,27 @@ function handleSearch() {
   clearTimeout(searchTimeout)
   searchTimeout = setTimeout(() => {
     pagination.page = 1
+    replaceListQuery()
     loadChannels()
   }, 300)
 }
 
+function handleStatusChange() {
+  pagination.page = 1
+  replaceListQuery()
+  loadChannels()
+}
+
 function handlePageChange(page: number) {
   pagination.page = page
+  replaceListQuery()
   loadChannels()
 }
 
 function handlePageSizeChange(pageSize: number) {
   pagination.page_size = pageSize
   pagination.page = 1
+  replaceListQuery()
   loadChannels()
 }
 
@@ -1676,6 +1801,7 @@ function handleSort(key: string, order: 'asc' | 'desc') {
   sortState.sort_by = key
   sortState.sort_order = order
   pagination.page = 1
+  replaceListQuery()
   loadChannels()
 }
 
@@ -1702,6 +1828,7 @@ async function openCreateDialog() {
 }
 
 async function prepareCreateDialog(draft?: PricingBundle) {
+  submitError.value = ''
   const generation = ++pricingImportGeneration
   editingChannel.value = null
   resetForm()
@@ -1714,10 +1841,14 @@ async function prepareCreateDialog(draft?: PricingBundle) {
     pricingDraft.value = true
   }
   await Promise.all([loadGroups(), loadAllChannelsForConflict()])
-  if (generation === pricingImportGeneration) showDialog.value = true
+  if (generation === pricingImportGeneration) {
+    showDialog.value = true
+    captureFormSnapshot()
+  }
 }
 
 async function openEditDialog(channel: Channel) {
+  submitError.value = ''
   const generation = ++pricingImportGeneration
   pricingImportQueue.value = []
   pricingDraft.value = false
@@ -1740,7 +1871,10 @@ async function openEditDialog(channel: Channel) {
   // Populate ruleAccountNameCache for existing rule accounts
   await populateRuleAccountNameCache()
 
-  if (generation === pricingImportGeneration) showDialog.value = true
+  if (generation === pricingImportGeneration) {
+    showDialog.value = true
+    captureFormSnapshot()
+  }
 }
 
 /** Distribute flat channel-level rules into the matching platform section based on group_ids */
@@ -1820,17 +1954,34 @@ async function populateRuleAccountNameCache() {
   }
 }
 
-function closeDialog() {
+function finalizeClose() {
   if (submitting.value) return
   pricingImportGeneration++
   pricingImportQueue.value = []
   showDialog.value = false
+  showDiscardDialog.value = false
   editingChannel.value = null
+  submitError.value = ''
+  initialFormSnapshot.value = ''
   resetForm()
+}
+
+function requestClose() {
+  if (submitting.value) return
+  if (isFormDirty.value) {
+    showDiscardDialog.value = true
+    return
+  }
+  finalizeClose()
+}
+
+function confirmDiscard() {
+  finalizeClose()
 }
 
 async function handleSubmit() {
   if (submitting.value) return
+  submitError.value = ''
   if (!form.name.trim()) {
     appStore.showError(t('admin.channels.nameRequired', 'Please enter a channel name'))
     return
@@ -1994,16 +2145,17 @@ async function handleSubmit() {
     }
     if (submissionGeneration !== pricingImportGeneration) return
     submitting.value = false
-    closeDialog()
+    finalizeClose()
     loadChannels()
     if (remainingImports.length) {
       pricingImportQueue.value = remainingImports.slice(1)
       await prepareCreateDialog(remainingImports[0])
     }
   } catch (error: unknown) {
-    appStore.showError(extractApiErrorMessage(error, submittedChannel
+    submitError.value = extractApiErrorMessage(error, submittedChannel
       ? t('admin.channels.updateError', 'Failed to update channel')
-      : t('admin.channels.createError', 'Failed to create channel')))
+      : t('admin.channels.createError', 'Failed to create channel'))
+    appStore.showError(submitError.value)
   } finally {
     submitting.value = false
   }
@@ -2049,6 +2201,8 @@ async function confirmDelete() {
 
 // ── Lifecycle ──
 onMounted(() => {
+  applyListStateFromRoute()
+  listQueryInitialized = true
   const editId = Number(operationsRoute?.query.edit_channel)
   if (Number.isSafeInteger(editId) && editId > 0) {
     void adminAPI.channels.getById(editId).then(openEditDialog).catch(() => appStore.showError(t('channelOps.failed')))

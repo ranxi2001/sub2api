@@ -1,6 +1,12 @@
 <template>
   <div class="space-y-5 text-sm text-gray-700 dark:text-dark-200">
-    <p v-if="!callable.length" class="rounded-xl bg-gray-50 p-4 dark:bg-dark-900/60">{{ t('modelPlaza.usage.none') }}</p>
+    <div v-if="!callable.length" data-usage-unavailable class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+      <p class="font-medium">{{ t('modelPlaza.usage.none') }}</p>
+      <p class="mt-1 text-sm">{{ t('modelPlaza.usage.noneHint') }}</p>
+      <RouterLink :to="keysRoute" class="btn btn-primary btn-sm mt-3">
+        <Icon name="key" size="sm" />{{ t(authStore.isAuthenticated ? 'modelPlaza.usage.openKeys' : 'modelPlaza.usage.signIn') }}
+      </RouterLink>
+    </div>
     <template v-else>
       <label class="block">
         <span class="font-medium text-gray-900 dark:text-white">{{ t('modelPlaza.usage.group') }}</span>

@@ -218,6 +218,21 @@
             {{ t('admin.accounts.listPendingSyncAction') }}
           </button>
         </div>
+        <div
+          v-if="accountLoadError"
+          class="mt-2 flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-900/20 dark:text-red-300"
+          role="alert"
+        >
+          <span>{{ accountLoadError }}</span>
+          <button
+            type="button"
+            class="btn btn-secondary px-2 py-1 text-xs"
+            :disabled="loading"
+            @click="void handleManualRefresh()"
+          >
+            {{ t('common.retry') }}
+          </button>
+        </div>
       </template>
       <template #table>
         <AccountBulkActionsBar v-if="!supplier"
@@ -247,6 +262,8 @@
           row-key="id"
           :server-side-sort="true"
           @sort="handleSort"
+          :controlled-sort-key="sortState.sort_by === 'current_concurrency' ? 'capacity' : sortState.sort_by"
+          :controlled-sort-order="sortState.sort_order"
           default-sort-key="name"
           default-sort-order="asc"
           :sort-storage-key="ACCOUNT_SORT_STORAGE_KEY"
@@ -626,7 +643,7 @@ import UpstreamPools from '@/components/admin/operations/UpstreamPools.vue'
 import UpstreamCostGuardStatus from '@/components/account/UpstreamCostGuardStatus.vue'
 import { isValidAccountCostMultiplier } from '@/utils/accountCost'
 import { ref, reactive, computed, nextTick, onMounted, onUnmounted, toRaw, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -768,6 +785,7 @@ const handleConfigureNewAPIUpstream = (account: Account) => {
   }
 }
 const route = useRoute()
+const router = useRouter()
 const showUpstreamPools = ref(false)
 const showCreate = ref(false)
 const showEdit = ref(false)
@@ -950,6 +968,34 @@ const loadInitialAccountSortState = (): AccountSortState => {
   }
 }
 const sortState = reactive<AccountSortState>(loadInitialAccountSortState())
+
+const ACCOUNT_STATUS_VALUES = new Set(['active', 'inactive', 'error', 'rate_limited', 'temp_unschedulable', 'unschedulable'])
+const ACCOUNT_TYPE_VALUES = new Set(['oauth', 'setup-token', 'apikey', 'bedrock', 'gateway'])
+const ACCOUNT_PRIVACY_VALUES = new Set(['__unset__', 'training_off', 'training_set_cf_blocked', 'training_set_failed'])
+
+const queryString = (value: unknown): string => {
+  if (typeof value === 'string') return value
+  if (Array.isArray(value) && typeof value[0] === 'string') return value[0]
+  return ''
+}
+
+const positiveQueryNumber = (value: unknown, fallback: number): number => {
+  const parsed = Number(queryString(value))
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback
+}
+
+const accountListQueryKey = (query: Record<string, unknown>) => [
+  query.search,
+  query.platform,
+  query.status,
+  query.type,
+  query.privacy_mode,
+  query.group,
+  query.page,
+  query.page_size,
+  query.sort_by,
+  query.sort_order
+].map(value => String(value ?? '')).join('|')
 
 // Auto refresh settings
 const showAutoRefreshDropdown = ref(false)
@@ -1446,6 +1492,67 @@ const {
   getId: (account) => account.id
 })
 
+let accountListStateInitialized = false
+let lastAccountListQueryKey = ''
+
+const applyAccountListStateFromRoute = (usePersistedDefaults = false) => {
+  const query = route?.query ?? {}
+  const hasListQuery = accountListQueryKey(query as Record<string, unknown>).replace(/\|/g, '') !== ''
+  const persisted = usePersistedDefaults && !hasListQuery ? loadInitialAccountFilterValues() : { platform: '', status: '' }
+  const platform = queryString(query.platform)
+  const status = queryString(query.status)
+  const type = queryString(query.type)
+  const privacyMode = queryString(query.privacy_mode)
+  const group = queryString(query.group)
+
+  Object.assign(params, {
+    search: queryString(query.search) || (usePersistedDefaults && !hasListQuery ? initialSearch : ''),
+    platform: CONCRETE_PLATFORM_OPTIONS.some(option => option.value === platform) || platform === 'gateway'
+      ? platform : persisted.platform,
+    status: ACCOUNT_STATUS_VALUES.has(status) ? status : persisted.status,
+    type: ACCOUNT_TYPE_VALUES.has(type) ? type : '',
+    privacy_mode: ACCOUNT_PRIVACY_VALUES.has(privacyMode) ? privacyMode : '',
+    group: group === 'ungrouped' || /^\d+$/.test(group) ? group : '',
+  })
+
+  const rawSortBy = queryString(query.sort_by)
+  const fallbackSort = usePersistedDefaults && !hasListQuery ? sortState.sort_by : 'name'
+  sortState.sort_by = rawSortBy === 'capacity' || rawSortBy === 'current_concurrency'
+    ? 'current_concurrency'
+    : ACCOUNT_SORTABLE_KEYS.has(rawSortBy) ? rawSortBy : fallbackSort
+  sortState.sort_order = queryString(query.sort_order) === 'desc'
+    ? 'desc'
+    : usePersistedDefaults && !hasListQuery ? sortState.sort_order : 'asc'
+  pagination.page = positiveQueryNumber(query.page, 1)
+  pagination.page_size = positiveQueryNumber(query.page_size, pagination.page_size)
+  const requestParams = params as any
+  requestParams.sort_by = sortState.sort_by
+  requestParams.sort_order = sortState.sort_order
+}
+
+const replaceAccountListQuery = async () => {
+  if (!router) return
+  const query = { ...(route?.query ?? {}) } as LocationQueryRaw
+  const values: Record<string, string | undefined> = {
+    search: String(params.search || '').trim() || undefined,
+    platform: params.platform || undefined,
+    status: params.status || undefined,
+    type: params.type || undefined,
+    privacy_mode: params.privacy_mode || undefined,
+    group: params.group || undefined,
+    page: pagination.page > 1 ? String(pagination.page) : undefined,
+    page_size: String(pagination.page_size),
+    sort_by: sortState.sort_by !== 'name' ? sortState.sort_by : undefined,
+    sort_order: sortState.sort_order !== 'asc' ? sortState.sort_order : undefined,
+  }
+  for (const [key, value] of Object.entries(values)) {
+    if (value) query[key] = value
+    else delete query[key]
+  }
+  lastAccountListQueryKey = accountListQueryKey(query as Record<string, unknown>)
+  await router.replace({ query })
+}
+
 const selectingAllResults = ref(false)
 const selectedAllResultIDs = ref<Set<number> | null>(null)
 const allResultsDirectVideoOAuth = ref(false)
@@ -1537,24 +1644,38 @@ type AccountLoadOptions = {
   refreshTodayStats?: boolean
 }
 
+const accountLoadError = ref<string | null>(null)
+
 const load = async (options: AccountLoadOptions = {}) => {
   const requestParams = params as any
-  syncAccountListDerivedParams()
-  hasPendingListSync.value = false
-  resetAutoRefreshCache()
-  pendingTodayStatsRefresh.value = false
-  requestParams.lite = '1'
-  await Promise.all([baseLoad(), loadConcurrencyUpgradeState()])
-  if (options.refreshTodayStats !== false) await refreshTodayStatsBatch()
+  accountLoadError.value = null
+  try {
+    syncAccountListDerivedParams()
+    hasPendingListSync.value = false
+    resetAutoRefreshCache()
+    pendingTodayStatsRefresh.value = false
+    requestParams.lite = '1'
+    await Promise.all([baseLoad(), loadConcurrencyUpgradeState()])
+    if (options.refreshTodayStats !== false) await refreshTodayStatsBatch()
+  } catch (error: unknown) {
+    accountLoadError.value = extractApiErrorMessage(error, t('admin.accounts.listLoadError'))
+    throw error
+  }
 }
 
 const reload = async () => {
-  syncAccountListDerivedParams()
-  hasPendingListSync.value = false
-  resetAutoRefreshCache()
-  pendingTodayStatsRefresh.value = false
-  await Promise.all([baseReload(), loadConcurrencyUpgradeState()])
-  await refreshTodayStatsBatch()
+  accountLoadError.value = null
+  try {
+    syncAccountListDerivedParams()
+    hasPendingListSync.value = false
+    resetAutoRefreshCache()
+    pendingTodayStatsRefresh.value = false
+    await Promise.all([baseReload(), loadConcurrencyUpgradeState()])
+    await refreshTodayStatsBatch()
+  } catch (error: unknown) {
+    accountLoadError.value = extractApiErrorMessage(error, t('admin.accounts.listLoadError'))
+    throw error
+  }
 }
 
 const buildUpstreamBillingRateFilters = () => {
@@ -1716,26 +1837,33 @@ const saveAccountFilterValues = () => {
 const debouncedReload = () => {
   saveAccountFilterValues()
   clearSelection()
+  pagination.page = 1
   syncAccountListDerivedParams()
   hasPendingListSync.value = false
   resetAutoRefreshCache()
   pendingTodayStatsRefresh.value = true
+  void replaceAccountListQuery()
   baseDebouncedReload()
 }
 
 const handlePageChange = (page: number) => {
+  pagination.page = page
   syncAccountListDerivedParams()
   hasPendingListSync.value = false
   resetAutoRefreshCache()
   pendingTodayStatsRefresh.value = true
+  void replaceAccountListQuery()
   baseHandlePageChange(page)
 }
 
 const handlePageSizeChange = (size: number) => {
+  pagination.page_size = size
+  pagination.page = 1
   syncAccountListDerivedParams()
   hasPendingListSync.value = false
   resetAutoRefreshCache()
   pendingTodayStatsRefresh.value = true
+  void replaceAccountListQuery()
   baseHandlePageSizeChange(size)
 }
 
@@ -1751,7 +1879,8 @@ const handleSort = (key: string, order: AccountSortOrder) => {
   hasPendingListSync.value = false
   resetAutoRefreshCache()
   pendingTodayStatsRefresh.value = true
-  load()
+  void replaceAccountListQuery()
+  void load()
 }
 
 watch(loading, (isLoading, wasLoading) => {
@@ -3187,8 +3316,28 @@ const handleClickOutside = (event: MouseEvent) => {
   }
 }
 
+watch(
+  () => accountListQueryKey((route?.query ?? {}) as Record<string, unknown>),
+  (nextKey) => {
+    if (!accountListStateInitialized || nextKey === lastAccountListQueryKey) return
+    lastAccountListQueryKey = nextKey
+    applyAccountListStateFromRoute()
+    syncAccountListDerivedParams()
+    hasPendingListSync.value = false
+    resetAutoRefreshCache()
+    pendingTodayStatsRefresh.value = true
+    void load().catch(() => undefined)
+  }
+)
+
 onMounted(async () => {
-  if (supplier) return load()
+  applyAccountListStateFromRoute(true)
+  lastAccountListQueryKey = accountListQueryKey((route?.query ?? {}) as Record<string, unknown>)
+  accountListStateInitialized = true
+  if (supplier) {
+    await load().catch(() => undefined)
+    return
+  }
   if (typeof window !== 'undefined') {
     desktopViewportMediaQuery = window.matchMedia(desktopViewportQuery)
     isDesktopViewport.value = desktopViewportMediaQuery.matches
@@ -3203,7 +3352,7 @@ onMounted(async () => {
   }
 
   if (route?.query?.account_id || route?.query?.pool_id) showUpstreamPools.value = true
-  load()
+  void load().catch(() => undefined)
   void loadPerformanceErrorThreshold()
   loadUpstreamBillingProbeGlobalState()
   const [, groupsResult] = await Promise.allSettled([

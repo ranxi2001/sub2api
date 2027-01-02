@@ -1066,6 +1066,8 @@ export default {
       failedToUpdate: 'Failed to update group',
       failedToSave: 'Failed to save group',
       failedToDelete: 'Failed to delete group',
+      discardChanges: 'Discard unsaved changes?',
+      discardChangesMessage: 'Your group changes will be lost.',
       nameRequired: 'Please enter group name',
       rateMultipliers: 'Rate Multipliers',
       rateMultipliersTitle: 'Group Rate Multipliers',

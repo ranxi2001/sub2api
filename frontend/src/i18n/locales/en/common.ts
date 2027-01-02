@@ -22,6 +22,8 @@ export default {
     saved: 'Saved successfully',
     deleted: 'Deleted successfully',
     cancel: 'Cancel',
+    discard: 'Discard',
+    keepEditing: 'Keep editing',
     delete: 'Delete',
     edit: 'Edit',
     create: 'Create',

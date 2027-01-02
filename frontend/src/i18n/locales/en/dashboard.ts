@@ -1071,6 +1071,7 @@ export default {
     usage: {
       title: 'How to call',
       none: 'No request sample is available for this model in the groups that you can see.',
+      noneHint: 'This usually means the model is visible for pricing or status, but no callable API has been published for your account yet.',
       group: 'Group to use',
       groupHint: 'The group decides prices, limits and available APIs.',
       api: 'API',

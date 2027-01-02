@@ -344,6 +344,16 @@ describe('plaza request guide', () => {
     expect(wrapper.getComponent(RouterLinkStub).props('to')).toBe('/keys')
   })
 
+  it('explains when a visible model has no callable API and keeps the next action visible', async () => {
+    const data = response()
+    for (const entry of data.groups) {
+      entry.models = entry.models.map(item => item.name === 'alpha' ? { ...item, apis: [] } : item)
+    }
+    const wrapper = await render({ model: 'openai/alpha', tab: 'usage' }, data)
+    expect(wrapper.get('[data-usage-unavailable]').text()).toContain('暂时没有可用的调用示例')
+    expect(wrapper.getComponent(RouterLinkStub).props('to')).toEqual({ path: '/login', query: { redirect: '/keys' } })
+  })
+
   it('has complete English texts', async () => {
     const wrapper = await render({ model: 'openai/alpha', tab: 'usage' }, response(), 'en')
     for (const tab of ['prices', 'usage']) {
