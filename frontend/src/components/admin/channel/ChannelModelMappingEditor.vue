@@ -2,7 +2,7 @@
   <section class="space-y-3" data-testid="channel-model-mapping-editor">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <label class="input-label mb-0 text-xs">{{ t('admin.channels.form.modelMapping', 'Model Mapping') }}</label>
+        <label class="input-label mb-0 text-xs">{{ t('admin.channels.form.modelMapping', 'Model Mapping') }} <NewFeatureBadge v-if="noticeUserId != null" :notice-id="NEW_FEATURE_NOTICES.channelModelMappingEditor" :user-id="noticeUserId" /></label>
         <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
           {{ t('admin.channels.form.modelMappingHint', 'Map request model names to actual model names.') }}
         </p>
@@ -109,6 +109,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 
 type Mapping = Record<string, string>
 type EditorMode = 'visual' | 'json'
@@ -116,7 +118,8 @@ type EditorMode = 'visual' | 'json'
 const props = withDefaults(defineProps<{
   modelValue: Mapping
   disabled?: boolean
-}>(), { disabled: false })
+  noticeUserId?: number | null
+}>(), { disabled: false, noticeUserId: null })
 
 const emit = defineEmits<{
   'update:modelValue': [value: Mapping]

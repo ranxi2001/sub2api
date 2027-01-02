@@ -100,6 +100,7 @@ export const NEW_FEATURE_NOTICES = {
   oauthInitialRPM: 'oauth-initial-rpm-20261201',
   accountRPMDefault: 'account-rpm-default-200-20261201',
   channelResponseModel: 'channel-response-model-20261129',
+  channelModelMappingEditor: 'channel-model-mapping-editor-v1',
   weeklyPriority: 'weekly-priority-20261230',
   accountUpstreamErrors: 'account-upstream-errors-20261129',
   proxyExitObservation: 'proxy-exit-observation-20261129',
