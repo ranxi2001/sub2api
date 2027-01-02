@@ -89,7 +89,16 @@ func mediaRouteAllows(ctx context.Context, a *Account, model string) bool {
 }
 
 func (route *mediaRoute) allows(a *Account, model string) bool {
-	if route == nil || route.required == 0 || !route.replayable {
+	if route == nil || route.required == 0 {
+		return true
+	}
+	// The account's own setting also covers turns that cannot be replayed.
+	// Learned refusals do not: moving those would lose provider-side state.
+	if route.required&mediaAudio != 0 && a.IsAudioInputDisabled() {
+		route.skipped.Store(true)
+		return false
+	}
+	if !route.replayable {
 		return true
 	}
 	// SIWC validates its hosted-tool list locally before sending.
@@ -154,6 +163,9 @@ func openAIMediaRequirements(body []byte) openAIMediaCapability {
 			eachFilePart(item.Get("content"), visit)
 			eachFilePart(item.Get("output"), visit)
 		})
+	}
+	if required&mediaAudio == 0 && chatMessagesHaveAudio(root) {
+		required |= mediaAudio
 	}
 	return required
 }

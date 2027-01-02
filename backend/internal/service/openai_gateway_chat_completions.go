@@ -153,6 +153,9 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 		}
 		return nil, admissionErr
 	}
+	if err := s.rejectDisabledAudioInput(ctx, c, latest, body); err != nil {
+		return nil, err
+	}
 	account = openAIAccountForRequest(ctx, latest, account, APIProtocolChatCompletions, gjson.GetBytes(body, "model").String())
 	// Alias normalization must follow the payload shape: Responses-shaped
 	// Chat requests may bypass the typed converter and go straight upstream.

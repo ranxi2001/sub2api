@@ -1276,6 +1276,14 @@
         scope="bulk"
       />
 
+      <OpenAIAudioInputSetting
+        v-if="allOpenAIPassthroughCapable"
+        v-model:allowed="audioInputAllowed"
+        v-model:apply="applyAudioInput"
+        :user-id="authStore.user?.id"
+        scope="bulk"
+      />
+
       <!-- Codex 指纹收敛模式（仅 OpenAI OAuth） -->
       <div v-if="allOpenAIOAuth" class="border-t border-gray-200 pt-4 dark:border-dark-600">
         <div class="mb-3 flex items-center justify-between">
@@ -1791,6 +1799,8 @@ import AccountUpstreamChannelBinding from './AccountUpstreamChannelBinding.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select from '@/components/common/Select.vue'
 import CodexVideoReadSettings from '@/components/account/CodexVideoReadSettings.vue'
+import OpenAIAudioInputSetting from '@/components/account/OpenAIAudioInputSetting.vue'
+import { writeAudioInput } from '@/utils/openaiAudioInput'
 import UpstreamRoutesEditor from '@/components/account/UpstreamRoutesEditor.vue'
 import { UPSTREAM_ROUTES_EXTRA_KEY, buildUpstreamRoutes, findUpstreamRouteProblem, supportsUpstreamRoutes, type UpstreamRouteRow } from '@/utils/upstreamRoutes'
 import { type VideoAudioMode, videoAudioSetting, type VideoReadMode, writeVideoReadMode } from '@/utils/codexVideoRead'
@@ -2130,6 +2140,8 @@ const videoMode = ref<VideoReadMode>('inherit')
 const videoAudio = ref<VideoAudioMode>('frames')
 const applyVideoBridge = ref(false)
 const applyVideoAudio = ref(false)
+const audioInputAllowed = ref(true)
+const applyAudioInput = ref(false)
 const showVideoSettings = computed(() => (allOpenAIOAuthOnly.value && props.directVideoEligible
   && !(enableOpenAIPassthrough.value && openaiPassthroughEnabled.value)
   && !(enableExcelBPS.value && excelBPSEnabled.value)) || allOpenAIAPIKey.value)
@@ -2604,6 +2616,7 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
     }
     if (applyVideoAudio.value) ensureExtra().codex_video_read_audio = videoAudioSetting(videoAudio.value)
   }
+  if (allOpenAIPassthroughCapable.value && applyAudioInput.value) writeAudioInput(ensureExtra(), audioInputAllowed.value, true)
 
   if (enableCodexFingerprintMode.value) {
     const extra = ensureExtra()
@@ -2785,6 +2798,7 @@ const handleSubmit = async (approvedClearContext?: string) => {
     enableCodexCLIOnly.value ||
     enableCodexCLIOnlyAppServer.value ||
     (showVideoSettings.value && (applyVideoBridge.value || applyVideoAudio.value)) ||
+    (allOpenAIPassthroughCapable.value && applyAudioInput.value) ||
     enableCodexFingerprintMode.value ||
     enableOpenAICompactMode.value ||
     enableOpenAICompactModelMapping.value ||
@@ -2991,6 +3005,8 @@ watch(
       enableCodexCLIOnlyAppServer.value = false
       applyVideoBridge.value = false
       applyVideoAudio.value = false
+      applyAudioInput.value = false
+      audioInputAllowed.value = true
       videoMode.value = allOpenAIAPIKey.value ? 'disabled' : 'inherit'
       videoAudio.value = 'frames'
       enableCodexFingerprintMode.value = false

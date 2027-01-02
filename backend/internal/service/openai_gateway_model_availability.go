@@ -111,6 +111,9 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 			diag.recordAccount(&accounts[i], supported, now)
 			if supported {
 				diag.HasModelSupport = true
+				if s.acceptsAudioInput(&accounts[i], requestedModel) {
+					diag.AudioInputAccounts++
+				}
 				if remaining := accountCooldownRemaining(ctx, &accounts[i], requestedModel); remaining > 0 {
 					if earliestRecovery == 0 || remaining < earliestRecovery {
 						earliestRecovery = remaining

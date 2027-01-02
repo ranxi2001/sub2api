@@ -3245,6 +3245,27 @@ describe('EditAccountModal', () => {
     expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('codex_video_read_bridge_enabled')
   })
 
+  it.each(['oauth', 'apikey', 'setup-token'])('loads, clears and saves the audio input switch on a %s account', async (type) => {
+    const account = { ...buildAccount(), type, extra: { audio_input_disabled: true, keep_me: 'ok' } }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    const toggle = wrapper.get('[data-testid="edit-audio-input-toggle"]')
+    const save = async () => {
+      updateAccountMock.mockClear()
+      await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+      await flushPromises()
+      return updateAccountMock.mock.calls[0]?.[1]?.extra
+    }
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    expect(await save()).toMatchObject({ audio_input_disabled: true, keep_me: 'ok' })
+    await toggle.trigger('click')
+    const extra = await save()
+    expect(extra).not.toHaveProperty('audio_input_disabled')
+    expect(extra.keep_me).toBe('ok')
+    wrapper.unmount()
+  })
+
   it('video_read preserves auto audio when editing an OAuth account', async () => {
     const account = { ...buildAccount(), type: 'oauth', extra: { codex_video_read_audio: 'auto' } }
     updateAccountMock.mockReset().mockResolvedValue(account)

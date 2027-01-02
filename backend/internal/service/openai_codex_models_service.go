@@ -220,9 +220,9 @@ func (s *OpenAIGatewayService) MergeGroupConfiguredCodexModels(
 		}
 		changed = true
 	}
-	body, restricted, err := restrictExcelBPSCodexModelsManifest(body, catalog, group)
+	body, restricted, err := restrictCodexModelsManifest(body, catalog, group)
 	if err != nil {
-		return fmt.Errorf("restrict group BPS capabilities: %w", err)
+		return fmt.Errorf("restrict group capabilities: %w", err)
 	}
 	changed = changed || restricted
 	filtered, retired, err := filterRetiredOpenAIPublicModelsBody(body, catalog, true)

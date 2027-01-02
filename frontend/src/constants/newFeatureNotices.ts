@@ -264,4 +264,5 @@ export const NEW_FEATURE_NOTICES = {
   catfkRecharge: 'native-catfk-recharge-v1',
   liandongDirectPayment: 'liandong-direct-payment-20261227',
   affiliateRefundReversal: 'affiliate-refund-reversal-v1',
+  openaiAudioInputSwitch: 'openai-account-audio-input-switch-v1',
 } as const
