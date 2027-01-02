@@ -929,7 +929,7 @@ index f848c88..ee72d3f 100644
 -						href="/folders/{folder.id}"
 +						href="/chat/folders/{folder.id}"
 diff --git a/src/lib/components/chat/MessageInput.svelte b/src/lib/components/chat/MessageInput.svelte
-index d0ca554..ec57e2d 100644
+index d0ca554..c1ce9bd 100644
 --- a/src/lib/components/chat/MessageInput.svelte
 +++ b/src/lib/components/chat/MessageInput.svelte
 @@ -26,0 +27,2 @@
@@ -1044,6 +1044,9 @@ index d0ca554..ec57e2d 100644
 @@ -2080 +2180 @@
 -				<div class="">
 +				<div class="relative">
+@@ -2591 +2691 @@
+-							<div class=" flex justify-between mt-0.5 mb-2 mx-0.5 max-w-full" dir="ltr">
++							<div class="composer-toolbar flex justify-between mt-0.5 mb-2 mx-0.5 max-w-full" dir="ltr">
 @@ -2702 +2802 @@
 -											{#if showWebSearchButton || showImageGenerationButton || showVideoGenerationButton || showCodeInterpreterButton || showToolsButton || showSkillsButton || (toggleFilters && toggleFilters.length > 0)}
 +											{#if showWebSearchButton || showCodeInterpreterButton || showToolsButton || showSkillsButton || (toggleFilters && toggleFilters.length > 0)}
@@ -1055,6 +1058,9 @@ index d0ca554..ec57e2d 100644
 -													bind:selectedImageModelId
 -													bind:videoGenerationEnabled
 -													bind:selectedVideoModelId
+@@ -2765 +2859 @@
+-									class="flex flex-1 items-center min-w-0 overflow-x-auto scrollbar-none"
++									class="composer-tools-slot flex flex-1 items-center min-w-0 overflow-x-auto scrollbar-none"
 @@ -2922,6 +3016,2 @@
 -										{#if showInputSelections && imageGenerationEnabled && showImageGenerationButton && $visibleControls['chat.selected_image_generation']}
 -											<Tooltip
@@ -1118,14 +1124,17 @@ index d0ca554..ec57e2d 100644
 @@ -2961 +3045 @@
 -											</Tooltip>
 +											</div>
+@@ -3018 +3102 @@
+-								<div class="self-end flex space-x-1 mr-1 min-w-0 gap-[0.03125rem]">
++								<div class="composer-actions self-end flex space-x-1 mr-1 min-w-0 gap-[0.03125rem]">
 @@ -3020 +3104 @@
 -										<div class="flex min-w-0 max-w-[10rem] items-center sm:max-w-[13rem]">
-+										<div class="flex min-w-0 max-w-[13rem] items-center sm:max-w-[21rem]">
++										<div class="composer-model-wrap flex min-w-0 max-w-[13rem] items-center sm:max-w-[21rem]">
 @@ -3023 +3106,0 @@
 -												multipleEnabled={multipleModels}
 @@ -3217,0 +3301 @@
 +
-@@ -3225,0 +3310,207 @@
+@@ -3225,0 +3310,220 @@
 +					{#if (imageGenerationEnabled || videoGenerationEnabled) && !recording && !audioRecording}
 +						<div class="media-bar {mediaBarPlacement === 'below' ? 'is-below' : 'is-above'}" aria-label={videoGenerationEnabled ? '视频参数' : '图片参数'}>
 +							<span class="media-label">{videoGenerationEnabled ? '视频参数' : '图片参数'}</span>
@@ -1331,9 +1340,22 @@ index d0ca554..ec57e2d 100644
 +							{:else}
 +								<span class="media-status" role="status">当前账号没有可用的生成模型</span>
 +							{/if}
++							<button
++								type="button"
++								class="media-close"
++								aria-label={videoGenerationEnabled ? '关闭视频生成' : '关闭图像生成'}
++								title={videoGenerationEnabled ? '关闭视频生成' : '关闭图像生成'}
++								on:click={() => {
++									openMediaMenu = null;
++									imageGenerationEnabled = false;
++									videoGenerationEnabled = false;
++								}}
++							>
++								<XMark className="size-3.5" strokeWidth="2" />
++							</button>
 +						</div>
 +					{/if}
-@@ -3232,0 +3524,352 @@
+@@ -3232,0 +3537,439 @@
 +	.media-tools {
 +		display: inline-flex;
 +		align-items: center;
@@ -1629,10 +1651,28 @@ index d0ca554..ec57e2d 100644
 +		block-size: 0.95rem;
 +		flex-shrink: 0;
 +	}
++	.media-close {
++		margin-inline-start: auto;
++		display: inline-flex;
++		align-items: center;
++		justify-content: center;
++		inline-size: 1.625rem;
++		block-size: 1.625rem;
++		border-radius: 9999px;
++		color: #6b7280;
++		flex-shrink: 0;
++		cursor: pointer;
++		transition: background-color 140ms ease, color 140ms ease;
++	}
++	.media-close:hover {
++		background: rgba(0, 0, 0, 0.06);
++		color: #111827;
++	}
 +	.media-pill-btn:focus-visible,
 +	.media-toggle:focus-visible,
 +	.media-frame:focus-visible,
-+	.media-option:focus-visible {
++	.media-option:focus-visible,
++	.media-close:focus-visible {
 +		outline: 2px solid #38bdf8;
 +		outline-offset: 2px;
 +	}
@@ -1678,15 +1718,84 @@ index d0ca554..ec57e2d 100644
 +	:global(.dark) .media-option { color: #d1d5db; }
 +	:global(.dark) .media-option:hover { background: rgba(255, 255, 255, 0.08); color: #ffffff; }
 +	:global(.dark) .media-option[aria-selected='true'] { background: rgba(56, 189, 248, 0.15); color: #38bdf8; }
++	:global(.dark) .media-close { color: #9ca3af; }
++	:global(.dark) .media-close:hover { background: rgba(255, 255, 255, 0.08); color: #f9fafb; }
++
++	@media (max-width: 639px) {
++		.composer-toolbar {
++			display: grid;
++			grid-template-columns: auto minmax(0, 1fr);
++			row-gap: 0.375rem;
++			align-items: center;
++		}
++		.composer-toolbar > :first-child {
++			align-self: center;
++		}
++		.composer-tools-slot {
++			min-inline-size: 0;
++			padding-inline-end: 0.25rem;
++		}
++		.composer-actions {
++			grid-column: 1 / -1;
++			inline-size: 100%;
++			margin-inline-end: 0;
++			padding-inline: 0.25rem;
++			align-items: center;
++			justify-content: flex-end;
++		}
++		.composer-model-wrap {
++			flex: 1 1 auto;
++			min-inline-size: 0;
++			max-inline-size: none;
++			margin-inline-end: auto;
++		}
++		.media-tools {
++			gap: 0.25rem;
++			padding-inline-end: 0.125rem;
++		}
++		.media-toggle {
++			block-size: 1.9375rem;
++			padding: 0 0.45rem 0 0.55rem;
++			gap: 0.35rem;
++			font-size: 0.8125rem;
++		}
++		.media-switch {
++			inline-size: 1.875rem;
++			block-size: 1.125rem;
++		}
++		.media-switch::before {
++			inline-size: 0.875rem;
++			block-size: 0.875rem;
++		}
++		.media-toggle[aria-checked='true'] > .media-switch::before {
++			transform: translateX(0.75rem);
++		}
++		.media-bar {
++			padding: 0.45rem 2.35rem 0.45rem 0.75rem;
++			gap: 0.4rem 0.55rem;
++			min-block-size: 2.75rem;
++		}
++		.media-pill-btn {
++			block-size: 1.9375rem;
++			padding-inline: 0.6rem;
++			font-size: 0.8125rem;
++		}
++		.media-close {
++			position: absolute;
++			inset-inline-end: 0.5rem;
++			top: 0.45rem;
++			margin-inline-start: 0;
++		}
++	}
 +
 +	@media (prefers-reduced-motion: reduce) {
-+		.media-switch, .media-switch::before, .media-bar, .media-popover, :global(.media-chevron) {
++		.media-switch, .media-switch::before, .media-bar, .media-popover, .media-close, :global(.media-chevron) {
 +			transition: none;
 +			animation: none;
 +		}
 +	}
 +
-@@ -3244,0 +3888,2 @@
+@@ -3244,0 +3988,2 @@
 +
 +<svelte:window on:click={closeMediaMenu} on:keydown={handleMediaWindowKeydown} />
 diff --git a/src/lib/components/chat/MessageInput/IntegrationsMenu.svelte b/src/lib/components/chat/MessageInput/IntegrationsMenu.svelte

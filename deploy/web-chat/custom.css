@@ -33,33 +33,3 @@
   background: #171717;
   color: #f3f4f6;
 }
-
-/* Keep both media actions visible in the narrow composer. */
-@media (max-width: 760px) {
-  form .justify-between:has(> div > div > .media-tools) {
-    flex-wrap: wrap;
-    row-gap: 2px;
-  }
-  form .justify-between:has(> div > div > .media-tools) > div:has(.media-tools) {
-    flex: 1 1 calc(100% - 54px);
-  }
-  form .justify-between:has(> div > div > .media-tools) > div:last-child {
-    margin-inline-start: auto;
-    max-width: 100%;
-  }
-  form .media-tools {
-    gap: 3px;
-    padding-inline: 0;
-  }
-  form .media-tools .media-toggle {
-    padding-inline: 4px;
-    gap: 4px;
-    font-size: 13px;
-  }
-}
-@media (max-width: 379px) {
-  form .media-tools .media-toggle > svg { display: none; }
-}
-@media (max-width: 340px) {
-  form .media-tools .media-toggle { font-size: 12px; padding-inline: 1px; }
-}
