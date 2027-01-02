@@ -1847,6 +1847,46 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     anthropicWrapper.unmount()
   })
 
+  it('submits the audio input opt-out for OpenAI API key and OAuth accounts and resets it on a platform change', async () => {
+    const toggle = '[data-testid="create-audio-input-toggle"]'
+    const untouched = await submitApiKeyAccount('openai')
+    expect(createAccountMock.mock.calls[0]?.[0]?.extra).not.toHaveProperty('audio_input_disabled')
+    untouched.unmount()
+
+    createAccountMock.mockClear()
+    const apiKey = mountModal()
+    await selectButtonByText(apiKey, 'OpenAI')
+    await selectButtonByText(apiKey, 'API Key')
+    await apiKey.get(toggle).trigger('click')
+    await apiKey.get('form#create-account-form input[type="text"]').setValue('Text only relay')
+    await apiKey.get('form#create-account-form input[type="password"]').setValue('sk-text-only')
+    await apiKey.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock.mock.calls[0]?.[0]?.extra?.audio_input_disabled).toBe(true)
+    apiKey.unmount()
+
+    importCodexSessionMock.mockClear()
+    const oauth = mountModal()
+    await selectButtonByText(oauth, 'OpenAI')
+    await oauth.get(toggle).trigger('click')
+    await oauth.get('form#create-account-form input[type="text"]').setValue('Text only session')
+    await oauth.get('form#create-account-form').trigger('submit.prevent')
+    await oauth.get('[data-testid="import-codex-session"]').trigger('click')
+    await flushPromises()
+    expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra?.audio_input_disabled).toBe(true)
+    oauth.unmount()
+
+    const switched = mountModal()
+    await selectButtonByText(switched, 'OpenAI')
+    await switched.get(toggle).trigger('click')
+    expect(switched.get(toggle).attributes('aria-checked')).toBe('false')
+    await selectButtonByText(switched, 'Gemini')
+    expect(switched.find(toggle).exists()).toBe(false)
+    await selectButtonByText(switched, 'OpenAI')
+    expect(switched.get(toggle).attributes('aria-checked')).toBe('true')
+    switched.unmount()
+  })
+
   it('enables upstream billing probes by default for new OpenAI API key accounts', async () => {
     await submitApiKeyAccount('openai')
 

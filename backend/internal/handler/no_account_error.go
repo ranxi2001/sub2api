@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	coderws "github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 
@@ -71,6 +72,10 @@ var selectionModelRateLimitedPattern = regexp.MustCompile(`(?:model_rate_limited
 func classifySelectionFailureError(err error, fallback noAccountErrorClassification) noAccountErrorClassification {
 	if err == nil {
 		return fallback
+	}
+	if message, rejected := service.OpenAIAudioInputRejection(err); rejected {
+		return noAccountErrorClassification{Status: http.StatusBadRequest, ErrType: "invalid_request_error",
+			Code: string(service.OpenAIMediaUnsupportedReason), Message: message, Diagnosis: fallback.Diagnosis}
 	}
 	if errors.Is(err, service.ErrPriorityLatencyUnavailable) {
 		return noAccountErrorClassification{Status: http.StatusServiceUnavailable, ErrType: "temporarily_unavailable", Code: "latency_penalty", Message: "Latency scheduling is temporarily unavailable; retry after 5 seconds"}
@@ -141,6 +146,18 @@ func classifySelectionFailureError(err error, fallback noAccountErrorClassificat
 		Message:           "All available accounts are currently rate-limited. Please retry later.",
 		RetryAfterSeconds: fallback.RetryAfterSeconds,
 	}
+}
+
+// closeOpenAIWSNoAccount ends a WebSocket whose account selection failed. An
+// audio refusal is final; asking the client to try again would only loop.
+func closeOpenAIWSNoAccount(c *gin.Context, conn *coderws.Conn, err error) {
+	if message, rejected := service.OpenAIAudioInputRejection(err); rejected {
+		closeOpenAIWSFailoverExhausted(c, conn, &service.UpstreamFailoverError{
+			Reason: service.OpenAIMediaUnsupportedReason, ClientStatusCode: http.StatusBadRequest, ClientMessage: message,
+		})
+		return
+	}
+	closeOpenAIClientWS(conn, coderws.StatusTryAgainLater, "no available account")
 }
 
 // classifyNoAccountError decides between 404 model_not_found and 503

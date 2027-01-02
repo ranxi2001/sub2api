@@ -431,6 +431,11 @@ func (s *OpenAIGatewayService) admitOpenAITurn(ctx context.Context, c *gin.Conte
 	if c != nil && GetOpenAIClientTransport(c) == OpenAIClientTransportWS && upstreamProtocolForAccountSnapshot(latest, outboundModel) == "chat_completions" {
 		return nil, denyOpenAITurn("upstream_model_requires_chat_completions")
 	}
+	if len(payload) > 0 {
+		if err := s.rejectDisabledAudioInput(ctx, c, latest, payload[0]); err != nil {
+			return nil, err
+		}
+	}
 	if len(payload) > 0 && c != nil {
 		if err := s.CheckOpenAIMediaFiles(ctx, getAPIKeyFromContext(c), latest, payload[0]); err != nil {
 			return nil, denyOpenAITurn("media_file_unavailable")

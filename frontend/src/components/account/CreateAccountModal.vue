@@ -3911,6 +3911,13 @@
         scope="create"
       />
 
+      <OpenAIAudioInputSetting
+        v-if="form.platform === 'openai'"
+        v-model:allowed="audioInputAllowed"
+        :user-id="authStore.user?.id"
+        scope="create"
+      />
+
       <!-- Codex 指纹收敛模式（仅 OpenAI OAuth） -->
       <div
         v-if="form.platform === 'openai' && accountCategory === 'oauth-based'"
@@ -4540,6 +4547,8 @@ import type { CodexSessionImportRequest as UpstreamImportRequest, OpenAICodexPAT
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select from '@/components/common/Select.vue'
 import CodexVideoReadSettings from '@/components/account/CodexVideoReadSettings.vue'
+import OpenAIAudioInputSetting from '@/components/account/OpenAIAudioInputSetting.vue'
+import { writeAudioInput } from '@/utils/openaiAudioInput'
 import { type VideoAudioMode, videoAudioSetting, type VideoReadMode, writeVideoReadMode } from '@/utils/codexVideoRead'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import MatureProviderImport, { type ProviderSelection } from './MatureProviderImport.vue'
@@ -5327,6 +5336,7 @@ const codexCLIOnlyAppServerEnabled = ref(false)
 const codexRequestCompressionEnabled = ref(false)
 const videoMode = ref<VideoReadMode>('inherit')
 const videoAudio = ref<VideoAudioMode>('frames')
+const audioInputAllowed = ref(true)
 const showVideoSettings = computed(() => form.platform === 'openai' && (
   form.type === 'apikey' || (form.type === 'oauth' && !isOpenAIBPSOAuth.value && !openaiPassthroughEnabled.value)
 ))
@@ -5884,6 +5894,7 @@ watch(
       codexRequestCompressionEnabled.value = false
       videoMode.value = 'inherit'
       videoAudio.value = 'frames'
+      audioInputAllowed.value = true
     }
     if (newPlatform !== 'anthropic') {
       anthropicPassthroughEnabled.value = false
@@ -6490,6 +6501,7 @@ const resetForm = () => {
   codexRequestCompressionEnabled.value = false
   videoMode.value = 'inherit'
   videoAudio.value = 'frames'
+  audioInputAllowed.value = true
   codexFingerprintMode.value = 'off'
   anthropicPassthroughEnabled.value = false
   anthropicStripClaudeCodeIdentityEnabled.value = false
@@ -6658,6 +6670,7 @@ const buildOpenAIExtra = (base?: Record<string, unknown>): Record<string, unknow
     else writeVideoReadMode(extra, videoMode.value)
     if (videoAudio.value !== 'frames') extra.codex_video_read_audio = videoAudioSetting(videoAudio.value)
   }
+  writeAudioInput(extra, audioInputAllowed.value)
   // 收敛是显式 opt-in：off 即默认值，不落键；device/session/full 必须显式写入，
   // 否则管理员的选择会被当成默认而丢失（#5610）。
   if (codexFingerprintMode.value !== 'off') {

@@ -38,6 +38,9 @@ type ModelAvailabilityDiagnosis struct {
 	ModelSupportedAccounts   int
 	ModelRateLimitedAccounts int
 	EarliestRateLimitResetAt *time.Time
+	// AudioInputAccounts counts the model-capable accounts that could take
+	// input_audio. Only OpenAIGatewayService fills it in.
+	AudioInputAccounts int
 }
 
 // AllModelAccountsRateLimited only reports a proven persisted rate-limit

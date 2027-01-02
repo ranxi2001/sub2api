@@ -1939,6 +1939,7 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		"openai_excel_bps_models",
 		"openai_passthrough_model_filter",
 		service.CodexVideoReadBridgeExtraKey, service.CodexVideoReadBridgeLegacyExtraKey, service.CodexVideoReadAudioExtraKey,
+		service.OpenAIAudioInputDisabledExtraKey,
 		service.AccountExtraOpenAIImageSizeTiers,
 		// ollama_cloud 空 mapping 的出站白名单必须进投影：候选过滤的
 		// Account.IsModelSupported 以它为白名单（无清单即 deny-all）。

@@ -1756,6 +1756,30 @@ describe('BulkEditAccountModal', () => {
     wrapper.unmount()
   })
 
+  it('audio input is changed only after an explicit bulk opt-in and only for OpenAI selections', async () => {
+    const apply = '[data-testid="bulk-audio-input-apply"]'
+    const mixed = mountModal({ selectedPlatforms: ['openai', 'grok'], selectedTypes: ['oauth'] })
+    expect(mixed.find(apply).exists()).toBe(false)
+    mixed.unmount()
+
+    const wrapper = mountModal({ selectedPlatforms: ['openai'], selectedTypes: ['oauth', 'apikey'] })
+    const submit = async () => {
+      vi.mocked(adminAPI.accounts.bulkUpdate).mockClear()
+      await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+      await flushPromises()
+      return vi.mocked(adminAPI.accounts.bulkUpdate).mock.calls[0]?.[1]
+    }
+    await wrapper.get('#bulk-edit-status-enabled').setValue(true)
+    expect(await submit()).toEqual({ status: 'active' })
+
+    await wrapper.get('#bulk-edit-status-enabled').setValue(false)
+    await wrapper.get(apply).setValue(true)
+    expect(await submit()).toEqual({ extra: { audio_input_disabled: false } })
+    await wrapper.get('[data-testid="bulk-audio-input-toggle"]').trigger('click')
+    expect(await submit()).toEqual({ extra: { audio_input_disabled: true } })
+    wrapper.unmount()
+  })
+
   it('OpenAI OAuth 批量编辑应支持设置 codex_video_read_bridge 三态并仅对纯 OAuth 可见', async () => {
     const setupTokenWrapper = mountModal({
       selectedPlatforms: ['openai'],

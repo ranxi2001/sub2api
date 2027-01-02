@@ -222,7 +222,9 @@ func groupCodexModelMetadata(
 	publicAlias := upstreamModel != modelID
 	candidates := make([]UpstreamModelMetadata, 0)
 	missingMetadata := false
-	audioInput := true
+	// Accounts with audio disabled are skipped by audio routing, so they must
+	// not withdraw a capability that the rest of the group still serves.
+	audioInput, audioAccounts := true, false
 	for i := range accounts {
 		account := &accounts[i]
 		if !codexAccountServesPlatformModel(account, platform, modelID) {
@@ -247,7 +249,10 @@ func groupCodexModelMetadata(
 			publicAlias = true
 		}
 		metadata, ok := account.GetUpstreamModelMetadata(lookupModel)
-		audioInput = audioInput && accountCodexModelSupportsAudioInput(account, lookupModel, metadata.InputModalities)
+		if !account.IsAudioInputDisabled() {
+			audioAccounts = true
+			audioInput = audioInput && accountCodexModelSupportsAudioInput(account, lookupModel, metadata.InputModalities)
+		}
 		if !ok {
 			if explicitTargetsConflict {
 				return codexModelMetadataOverride{
@@ -273,7 +278,7 @@ func groupCodexModelMetadata(
 		metadata.DisplayName = modelID
 		metadata.Description = configuredCodexCustomDescription
 	}
-	metadata.audioInput = audioInput
+	metadata.audioInput = audioInput && audioAccounts
 	return metadata, true
 }
 

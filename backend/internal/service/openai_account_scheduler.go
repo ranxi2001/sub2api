@@ -3077,10 +3077,11 @@ func (s *OpenAIGatewayService) selectAccountForCapability(
 		}
 		return selection, decision, err
 	}
-	selection, decision, err := selectAccount(ctx)
-	if errors.Is(err, ErrNoAvailableAccounts) && openAIMediaRouteExcluded(ctx) {
-		err = fmt.Errorf("%w: %w", err, ErrOpenAIMediaUnavailable)
+	if err := s.checkOpenAIAudioContinuation(ctx, groupID, previousResponseID, requiredTransport); err != nil {
+		return nil, OpenAIAccountScheduleDecision{}, err
 	}
+	selection, decision, err := selectAccount(ctx)
+	err = s.openAIMediaSelectionError(ctx, groupID, requestedModel, platform, err)
 	ref, hasRefs := ctx.Value(deepseekReferencesKey{}).(deepseekReferences)
 	if err != nil || !hasRefs || ref.binding.accountID != 0 || selection == nil || selection.Account == nil {
 		return selection, decision, err

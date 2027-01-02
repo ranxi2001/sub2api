@@ -3197,6 +3197,13 @@
         scope="edit"
       />
 
+      <OpenAIAudioInputSetting
+        v-if="editingAccount?.platform === 'openai'"
+        v-model:allowed="audioInputAllowed"
+        :user-id="authStore.user?.id"
+        scope="edit"
+      />
+
       <!-- Codex 指纹收敛模式（仅 OpenAI OAuth） -->
       <div
         v-if="editingAccount?.platform === 'openai' && editingAccount?.type === 'oauth'"
@@ -3998,6 +4005,8 @@ import AccountUpstreamChannelBinding from './AccountUpstreamChannelBinding.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select from '@/components/common/Select.vue'
 import CodexVideoReadSettings from '@/components/account/CodexVideoReadSettings.vue'
+import OpenAIAudioInputSetting from '@/components/account/OpenAIAudioInputSetting.vue'
+import { isAudioInputDisabled, writeAudioInput } from '@/utils/openaiAudioInput'
 import { type VideoAudioMode, videoAudioSetting, videoAudioMode, type VideoReadMode, accountVideoReadMode, isVideoOAuthIdentity, writeVideoReadMode } from '@/utils/codexVideoRead'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import UpstreamRequestIdHeaderField from '@/components/account/UpstreamRequestIdHeaderField.vue'
@@ -4957,6 +4966,7 @@ const codexCLIOnlyAppServerEnabled = ref(false)
 const codexRequestCompressionEnabled = ref(false)
 const videoMode = ref<VideoReadMode>('inherit')
 const videoAudio = ref<VideoAudioMode>('frames')
+const audioInputAllowed = ref(true)
 const showVideoSettings = computed(() => !!editingAccount.value && (
   (editingAccount.value.platform === 'openai' && editingAccount.value.type === 'apikey' && editingAccount.value.parent_account_id == null) ||
   (isVideoOAuthIdentity(editingAccount.value) && !openaiPassthroughEnabled.value && !siwcEnabled.value && !prismBrowserEnabled.value && !excelBPSEnabled.value)
@@ -5558,6 +5568,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   if (videoMode.value === 'auto' && editingAccount.value?.type !== 'apikey') videoMode.value = 'inherit'
   if (editingAccount.value?.type === 'apikey' && videoMode.value === 'inherit') videoMode.value = 'disabled'
   videoAudio.value = videoAudioMode(extra?.codex_video_read_audio)
+  audioInputAllowed.value = !isAudioInputDisabled(newAccount)
   codexFingerprintMode.value = 'off'
   codexImageToolMode.value = 'inherit'
   anthropicPassthroughEnabled.value = false
@@ -7724,6 +7735,7 @@ const handleSubmit = async () => {
           newExtra.codex_video_read_audio = videoAudioSetting(videoAudio.value)
         }
       }
+      writeAudioInput(newExtra, audioInputAllowed.value)
       // 指纹收敛模式：默认 off（不写入）；device/session/full 是显式 opt-in，
       // 必须落键，否则管理员的选择会被后端当作"未设置"而回落到 off（#5610）。
       if (editingAccount.value.type === 'oauth') {

@@ -353,6 +353,12 @@
                 >
                   {{ getAntigravityTierLabel(row) }}
                 </span>
+                <span
+                  v-if="isAudioInputDisabled(row)"
+                  data-testid="account-audio-input-disabled"
+                  class="inline-block rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-600 dark:bg-dark-600 dark:text-gray-300"
+                  :title="t('admin.accounts.openai.audioInputDisabledHint')"
+                >{{ t('admin.accounts.openai.audioInputDisabled') }}</span>
               </div>
               <div
                 v-if="getOpenAICompactMeta(row)"
@@ -666,6 +672,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import WeeklyPriority from '@/components/admin/account/WeeklyPriority.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { isDirectVideoOAuth } from '@/utils/codexVideoRead'
+import { isAudioInputDisabled } from '@/utils/openaiAudioInput'
 import { CreateAccountModal, EditAccountModal, BulkEditAccountModal, SyncFromCrsModal, TempUnschedStatusModal } from '@/components/account'
 import AccountTableActions from '@/components/admin/account/AccountTableActions.vue'
 import AccountTableFilters from '@/components/admin/account/AccountTableFilters.vue'
