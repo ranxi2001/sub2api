@@ -487,6 +487,7 @@
             <!-- Model Mapping -->
             <ChannelModelMappingEditor
               :model-value="section.model_mapping"
+              :notice-user-id="authStore.user?.id"
               @update:model-value="section.model_mapping = $event"
             />
 
