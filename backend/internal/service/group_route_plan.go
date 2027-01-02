@@ -89,11 +89,13 @@ func (s *APIKeyService) qualityRouteGroup(ctx context.Context, key *APIKey, cand
 	quality := s.groupRouteQuality.Current(ctx)
 	ready := make([]apiKeyGroupCandidate, 0, len(candidates))
 	var lastErr error
-	for _, candidate := range candidates {
+	for i := range candidates {
+		candidate := &candidates[i]
 		if probeCtx.Err() != nil {
 			return nil, false, nil
 		}
 		availability, err := s.groupRouter.ProbeAPIKeyGroup(probeCtx, candidate.key.Group, models[0], kind)
+		candidate.probed, candidate.availability = true, availability
 		if err != nil {
 			lastErr = err
 			continue
@@ -101,8 +103,7 @@ func (s *APIKeyService) qualityRouteGroup(ctx context.Context, key *APIKey, cand
 		if !availability.Available {
 			continue
 		}
-		candidate.availability = availability
-		ready = append(ready, candidate)
+		ready = append(ready, *candidate)
 	}
 	if probeCtx.Err() != nil {
 		return nil, false, nil

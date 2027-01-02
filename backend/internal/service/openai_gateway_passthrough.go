@@ -460,17 +460,16 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, true)
 		}
 		if resp.StatusCode >= 400 {
-			// Peek only to identify an invalid task. Restore the body so the existing
-			// passthrough error handling sees the same response after recovery fails.
-			probeBody, completeErrorBody := s.readUpstreamErrorBodyWithIntegrity(resp)
-			probeBody = guardIncompleteWallet403(account, resp.StatusCode, probeBody, completeErrorBody)
-			_ = resp.Body.Close()
-			resp.Body = io.NopCloser(bytes.NewReader(probeBody))
+			probeBody, completeErrorBody := s.peekResponsesRejection(resp, account)
 			if account.IsCopilotSDKEnabled() {
 				// In particular, 409 means a lost/foreign pending SDK turn, not a
 				// reason to fail over or rewrite fields and retry the request.
 				c.Data(resp.StatusCode, "application/json", probeBody)
 				return nil, fmt.Errorf("copilot sidecar rejected request: %d", resp.StatusCode)
+			}
+			if metered, terminal := groupFailoverHTTPError(c, account, resp, probeBody, completeErrorBody); terminal {
+				failure := s.handleErrorResponsePassthrough(ctx, resp, c, account, body, probeBody)
+				return metered.httpResult(c, resp, body, reqStream, reqModel, upstreamPassthroughModel, "", startTime), failure
 			}
 			if completeErrorBody {
 				if retryBody := effortAttempt.retry(ctx, c, body, resp.StatusCode, probeBody); retryBody != nil {
@@ -560,7 +559,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			result, handleErr := s.handleStreamingResponsePassthroughWithImage(ctx, resp, c, account, startTime, reqModel, actualModel, imageBillingModel, effort)
 			if phaseErr := openAIHTTPPhaseError(resp); phaseErr != nil {
 				handleErr = handleOpenAIHTTPPhaseError(c, account, phaseErr)
-				if !APIKeyGroupFailoverFromContext(ctx).hasResponseWindow() {
+				if !APIKeyGroupFailoverFromContext(ctx).groupStream() {
 					return nil, handleErr
 				}
 			}
@@ -581,8 +580,8 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 					return nil, s.handleErrorResponsePassthrough(ctx, compactResp, c, account, body, compactBody)
 				}
 				_ = resp.Body.Close()
-				if (errors.Is(handleErr, errOpenAISSEIdle) || errors.Is(handleErr, errOpenAISSEFirstOutput) ||
-					APIKeyGroupFailoverFromContext(ctx).hasResponseWindow()) &&
+				groupStream := APIKeyGroupFailoverFromContext(ctx).groupStream()
+				if (errors.Is(handleErr, errOpenAISSEIdle) || errors.Is(handleErr, errOpenAISSEFirstOutput) || groupStream) &&
 					result != nil && result.usage != nil &&
 					(mediaStreamHasUsage(result.usage) || result.imageCount > 0) {
 					return &OpenAIForwardResult{
@@ -597,7 +596,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 						ServiceTier:                   resolvedOpenAIUpstreamServiceTier(c, extractOpenAIServiceTierFromBody(body)),
 						ImageSize:                     imageSizeTier, ImageInputSize: imageInputSize,
 						ImageOutputSizes: result.imageOutputSizes, BillingModel: imageBillingModel,
-						streamReadIncomplete: true,
+						streamReadIncomplete: true, ObservedUsageOnError: groupStream, SLAExcluded: groupStream,
 					}, handleErr
 				}
 				return nil, handleErr
@@ -614,7 +613,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 				return nil, handleOpenAIHTTPPhaseError(c, account, phaseErr)
 			}
 			if handleErr != nil {
-				if metered, ok := handleErr.(*openAIBufferedAudioFailure); ok {
+				if metered, ok := handleErr.(*openAIMeteredFailure); ok {
 					_ = resp.Body.Close()
 					return metered.result(c, resp, reqModel, upstreamPassthroughModel, "", extractOpenAIServiceTierFromBody(body), reasoningEffort, startTime), handleErr
 				}

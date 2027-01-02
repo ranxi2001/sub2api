@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"net/http"
@@ -599,11 +600,6 @@ func (h *ConcurrencyHelper) waitForSlotWithPing(c *gin.Context, slotType string,
 
 // waitForSlotWithPingTimeout waits for a concurrency slot with a custom timeout.
 func (h *ConcurrencyHelper) waitForSlotWithPingTimeout(c *gin.Context, slotType string, id int64, maxConcurrency int, timeout time.Duration, isStream bool, streamStarted *bool, tryImmediate bool) (func(), error) {
-	if slotType == "account" {
-		if deadline, ok := service.APIKeyGroupFailoverFromContext(c.Request.Context()).GroupQueueDeadline(); ok {
-			timeout = min(timeout, max(0, time.Until(deadline)))
-		}
-	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), timeout)
 	defer cancel()
 
@@ -611,7 +607,14 @@ func (h *ConcurrencyHelper) waitForSlotWithPingTimeout(c *gin.Context, slotType 
 		if slotType == "user" {
 			return h.concurrencyService.AcquireUserSlot(ctx, id, maxConcurrency)
 		}
-		return h.concurrencyService.AcquireAccountSlot(ctx, id, maxConcurrency)
+		result, err := h.concurrencyService.AcquireAccountSlot(ctx, id, maxConcurrency)
+		// The queue may expire during a slot poll instead of in the select below.
+		// Only this wait's deadline is a capacity miss, not a dependency or client timeout.
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == context.DeadlineExceeded &&
+			c.Request.Context().Err() == nil && service.APIKeyGroupFailoverFromContext(ctx).HasAlternative() {
+			return nil, &ConcurrencyError{SlotType: slotType, IsTimeout: true}
+		}
+		return result, err
 	}
 
 	if tryImmediate {

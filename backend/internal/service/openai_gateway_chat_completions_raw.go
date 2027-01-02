@@ -265,6 +265,7 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 			applyOpenAIQueueTiming(result, openAIIngressStart(ctx), forwardBoundary, startTime, "http_ingress_raw_chat", "first_forward_including_admission")
 		}
 	}()
+	APIKeyGroupFailoverFromContext(ctx).beginUpstreamAttempt()
 	resp, err := s.sendCCUpstreamRequest(ctx, c, account, targetURL, upstreamBody, clientStream, token, customUA, grokCacheIdentity)
 	if err != nil {
 		return nil, err
@@ -273,7 +274,10 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 
 	// 7. Handle error response with failover
 	if resp.StatusCode >= 400 {
-		respBody, upstreamMsg := s.readOpenAIUpstreamError(resp)
+		respBody, upstreamMsg, complete := s.readOpenAIUpstreamErrorWithCompleteness(resp)
+		if partial, failure := s.chatGroupMeteredError(c, account, resp, respBody, complete, chatGroupErrorMeta{originalModel, billingModel, upstreamModel, serviceTier, reasoningEffort, grokChatRawEndpoint, clientStream, startTime}); failure != nil {
+			return partial, failure
+		}
 		if account.Platform == PlatformGrok {
 			kind := "http_error"
 			if s.shouldFailoverGrokUpstreamError(resp.StatusCode, respBody) {
@@ -360,7 +364,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 	serviceTier *string,
 	startTime time.Time,
 	requestBodyLen int,
-) (*OpenAIForwardResult, error) {
+) (result *OpenAIForwardResult, resultErr error) {
 	observer := upstreamResponseModelObserverFromContext(c)
 	if observer == nil {
 		observer = beginUpstreamResponseModelObservation(c)
@@ -391,6 +395,12 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 	pendingLines := make([]string, 0, 8)
 	refusalDetector := newOpenAIChatSilentRefusalDetector(requestBodyLen)
 	var terminal openAIRawStreamTerminalState
+	group := activeChatGroupFailover(c, account)
+	if group != nil {
+		defer func() { markChatGroupStagedResult(result, resultErr) }()
+	}
+	var firstError *UpstreamFailoverError
+	var completed bool
 	var regionalUsagePayload []byte
 	var normalizationErr error
 	semanticFailure := false
@@ -437,7 +447,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		if eventType, ok := extractOpenAISSEEventLine(line); ok && eventType == "error" {
 			stagingError = true
 		}
-		if payload, ok := extractOpenAISSEDataLine(line); ok && gjson.Get(payload, "error").IsObject() {
+		if payload, ok := extractOpenAISSEDataLine(line); ok && (gjson.Get(payload, "error").IsObject() || (group != nil && gjson.Get(payload, "type").String() == "error")) {
 			stagingError = true
 		}
 		if stagingError {
@@ -455,6 +465,12 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 			}
 			payload := strings.Join(pendingErrorData, "\n")
 			if gjson.Valid(payload) && (gjson.Get(payload, "error").IsObject() || gjson.Get(payload, "type").String() == "error") {
+				// Do not release a retryable first error, nor discard its usage.
+				chatGroupObserveFrame(group, observer, []byte(payload)) // a complete frame is response evidence
+				if failure := s.chatGroupFirstError(c, group, account, &usage, []byte(payload), requestID, upstreamModel, resp.Header, clientDisconnected || clientOutputStarted); failure != nil {
+					firstError = failure
+					return true
+				}
 				writeStreamHeaders()
 				for _, pending := range pendingLines {
 					if _, writeErr := c.Writer.WriteString(pending + "\n"); writeErr != nil {
@@ -476,6 +492,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 			}
 			// Invalid error-shaped events are not terminal evidence. Discard
 			// them; a subsequent read reset must still reach classification.
+			group.observeProgress(nil, true) // malformed error: cannot rule out a partial answer
 			pendingErrorLines = nil
 			pendingErrorData = nil
 			pendingErrorBytes = 0
@@ -483,8 +500,11 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 			return false
 		}
 
+		if group != nil && !clientOutputStarted && len(pendingLines) == 0 && (line == "" || strings.HasPrefix(line, ":")) && group.SuppressHeartbeat() {
+			return false // upstream comment, not the first client response
+		}
 		if payload, ok := extractOpenAISSEDataLine(line); ok {
-			if u := extractCCStreamUsage(payload); u != nil {
+			if u := extractCCStreamUsage(payload); u != nil && chatGroupUsageUpdate(group, &usage, u) {
 				regionalUsagePayload = []byte(payload)
 				mergeOpenAIProtectionUsageEvidence(usage, u)
 				usage = *u
@@ -504,8 +524,12 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 			if trimmedPayload != "[DONE]" {
 				observer.ObserveOpenAI([]byte(payload), strings.TrimSpace(gjson.Get(payload, "type").String()))
 				MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, []byte(payload), requestID)
-				if u := extractCCStreamUsage(payload); u != nil {
+				if u := extractCCStreamUsage(payload); u != nil && chatGroupUsageUpdate(group, &usage, u) {
 					usage = *u
+				}
+				stop := chatGroupRawChunk(group, &usage, payload, !clientOutputStarted)
+				if terminal.sawFinishReason && !completed {
+					completed = stop
 				}
 				if firstTokenMs == nil {
 					var chunk apicompat.ChatCompletionsChunk
@@ -595,6 +619,13 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		}
 	}
 
+	if out, err, handled := (chatGroupRawStreamEnd{
+		group: group, usage: &usage, scanErr: &scanErr, normalizationErr: normalizationErr, firstError: firstError,
+		meteredError: stagingError && !semanticFailure, pendingErrorData: pendingErrorData,
+		semantic: clientDisconnected || clientOutputStarted || terminal.Terminated(),
+	}).classify(c, func(err error) (*OpenAIForwardResult, error) { return resultWithUsage(), err }); handled {
+		return out, err
+	}
 	if normalizationErr != nil {
 		if !clientOutputStarted {
 			return nil, newOpenAIRawStreamTruncatedFailoverError(c, account, requestID, normalizationErr)
@@ -618,7 +649,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 
 	if semanticFailure && clientOutputStarted {
 		MarkResponseCommitted(c)
-		return resultWithUsage(), errors.New("upstream response failed")
+		return resultWithUsage(), errOpenAIUpstreamResponseFailed
 	}
 	if !clientAborted && !terminal.Terminated() {
 		if resetErr, handled := handleOpenAIHTTP2PeerReset(c, account, requestID, scanErr); handled {
@@ -643,6 +674,9 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 			zap.Bool("client_output_started", clientOutputStarted),
 		)
 		if !clientOutputStarted {
+			if group != nil && (mediaStreamHasUsage(&usage) || !group.SuppressHeartbeat()) {
+				return resultWithUsage(), newOpenAIUpstreamStreamReadError(cause)
+			}
 			// 响应头尚未提交：可以透明换号重试，客户端不会看到半截流。
 			return nil, newOpenAIRawStreamTruncatedFailoverError(c, account, requestID, cause)
 		}
@@ -677,6 +711,8 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 
 	if clientAborted || clientDisconnected || scanErr != nil || (!terminal.sawDone && !terminal.sawFinishReason) {
 		usage.CacheReadKnown = false
+	} else {
+		chatGroupMarkStreamCompleted(c, group, account, completed && clientOutputStarted)
 	}
 	return resultWithUsage(), nil
 }
@@ -720,8 +756,11 @@ func (s *OpenAIGatewayService) bufferRawChatCompletions(
 ) (*OpenAIForwardResult, error) {
 	requestID := resp.Header.Get("x-request-id")
 
+	group := activeChatGroupFailover(c, account)
 	respBody, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, openAITooLargeError)
 	if err != nil {
+		// This reader discards partial JSON, so absence of usage is unknown.
+		group.Close()
 		if resetErr, handled := handleOpenAIHTTP2PeerReset(c, account, resp.Header.Get("x-request-id"), err); handled {
 			return nil, resetErr
 		}
@@ -743,6 +782,13 @@ func (s *OpenAIGatewayService) bufferRawChatCompletions(
 	var usage OpenAIUsage
 	if parsedUsage, ok := extractOpenAIUsageFromJSONBytes(respBody); ok {
 		usage = parsedUsage
+	}
+	var meteredError bool
+	if group != nil && gjson.ValidBytes(respBody) && gjson.GetBytes(respBody, "error").IsObject() {
+		if failure := s.chatGroupFirstError(c, group, account, &usage, respBody, requestID, upstreamModel, resp.Header, false); failure != nil {
+			return nil, failure
+		}
+		meteredError = mediaStreamHasUsage(&usage) // keep the response, never count it as success
 	}
 	responseModel := gjson.GetBytes(respBody, "model").String()
 	if requiresBillableGrokChatUsage(account, billingModel, upstreamModel, responseModel) && !hasBillableGrokChatUsage(usage) {
@@ -767,8 +813,9 @@ func (s *OpenAIGatewayService) bufferRawChatCompletions(
 	}
 	c.Writer.WriteHeader(http.StatusOK)
 	_, _ = c.Writer.Write(respBody)
+	chatGroupMarkJSONCompleted(c, group, account, respBody)
 
-	return &OpenAIForwardResult{
+	return settleChatGroupBufferedError(&OpenAIForwardResult{
 		RequestID:                     requestID,
 		UpstreamHeaders:               resp.Header,
 		Usage:                         usage,
@@ -783,7 +830,7 @@ func (s *OpenAIGatewayService) bufferRawChatCompletions(
 		Stream:                        false,
 		Duration:                      requesttiming.Now(c.Request.Context()).Sub(startTime),
 		ImageCountUnmeasured:          true,
-	}, nil
+	}, meteredError)
 }
 
 // buildOpenAIChatCompletionsURL 拼接上游 Chat Completions 端点 URL。

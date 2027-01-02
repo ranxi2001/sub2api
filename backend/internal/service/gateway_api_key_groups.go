@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"math"
+	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 )
@@ -30,12 +31,20 @@ func (r GatewayGroupRouter) ProbeAPIKeyGroup(ctx context.Context, group *Group, 
 		ctx = r.OpenAI.withOpenAIVideoSchedulingChannelContext(ctx, &group.ID)
 		ctx = WithRequestStreamMode(ctx, RequestStreamModeNonStream)
 	}
-	return r.GatewayService.ProbeAPIKeyGroup(ctx, group, model, kind)
+	var cooldown *OpenAIGatewayService
+	if kind == "token" && group != nil && group.Platform == PlatformOpenAI && APIKeyGroupFailoverFromContext(ctx).Active() {
+		cooldown = r.OpenAI
+	}
+	return r.probeAPIKeyGroup(ctx, group, model, kind, cooldown)
 }
 
 // ProbeAPIKeyGroup checks scheduler eligibility without reserving slots,
 // registering sessions, setting account errors, or binding sticky accounts.
 func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, model, kind string) (APIKeyGroupAvailability, error) {
+	return s.probeAPIKeyGroup(ctx, group, model, kind, nil)
+}
+
+func (s *GatewayService) probeAPIKeyGroup(ctx context.Context, group *Group, model, kind string, cooldown *OpenAIGatewayService) (APIKeyGroupAvailability, error) {
 	if primary, restricted := primaryOnlyGroupFromContext(ctx); restricted && (group == nil || group.ID != primary) {
 		return APIKeyGroupAvailability{}, nil
 	}
@@ -92,6 +101,14 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 	if s.checkChannelPricingRestriction(ctx, &group.ID, model) {
 		return APIKeyGroupAvailability{}, nil
 	}
+	// Eligibility above uses the public model. Both OpenAI handlers select
+	// accounts and apply live cooldowns using the group's channel mapping.
+	if cooldown != nil {
+		mapping, _ := cooldown.ResolveChannelMappingAndRestrict(ctx, &group.ID, model)
+		if mapped := strings.TrimSpace(mapping.MappedModel); mapping.Mapped && mapped != "" {
+			model = mapped
+		}
+	}
 	accounts, _, err := s.listSchedulableAccounts(ctx, &group.ID, platform, forced)
 	if err != nil {
 		return APIKeyGroupAvailability{}, err
@@ -101,6 +118,12 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 	eligible := make([]AccountWithConcurrency, 0, len(accounts))
 	for i := range accounts {
 		account := &accounts[i]
+		// The ordinary scheduling snapshot lacks the live account+model
+		// cooldown. Check the same model key as final selection, without
+		// clearing or updating account-level runtime blocks in a probe.
+		if cooldown != nil && cooldown.isOpenAIAccountModelRuntimeBlocked(account, model) {
+			continue
+		}
 		if video {
 			if !account.matchesSchedulingGroup(&group.ID) || !isOpenAICompatibleAccountEligibleForRequestBeforeProfit(
 				ctx, account, &group.ID, PlatformOpenAI, model, false, OpenAIEndpointCapabilityCodexVideoRead,

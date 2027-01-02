@@ -387,6 +387,11 @@ func runGroupFailoverPlayground(ctx context.Context, input playgroundRequest, em
 	users := &failoverIntegrationUsers{user: user}
 	groupID := int64(1)
 	key := &service.APIKey{ID: 7, UserID: 8, Key: "sk-playground-local-only", Status: service.StatusActive, GroupID: &groupID, GroupIDs: []int64{1, 2, 3}, Group: groups.groups[1], User: user, AllowLongContext: true, ConcurrencyLimit: 1}
+	// The two-account scenarios only populate groups 1 and 2. Let the
+	// second group exercise the real last-group account retry path.
+	if twoAccounts {
+		key.GroupIDs = []int64{1, 2}
+	}
 	keysRepo := &failoverIntegrationKeys{key: key, revoke: input.Scenario == "revoked"}
 	keys := service.NewAPIKeyService(keysRepo, users, groups, nil, nil, nil, cfg)
 	keys.SetGroupPolicy(settings)

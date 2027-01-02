@@ -21,7 +21,15 @@ import (
 func groupFailoverHandler(next http.Handler, configs ...*config.Config) http.Handler {
 	forwardTimeoutHeaders := len(configs) > 0 && configs[0] != nil && configs[0].Gateway.OpenAIPassthroughAllowTimeoutHeaders
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/v1/responses" || r.URL.RawQuery != "" || r.URL.RawPath != "" || (r.RequestURI != "" && r.RequestURI != "/v1/responses") || !service.SafeGroupFailoverHeaders(r.Header, forwardTimeoutHeaders) {
+		path := r.URL.Path
+		supported := path == "/v1/responses" || path == "/responses" || path == "/backend-api/codex/responses" || path == "/v1/chat/completions" || path == "/chat/completions"
+		// GatewayPathAlias normalizes the bare paths before this handler but
+		// preserves the original RequestURI. Accept only the two exact pairs;
+		// do not generalize this to cleaned, encoded or repeated prefixes.
+		bareAlias := (r.RequestURI == "/chat/completions" && path == "/v1/chat/completions") ||
+			(r.RequestURI == "/responses" && path == "/v1/responses")
+		if r.Method != http.MethodPost || !supported || r.URL.RawQuery != "" || r.URL.ForceQuery || r.URL.RawPath != "" ||
+			(r.RequestURI != "" && r.RequestURI != path && !bareAlias) || !service.SafeGroupFailoverHeaders(r.Header, forwardTimeoutHeaders) {
 			next.ServeHTTP(w, r)
 			return
 		}

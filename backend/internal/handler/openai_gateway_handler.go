@@ -994,11 +994,8 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	groupFailover := service.APIKeyGroupFailoverFromContext(c.Request.Context())
 	prepareGroupFailover := groupFailover.Active() && !legacyCompact && !nativeV2 && !videoRead &&
 		apiKey.Group != nil && apiKey.Group.Platform == service.PlatformOpenAI &&
-		!compositePoolAttemptPolicyApplies(c, apiKey) && service.SafeGroupFailoverBody(body) &&
+		!compositePoolAttemptPolicyApplies(c, apiKey) && groupFailover.SafeResponsesBody(c.Request.Context(), body) &&
 		!service.IsExplicitImageGenerationIntentValidated("/v1/responses", reqModel, body)
-	if prepareGroupFailover {
-		groupFailover.StartResponseWindow(c.Request.Context(), service.APIKeyGroupFailoverResponseWindow)
-	}
 	if !prepareGroupFailover {
 		groupFailover.Close()
 		if decision := h.checkSecurityAudit(c, reqLog, apiKey, subject, service.ContentModerationProtocolOpenAIResponses, reqModel, body); decision != nil && !decision.AllowNextStage {
@@ -1195,10 +1192,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	maxAccountSwitches := h.maxAccountSwitches
 	switchCount := 0
 	startRequestFailover(c, h.gatewayService, maxAccountSwitches, reqStream, SSEPingFormatComment)
-	headerTimeoutRetries := 0
-	// A Forward failure only arms this callback. The legacy account loop
-	// decides when the group is exhausted; never certify while it can retry.
-	certifyGroupExhausted := func() {}
+	var recovery openAIGroupRecovery
 	var forbiddenBudget grokForbiddenFailoverBudget
 	videoCompatSkipCount := 0
 	const maxVideoCompatSkips = 64
@@ -1442,10 +1436,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			if lastAdmissionErr != nil && lastFailoverErr == nil {
 				h.handleTurnAdmissionError(c, lastAdmissionErr, streamStarted)
 			} else if lastFailoverErr != nil {
-				if selection == nil && errors.Is(err, service.ErrNoAvailableAccounts) {
-					certifyGroupExhausted()
+				if !recovery.exhausted(c, err) {
+					h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
 				}
-				h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
 			} else if lastPolicyFailure.denied() {
 				respondCompositePoolAttemptPolicyFailure(c, lastPolicyFailure, func(cc *gin.Context, status int, code, message string) {
 					h.handleStreamingAwareError(cc, status, code, message, streamStarted)
@@ -1483,6 +1476,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			}
 		}
 		if selection == nil || selection.Account == nil {
+			groupAccountCapacityMiss(c, streamStarted, &recovery)
 			cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, forwardModel, reqModel, requestPlatform)
 			cls = customizeCompositeNoAccountResponse(c, apiKey, nil, cls)
 			if !cls.ModelNotFound {
@@ -1506,7 +1500,6 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			zap.Float64("load_skew", scheduleDecision.LoadSkew),
 		)
 		account := selection.Account
-		certifyGroupExhausted = func() {} // selecting a new account starts a new local-admission boundary
 		// The selection snapshot may have changed since image preflight. Never
 		// switch the frozen body back to the original or send it via passthrough.
 		if historyReservationFloor > 0 && !account.AllowsResponsesHistoryImageRewrite(requestPlatform) {
@@ -1657,7 +1650,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			failedAccountIDs[account.ID] = struct{}{}
 			continue
 		}
-		accountReleaseFunc, slotResult := h.acquireResponsesAccountSlot(c, apiKey.GroupID, sessionHash, selection, reqStream, &streamStarted, reqLog)
+		accountReleaseFunc, slotResult := h.acquireOpenAIAccountSlot(c, apiKey.GroupID, sessionHash, selection, reqStream, &streamStarted, reqLog, nil, &recovery)
 		if slotResult == openAISlotAcquireProfitVetoed {
 			// 利润终检否决：排除该账号重新选号，全池耗尽由下一轮选号报错；
 			// 否决次数达上限则直接终止，避免排队抢槽后才终检的延迟放大。
@@ -1706,7 +1699,6 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			// Account-specific builders/retries never own the frozen source slice.
 			attemptBody = append([]byte(nil), attemptBody...)
 		}
-		certifyGroupExhausted = func() {} // no earlier account error can certify this attempt
 		var videoSlotErr error
 		var groupErrorWriter *openAIGroupFailoverWriter
 		originalWriter := c.Writer
@@ -1719,11 +1711,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			defer func() {
 				c.Writer = originalWriter
 				if groupErrorWriter != nil {
-					if !forwardReturned {
-						groupFailover.Close() // panic/aborted Forward never certifies replay
-						groupErrorWriter.commit()
-					}
-					groupErrorWriter.copyHeaders()
+					groupErrorWriter.finish(forwardReturned)
 				}
 			}()
 			defer func() {
@@ -1764,23 +1752,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			forwardReturned = true
 			return res, forwardErr
 		}()
-		if groupErrorWriter != nil {
-			if canOpenAIGroupForwardFailover(c, result, err, groupErrorWriter) {
-				certifyGroupExhausted = func() {
-					// Recheck after retries/selection: cancellation, output and
-					// policy/funding changes must invalidate the saved candidate.
-					if !streamStarted && !c.Writer.Written() && canOpenAIGroupForwardFailover(c, result, err, groupErrorWriter) && groupFailover.ForwardFailure(c.Request.Context()) {
-						groupFailover.AddHeaderTimeoutRetries(headerTimeoutRetries)
-						reqLog.Info("openai.group_failover_exhausted", zap.Int64("group_id", *apiKey.GroupID), zap.Int("account_switches", switchCount), zap.Error(err))
-					}
-				}
-			} else {
-				if err != nil || result == nil {
-					groupFailover.Close()
-				}
-				groupErrorWriter.commit()
-			}
-		}
+		err = recovery.classify(c, groupErrorWriter, result, err)
 		if videoSlotErr != nil {
 			h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "server_error", videoSlotErr.Error(), streamStarted)
 			return
@@ -1789,7 +1761,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			return
 		}
 		if result != nil {
-			result.HeaderTimeoutRetries = headerTimeoutRetries + groupFailover.HeaderTimeoutRetries()
+			result.HeaderTimeoutRetries = recovery.headerTimeouts + groupFailover.HeaderTimeoutRetries()
 		}
 		if retryOpenAIInitialAdmission(c, err, result, forwardBody, account.ID, failedAccountIDs, &switchCount, maxAccountSwitches) {
 			lastAdmissionErr = err
@@ -1921,10 +1893,10 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 						submitResponsesUsage(result)
 					}
 					if failoverErr.HeaderTimeoutSubmitted {
-						headerTimeoutRetries++
+						recovery.headerTimeouts++
 						reqLog.Warn("openai.header_timeout_failover",
 							zap.Int64("account_id", account.ID),
-							zap.Int("header_timeout_retries", headerTimeoutRetries),
+							zap.Int("header_timeout_retries", recovery.headerTimeouts),
 						)
 					}
 					if failoverClientGone(c) {
@@ -1932,14 +1904,6 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 							zap.Int64("account_id", account.ID),
 							zap.Int("upstream_status", failoverErr.StatusCode),
 						)
-						return
-					}
-					if groupErrorWriter != nil && groupErrorWriter.held {
-						// A terminal response written by Forward also ended the
-						// legacy account loop. Do not manufacture an account retry.
-						h.gatewayService.ObserveOpenAIAccountHealthFailure(c.Request.Context(), account, err)
-						certifyGroupExhausted()
-						groupErrorWriter.commit()
 						return
 					}
 					if !openAIForwardMayFailover(c, writerSizeBeforeForward, failoverErr) {
@@ -1990,13 +1954,14 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 						h.handleFailoverExhausted(c, failoverErr, streamStarted)
 						return
 					}
-					if groupFailover.GroupRetryDue() || openAIFirstOutputFailoverExhausted(h.cfg, failoverErr, &firstOutputTimeoutSwitchCount) {
-						certifyGroupExhausted()
-						h.handleFailoverExhausted(c, failoverErr, streamStarted)
+					if openAIFirstOutputFailoverExhausted(h.cfg, failoverErr, &firstOutputTimeoutSwitchCount) {
+						if !recovery.exhausted(c, nil) {
+							h.handleFailoverExhausted(c, failoverErr, streamStarted)
+						}
 						return
 					}
-					// 池模式：同账号重试
-					if failoverErr.RetryableOnSameAccount {
+					// Keep same-account fallback only if no other group can serve.
+					if failoverErr.RetryableOnSameAccount && recovery.pending == nil {
 						retryLimit := effectiveSameAccountRetryLimit(failoverErr, account)
 						if requestSameAccountRetryAllowed(c.Request.Context(), failoverErr, sameAccountRetryCount[account.ID], retryLimit) {
 							c.Request = c.Request.WithContext(service.WithOpenAISameAccountRetry(c.Request.Context(), account.ID, failoverErr))
@@ -2046,8 +2011,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 						continue
 					}
 					if switchCount >= maxAccountSwitches {
-						certifyGroupExhausted()
-						h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
+						if !recovery.exhausted(c, nil) {
+							h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
+						}
 						return
 					}
 					switchCount++
@@ -2084,12 +2050,6 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 				if shouldReportOpenAIHTTPAccountFailure(c, err) {
 					h.gatewayService.ReportOpenAIAccountScheduleResult(account, openAIAccountScheduleModel(c, account, forwardModel, requireCompact, result), false, nil, err)
 				}
-				// Non-failover errors are terminal in the legacy account loop.
-				// Only now may the outer coordinator try a different group.
-				certifyGroupExhausted()
-				if groupErrorWriter != nil {
-					groupErrorWriter.commit()
-				}
 				upstreamErrorAlreadyCommunicated := openAIForwardErrorAlreadyCommunicated(c, writerSizeBeforeForward, err)
 				wroteFallback := false
 				if !upstreamErrorAlreadyCommunicated {
@@ -2109,11 +2069,6 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 				reqLog.Error("openai.forward_failed", fields...)
 				return
 			}
-		}
-		if groupErrorWriter != nil && groupErrorWriter.held {
-			certifyGroupExhausted()
-			groupErrorWriter.commit()
-			return
 		}
 		if result != nil {
 			// 排除 spark 影子:其 codex_* 仅由 QueryUsage(/wham/usage bengalfox)更新(外审第7轮 P1)。
@@ -3677,6 +3632,7 @@ func (h *OpenAIGatewayHandler) acquireOpenAIAccountSlot(
 	streamStarted *bool,
 	reqLog *zap.Logger,
 	writeError openAISlotErrorWriter,
+	recovery ...*openAIGroupRecovery,
 ) (func(), openAISlotAcquireResult) {
 	defer requesttiming.Observe(c.Request.Context(), "account_queue")()
 	if writeError == nil {
@@ -3684,7 +3640,13 @@ func (h *OpenAIGatewayHandler) acquireOpenAIAccountSlot(
 			h.handleStreamingAwareErrorWithCode(c, status, errType, code, message, *streamStarted, false)
 		}
 	}
+	capacityMiss := func() {
+		if groupAccountCapacityMiss(c, *streamStarted, recovery...) {
+			reqLog.Info("openai.group_failover_account_capacity")
+		}
+	}
 	if selection == nil || selection.Account == nil {
+		capacityMiss()
 		markOpsRoutingCapacityLimited(c)
 		writeError(http.StatusServiceUnavailable, "api_error", "", "No available accounts")
 		return nil, openAISlotAcquireFailed
@@ -3741,6 +3703,7 @@ func (h *OpenAIGatewayHandler) acquireOpenAIAccountSlot(
 		return wrapReleaseOnDone(ctx, selection.ReleaseFunc), openAISlotAcquireOK
 	}
 	if selection.WaitPlan == nil {
+		capacityMiss()
 		markOpsRoutingCapacityLimited(c)
 		writeError(http.StatusServiceUnavailable, "api_error", "", "No available accounts")
 		return nil, openAISlotAcquireFailed
@@ -3787,6 +3750,7 @@ func (h *OpenAIGatewayHandler) acquireOpenAIAccountSlot(
 			zap.Int64("account_id", account.ID),
 			zap.Int("max_waiting", selection.WaitPlan.MaxWaiting),
 		)
+		capacityMiss()
 		writeError(http.StatusTooManyRequests, "rate_limit_error", gatewayQueueFullCode, "Too many pending requests, please retry later")
 		return nil, openAISlotAcquireFailed
 	}
@@ -3809,11 +3773,9 @@ func (h *OpenAIGatewayHandler) acquireOpenAIAccountSlot(
 		streamStarted,
 	)
 	if err != nil {
-		groupFailover := service.APIKeyGroupFailoverFromContext(c.Request.Context())
 		var capacityErr *ConcurrencyError
-		if errors.As(err, &capacityErr) && capacityErr.IsTimeout && groupFailover.GroupRetryDue() && groupFailover.CapacityMiss(c.Request.Context()) {
-			reqLog.Info("openai.group_failover_queue_timeout", zap.Int64("account_id", account.ID))
-			return nil, openAISlotAcquireFailed
+		if errors.As(err, &capacityErr) && capacityErr.IsTimeout {
+			capacityMiss()
 		}
 		reqLog.Warn("openai.account_slot_acquire_failed", zap.Int64("account_id", account.ID), zap.Error(err))
 		status, errType, code, message := concurrencyErrorResponse(err, "account")

@@ -180,15 +180,7 @@ func sendWithFailover(req *http.Request, account *Account, send func(*http.Reque
 		req = renewUpstreamSession(req, protocol, body, seed, turn.choice.conversation)
 	}
 	request := readFailoverRequest(req, protocol, body)
-	var resp *http.Response
-	var err error
-	if guarded, _ := req.Context().Value(apiKeyGroupAttemptContextKey{}).(bool); guarded {
-		// The group window owns pre-output cancellation. Let the protocol parser
-		// observe progressive usage instead of hiding it in transport read-ahead.
-		resp, err = send(req)
-	} else {
-		resp, err = sendUntilFirstOutput(req, state, turn, request, send)
-	}
+	resp, err := sendUntilFirstOutput(req, state, turn, request, send)
 	// Remember ambiguous resets before protocol handlers normalize them to
 	// a 502 indistinguishable from an explicit relay rejection.
 	answered := err == nil && resp != nil && resp.StatusCode < http.StatusBadRequest
@@ -223,6 +215,9 @@ func sendUntilFirstOutput(req *http.Request, state *RequestFailover, turn *failo
 	limit := state.firstOutputLimit(parent, turn, request)
 	if limit <= 0 {
 		return send(req)
+	}
+	if group := APIKeyGroupFailoverFromContext(parent); group.SuppressHeartbeat() {
+		return group.sendUntilProgress(req, request, limit, send)
 	}
 
 	ctx, cancel := context.WithCancel(parent)

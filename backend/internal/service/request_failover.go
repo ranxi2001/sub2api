@@ -97,6 +97,12 @@ func startRequestFailover(c *gin.Context, settings *SettingService, options Requ
 		return
 	}
 	state := newRequestFailover(current, options.MaxSwitches)
+	// Each group gets a fresh scheduler, not a fresh allowance for silence.
+	if group := APIKeyGroupFailoverFromContext(c.Request.Context()); group != nil {
+		group.mu.Lock()
+		state.timeouts = group.firstOutputTimeouts
+		group.mu.Unlock()
+	}
 	if options.Ping != "" {
 		state.pinger = newFailoverPinger(c, options.Ping)
 	}
@@ -140,6 +146,15 @@ func RequestFailoverFromContext(ctx context.Context) *RequestFailover {
 	}
 	state, _ := ctx.Value(requestFailoverContextKey{}).(*RequestFailover)
 	return state
+}
+
+func (s *RequestFailover) firstOutputTimeoutCount() int {
+	if s == nil {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.timeouts
 }
 
 // RecordFailure notes why an attempt failed. Call it for every failure that is
@@ -226,7 +241,9 @@ func (s *RequestFailover) choose(ctx context.Context, choice failoverChoice) (*A
 		s.begin(&failoverTurn{account: selection.Account, selection: *selection, decision: decision, choice: choice})
 		return selection, decision, nil
 	}
-	if ctx.Err() == nil && (errors.Is(err, ErrNoAvailableAccounts) || errors.Is(err, ErrNoAvailableCompactAccounts)) {
+	// A fresh session on the failed account is the last resort, after other
+	// accounts and any available authorized groups, not before them.
+	if ctx.Err() == nil && !APIKeyGroupFailoverFromContext(ctx).HasAlternative() && (errors.Is(err, ErrNoAvailableAccounts) || errors.Is(err, ErrNoAvailableCompactAccounts)) {
 		if retry := s.retryFailedAccount(ctx, choice); retry != nil {
 			return retry, s.currentTurn().decision, nil
 		}

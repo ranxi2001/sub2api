@@ -5,32 +5,10 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/http/httptrace"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/tidwall/gjson"
 )
-
-// Bound silence across all groups, including their existing account retries.
-const APIKeyGroupFailoverResponseWindow = 30 * time.Second
-
-type apiKeyGroupResponseWindow struct {
-	deadline, groupDeadline time.Time
-	group                   int64
-	progress                bool
-	parent                  context.Context
-	stop                    chan struct{}
-	once                    sync.Once
-}
-
-func (w *apiKeyGroupResponseWindow) close() {
-	if w != nil {
-		w.once.Do(func() { close(w.stop) })
-	}
-}
 
 func WithAPIKeyGroupFailover(ctx context.Context, state *APIKeyGroupFailover) context.Context {
 	if state != nil {
@@ -43,190 +21,93 @@ func WithAPIKeyGroupFailover(ctx context.Context, state *APIKeyGroupFailover) co
 	return context.WithValue(ctx, apiKeyGroupFailoverContextKey{}, state)
 }
 
-// StartResponseWindow runs only after the selected group and body qualify. A
-// fresh Gin context must not reset the request-wide deadline or account budget.
-func (s *APIKeyGroupFailover) StartResponseWindow(ctx context.Context, limit time.Duration) {
-	if s == nil || ctx == nil || limit <= 0 {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.active || s.closed || s.output || s.groupID == 0 || !gjson.GetBytes(s.body, "stream").Bool() {
-		return
-	}
-	if s.window == nil {
-		parent := s.parent
-		if parent == nil {
-			parent = ctx
-		}
-		deadline := time.Now().Add(limit)
-		if parentDeadline, ok := parent.Deadline(); ok && parentDeadline.Before(deadline) {
-			deadline = parentDeadline
-		}
-		s.window = &apiKeyGroupResponseWindow{deadline: deadline, parent: parent, stop: make(chan struct{})}
-	}
-	w := s.window
-	if w.group == s.groupID {
-		return
-	}
-	w.group = s.groupID
-	remaining := s.maxAttempts - len(s.visited)
-	w.groupDeadline = time.Time{}
-	if remaining > 1 {
-		w.groupDeadline = time.Now().Add(time.Until(w.deadline) / time.Duration(remaining))
-	}
+// Only an actual failure can move the request. While another group is still
+// possible, a heartbeat would commit the response and prevent that recovery.
+func (s *APIKeyGroupFailover) suppressHeartbeatLocked() bool {
+	return s.streaming && s.replayableLocked() && s.hasAlternativeLocked()
 }
 
-func (s *APIKeyGroupFailover) windowOpenLocked() bool {
-	return s.active && !s.closed && !s.output && s.window != nil && !s.window.progress && s.window.parent.Err() == nil && time.Now().Before(s.window.deadline)
-}
-
-// SuppressHeartbeat is checked at the emission site, before headers, stream
-// flags or accounting change. At expiry the original heartbeat path resumes.
 func (s *APIKeyGroupFailover) SuppressHeartbeat() bool {
 	if s == nil {
 		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.windowOpenLocked()
+	return s.suppressHeartbeatLocked()
 }
 
-// BeginHeartbeat reserves commitment before any wire write. The deadline and
-// failure certificate use the same lock, so a beat cannot race a group replay.
+// Reserve commitment before writing. Replaying and sending a heartbeat must
+// never both win, even when a failure races the heartbeat ticker.
 func (s *APIKeyGroupFailover) BeginHeartbeat() bool {
 	if s == nil {
 		return true
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.windowOpenLocked() {
+	if s.suppressHeartbeatLocked() {
 		return false
 	}
 	s.output = true
-	s.window.close()
 	return true
 }
 
-func (s *APIKeyGroupFailover) GroupRetryDue() bool {
+// Usage on error must still settle after progress, commitment or closure.
+func (s *APIKeyGroupFailover) groupStream() bool {
 	if s == nil {
 		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.windowOpenLocked() && !s.window.groupDeadline.IsZero() && !time.Now().Before(s.window.groupDeadline)
+	return s.streaming && s.groupID != 0
 }
 
-func (s *APIKeyGroupFailover) hasResponseWindow() bool {
-	if s == nil {
-		return false
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.window != nil
-}
-
-// Upstream usage/output cannot be replayed even while it is staged locally.
 func (s *APIKeyGroupFailover) observeProgress(usage *OpenAIUsage, semantic bool) {
 	if s == nil || (!semantic && !mediaStreamHasUsage(usage)) {
 		return
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.window != nil {
-		s.window.progress = true
-		s.window.close()
-	}
+	s.progress = true
+	s.mu.Unlock()
 }
-
-// GroupQueueDeadline limits account-capacity waits before any upstream send.
-func (s *APIKeyGroupFailover) GroupQueueDeadline() (time.Time, bool) {
-	if s == nil {
-		return time.Time{}, false
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.windowOpenLocked() || s.window.groupDeadline.IsZero() {
-		return time.Time{}, false
-	}
-	return s.window.groupDeadline, true
-}
-
-// A group deadline is not a cancellation of the inbound request. Preserve a
-// typed cause and whether the upstream may already have received the request.
-type apiKeyGroupAttemptTimeout struct{ submitted bool }
-
-func (*apiKeyGroupAttemptTimeout) Error() string { return "OpenAI group response window elapsed" }
-func (*apiKeyGroupAttemptTimeout) Unwrap() error { return context.DeadlineExceeded }
-
-type apiKeyGroupAttemptContextKey struct{}
 
 type apiKeyGroupAttemptGuard struct {
-	ctx       context.Context
-	cancel    context.CancelCauseFunc
-	stop      chan struct{}
-	done      chan struct{}
-	once      sync.Once
-	submitted atomic.Bool
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+	stop   func() bool
 }
 
-// Install at the native transport boundary, after upstream context detachment.
-// Disabling/committing failover stops the timer without canceling a healthy body.
+// Native streaming transports detach to drain usage after a disconnect. Until
+// progress, propagate the original client's cancellation without imposing a
+// group deadline. A client who already left must not trigger another send.
 func guardGroupFailoverAttempt(req *http.Request) (*http.Request, *apiKeyGroupAttemptGuard) {
 	s := APIKeyGroupFailoverFromContext(req.Context())
 	if s == nil {
 		return req, nil
 	}
 	s.mu.Lock()
-	if !s.windowOpenLocked() || s.window.groupDeadline.IsZero() {
-		s.mu.Unlock()
+	defer s.mu.Unlock()
+	parent := s.parent
+	if parent == nil || !s.streaming || !s.active || s.closed || s.output || s.progress || s.groupID == 0 || !s.hasAlternativeLocked() {
 		return req, nil
 	}
-	w, deadline := s.window, s.window.groupDeadline
 	ctx, cancel := context.WithCancelCause(req.Context())
-	ctx = context.WithValue(ctx, apiKeyGroupAttemptContextKey{}, true)
-	g := &apiKeyGroupAttemptGuard{ctx: ctx, cancel: cancel, stop: make(chan struct{}), done: make(chan struct{})}
-	trace := &httptrace.ClientTrace{
-		WroteHeaders: func() { g.submitted.Store(true) },
-		WroteRequest: func(info httptrace.WroteRequestInfo) {
-			if info.Err == nil {
-				g.submitted.Store(true)
-			}
-		},
-	}
-	if !time.Now().Before(deadline) {
-		g.cancel(&apiKeyGroupAttemptTimeout{})
-	}
-	s.mu.Unlock()
-	go func() {
-		defer close(g.done)
-		timer := time.NewTimer(time.Until(deadline))
-		defer timer.Stop()
-		select {
-		case <-g.stop:
-		case <-w.stop:
-		case <-ctx.Done():
-		case <-w.parent.Done():
-			s.mu.Lock()
-			if !s.closed && !s.output && !w.progress {
-				g.cancel(context.Cause(w.parent))
-			}
-			s.mu.Unlock()
-		case <-timer.C:
-			// Serialize timeout with commitment and policy invalidation.
-			s.mu.Lock()
-			if s.windowOpenLocked() && s.window == w {
-				g.cancel(&apiKeyGroupAttemptTimeout{submitted: g.submitted.Load()})
-			}
-			s.mu.Unlock()
+	stop := context.AfterFunc(parent, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if !s.closed && !s.output && !s.progress {
+			cancel(context.Cause(parent))
 		}
-	}()
-	return req.Clone(httptrace.WithClientTrace(ctx, trace)), g
+	})
+	if parent.Err() != nil {
+		cancel(context.Cause(parent))
+	}
+	return req.Clone(ctx), &apiKeyGroupAttemptGuard{ctx, cancel, stop}
 }
 
 func (g *apiKeyGroupAttemptGuard) close() {
 	if g != nil {
-		g.once.Do(func() { close(g.stop); <-g.done; g.cancel(context.Canceled) })
+		g.stop()
+		g.cancel(context.Canceled)
 	}
 }
 
@@ -234,19 +115,10 @@ func (g *apiKeyGroupAttemptGuard) finish(resp *http.Response, err error) (*http.
 	if g == nil {
 		return resp, err
 	}
-	var timeout *apiKeyGroupAttemptTimeout
-	if errors.As(context.Cause(g.ctx), &timeout) {
-		g.close()
-		if resp != nil && resp.Body != nil {
-			_ = resp.Body.Close()
-		}
-		return nil, timeout
-	}
 	if err != nil || resp == nil || resp.Body == nil {
 		g.close()
 		return resp, err
 	}
-	g.submitted.Store(true)
 	resp.Body = &apiKeyGroupAttemptBody{ReadCloser: resp.Body, guard: g}
 	return resp, nil
 }
@@ -259,39 +131,60 @@ type apiKeyGroupAttemptBody struct {
 func (b *apiKeyGroupAttemptBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
 	if err != nil {
-		var timeout *apiKeyGroupAttemptTimeout
-		if errors.As(context.Cause(b.guard.ctx), &timeout) {
+		if timeout, ok := context.Cause(b.guard.ctx).(*firstOutputTimeoutError); ok {
 			return n, timeout
 		}
 	}
 	return n, err
 }
+
 func (b *apiKeyGroupAttemptBody) Close() error {
 	b.guard.close()
 	return b.ReadCloser.Close()
 }
 
-func groupFailoverTimeoutError(c *gin.Context, err error) *UpstreamFailoverError {
-	var timeout *apiKeyGroupAttemptTimeout
-	if c == nil || c.Request == nil || c.Request.Context().Err() != nil || !errors.As(err, &timeout) || !APIKeyGroupFailoverFromContext(c.Request.Context()).SuppressHeartbeat() {
-		return nil
+// Keep the site's RequestFailover timeout, including its existing effort and
+// switch budgets. Unlike the ordinary read-ahead path, give the protocol reader
+// the response immediately so it can observe partial usage before the timeout.
+func (s *APIKeyGroupFailover) sendUntilProgress(req *http.Request, request failoverRequest, limit time.Duration, send func(*http.Request) (*http.Response, error)) (*http.Response, error) {
+	ctx, cancel := context.WithCancelCause(req.Context())
+	timeout := &firstOutputTimeoutError{limit: limit, model: request.model}
+	// canMoveOn only knows about accounts in this group. Returning SSE
+	// headers closes its same-account retry, not our other authorized group.
+	var settled bool
+	timer := time.AfterFunc(limit, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if !settled && s.suppressHeartbeatLocked() {
+			cancel(timeout)
+		}
+	})
+	guard := &apiKeyGroupAttemptGuard{ctx, cancel, timer.Stop}
+	resp, err := send(req.Clone(ctx))
+	if err != nil || resp == nil || resp.Body == nil || resp.StatusCode >= http.StatusBadRequest || !isEventStreamResponse(resp.Header) {
+		s.mu.Lock()
+		settled = true
+		s.mu.Unlock()
+		timer.Stop()
 	}
-	return &UpstreamFailoverError{
-		StatusCode: http.StatusGatewayTimeout, ResponseBody: []byte(timeout.Error()),
-		Stage: GatewayFailureStageInference, Scope: GatewayFailureScopeRequest,
-		NextAccountAction: NextAccountRetry, HeaderTimeoutSubmitted: timeout.submitted,
-		ClientStatusCode: http.StatusGatewayTimeout, ClientMessage: timeout.Error(),
+	if context.Cause(ctx) == timeout {
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+		return guard.finish(nil, timeout)
 	}
+	return guard.finish(resp, err)
 }
 
-// Silence is retryable only for an opted-in pure-text request with no observed
-// output/usage. Reuse the header-timeout surcharge for possible upstream cost.
+// A configured stream timeout can only replay before any semantic output or
+// usage. Preserve the existing charge for a submitted idle/first-output retry.
 func groupFailoverSilentStreamError(c *gin.Context, err error, usage *OpenAIUsage, semantic bool) *UpstreamFailoverError {
 	if c == nil || c.Request == nil || c.Request.Context().Err() != nil || semantic || mediaStreamHasUsage(usage) || !APIKeyGroupFailoverFromContext(c.Request.Context()).SuppressHeartbeat() {
 		return nil
 	}
-	if failure := groupFailoverTimeoutError(c, err); failure != nil {
-		return failure
+	var timeout *firstOutputTimeoutError
+	if errors.As(err, &timeout) {
+		return &UpstreamFailoverError{StatusCode: http.StatusGatewayTimeout, Reason: FirstOutputTimeoutReason, ResponseBody: []byte(timeout.Error())}
 	}
 	if !errors.Is(err, errOpenAISSEIdle) && !errors.Is(err, errOpenAISSEFirstOutput) {
 		return nil
